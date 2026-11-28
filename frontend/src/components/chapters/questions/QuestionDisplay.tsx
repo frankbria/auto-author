@@ -486,7 +486,7 @@ export default function QuestionDisplay({
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-2">
             {getQuestionTypeIcon(question.question_type)}
-            <h2 className="text-xl" id="question-heading">{question.question_type} Question</h2>
+            <h2 className="text-xl capitalize" id="question-heading">{question.question_type} Question</h2>
           </div>
 
           <div className="flex items-center space-x-2">

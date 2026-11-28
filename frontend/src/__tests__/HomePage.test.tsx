@@ -32,7 +32,7 @@ describe('Landing page', () => {
     render(<HomePage />);
     const h1 = screen.getByRole('heading', { level: 1 });
     expect(h1).toHaveTextContent(
-      'Your book is already in your head. Auto Author asks the questions that get it out.'
+      'Your book is already in your head. Auto Author helps you get it onto the page.'
     );
   });
 
@@ -43,6 +43,12 @@ describe('Landing page', () => {
     expect(screen.getByText(/A real editor, and your manuscript exports as DOCX, EPUB, PDF or Markdown/)).toBeInTheDocument();
     const how = screen.getByRole('heading', { name: 'How it works' }).parentElement as HTMLElement;
     expect(within(how).getAllByRole('listitem')).toHaveLength(7);
+  });
+
+  test('shows screenshots of the product', () => {
+    render(<HomePage />);
+    const screens = screen.getByRole('heading', { name: 'See it at work' }).closest('section') as HTMLElement;
+    expect(within(screens).getAllByRole('img')).toHaveLength(4);
   });
 
   test('offers the free trial and the pricing page to a signed-out visitor', () => {

@@ -80,6 +80,24 @@
      renders the way every existing one was designed against. */
   --default-ring-width: 3px;
   --default-ring-color: rgb(59 130 246 / 0.5);
+
+  /* The public pages' warm palette (landing, pricing). Frank asked for the
+     black and purple to go and for something more inviting, so these pages
+     carry their own light theme: paper ground, deep green ink, a burnt-orange
+     call to action and three soft fields (sage, sun, blush). The names carry no
+     digits so the v3 palette pin below never counts them. Ratios are pinned in
+     src/__tests__/theme/marketing-palette-contrast.test.ts:
+     white on cta 5.18, ink on paper 11.3, muted-ink on every field >= 4.79,
+     cta-deep on every field >= 5.33. cta as text only on paper or white (4.87,
+     5.18); on sage, sun or blush use cta-deep. */
+  --color-cta: #C2410C;
+  --color-cta-deep: #9A3412;
+  --color-ink: #1F3B3A;
+  --color-muted-ink: #4E615F;
+  --color-paper: #FFF7EA;
+  --color-sage: #DDEFE9;
+  --color-sun: #FFD873;
+  --color-blush: #FFE1D3;
 }
 
 @theme inline {
@@ -427,6 +445,23 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* The public pages always render in the warm light palette, whatever theme the
+   app is set to: the shared tokens are re-pointed inside the wrapper, so the
+   footer and anything else built on them follows. Literal values, not
+   var(--color-*): those exist only inside @theme (see theme-vars-defined). */
+.marketing {
+  color-scheme: light;
+  --background: #FFF7EA;
+  --foreground: #1F3B3A;
+  --card: #FFFFFF;
+  --card-foreground: #1F3B3A;
+  --muted-foreground: #4E615F;
+  --accent: #DDEFE9;
+  --accent-foreground: #1F3B3A;
+  --border: rgb(31 59 58 / 16%);
+  --ring: #9A3412;
 }
 
 @layer base {

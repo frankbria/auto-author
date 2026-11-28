@@ -13,13 +13,14 @@ export default function MarketingHeader() {
   const signedIn = Boolean(session?.user);
 
   return (
-    <header className="w-full border-b border-border">
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4">
-        <Link href="/" className="text-lg font-bold text-foreground">
+    <header className="w-full border-b border-border bg-paper">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-4">
+        <Link href="/" className="flex shrink-0 items-center gap-2 whitespace-nowrap text-base font-extrabold sm:text-lg text-ink">
+          <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full bg-cta" />
           Auto Author
         </Link>
-        <nav aria-label="Main" className="flex items-center gap-4 text-sm">
-          <Link href="/pricing" className="text-muted-foreground hover:text-foreground hover:underline">
+        <nav aria-label="Main" className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 whitespace-nowrap text-sm sm:gap-x-4">
+          <Link href="/pricing" className="font-semibold text-muted-ink hover:text-ink hover:underline">
             Pricing
           </Link>
           {signedIn ? (
@@ -27,26 +28,26 @@ export default function MarketingHeader() {
               <button
                 type="button"
                 onClick={() => void signOutOrNotify()}
-                className="text-muted-foreground hover:text-foreground hover:underline"
+                className="font-semibold text-muted-ink hover:text-ink hover:underline"
               >
                 Sign out
               </button>
               <Link
                 href="/dashboard"
-                className="rounded-md bg-primary px-4 py-2 font-semibold text-primary-foreground hover:bg-primary/90"
+                className="rounded-full bg-cta px-3 py-2 font-semibold sm:px-4 text-white hover:bg-cta-deep"
               >
                 Go to dashboard
               </Link>
             </>
           ) : (
             <>
-              <Link href="/auth/sign-in" className="text-muted-foreground hover:text-foreground hover:underline">
+              <Link href="/auth/sign-in" className="font-semibold text-muted-ink hover:text-ink hover:underline">
                 Sign in
               </Link>
               <Link
                 href="/auth/sign-up"
                 data-goatcounter-click="cta-header-trial"
-                className="rounded-md bg-primary px-4 py-2 font-semibold text-primary-foreground hover:bg-primary/90"
+                className="rounded-full bg-cta px-3 py-2 font-semibold sm:px-4 text-white hover:bg-cta-deep"
               >
                 Start free trial
               </Link>

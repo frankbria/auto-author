@@ -3,6 +3,8 @@ import Link from 'next/link';
 import SiteFooter from '@/components/SiteFooter';
 import MarketingHeader from '@/components/marketing/MarketingHeader';
 import Analytics from '@/components/marketing/Analytics';
+import HeroIllustration from '@/components/marketing/HeroIllustration';
+import ScreenshotGallery from '@/components/marketing/ScreenshotGallery';
 
 export const metadata: Metadata = {
   title: 'Auto Author: your book is already in your head',
@@ -20,14 +22,17 @@ export const metadata: Metadata = {
 const PROOF_POINTS = [
   {
     title: 'It interviews you',
+    tint: 'bg-sun',
     body: 'Questions for every chapter, not one prompt for the whole book.',
   },
   {
     title: 'Talk or type',
+    tint: 'bg-blush',
     body: 'Answer by typing or by speaking.',
   },
   {
     title: 'You stay in control',
+    tint: 'bg-sage',
     body: 'A real editor, and your manuscript exports as DOCX, EPUB, PDF or Markdown (on Pro).',
   },
 ];
@@ -57,108 +62,127 @@ const COMPARISONS = [
   },
 ];
 
+// The marketing pages wear their own warm, always-light palette (`.marketing`
+// in globals.css), so nothing here uses `primary` or `dark:` classes. Contrast
+// for every pairing is pinned in src/__tests__/theme/marketing-palette-contrast.test.ts.
+const CTA =
+  'rounded-full bg-cta px-7 py-3.5 font-bold text-white shadow-[0_10px_24px_-12px_rgb(154_52_18/70%)] hover:bg-cta-deep';
+const SECONDARY = 'rounded-full border-2 border-ink px-7 py-3 font-bold text-ink hover:bg-sage';
+
 export default function Home() {
   return (
-    <>
+    <div className="marketing min-h-screen flex flex-col bg-background text-foreground">
       <MarketingHeader />
       <main id="main-content" tabIndex={-1} className="w-full flex-1">
-        <section className="mx-auto max-w-3xl px-4 py-16 text-center sm:py-24">
-          <h1 className="text-4xl font-extrabold tracking-tight text-foreground sm:text-5xl">
-            Your book is already in your head.{' '}
-            <span className="text-primary">Auto Author asks the questions that get it out.</span>
-          </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
-            You already know what your book should say. You say it to clients every week. Auto Author
-            asks the right questions for each chapter, lets you answer by typing or talking, and drafts
-            the chapter from what you said. Then you edit it in a real editor and export it as DOCX, EPUB
-            or PDF.
-          </p>
-          <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <Link
-              href="/auth/sign-up"
-              data-goatcounter-click="cta-hero-trial"
-              className="rounded-md bg-primary px-6 py-3 font-semibold text-primary-foreground hover:bg-primary/90"
-            >
-              Try Auto Author on one chapter, free
-            </Link>
-            <Link
-              href="/pricing"
-              className="rounded-md border border-border px-6 py-3 font-semibold text-foreground hover:bg-accent"
-            >
-              See pricing
-            </Link>
+        <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:py-20 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+          <div className="min-w-0 text-center lg:text-left">
+            <h1 className="text-4xl font-extrabold leading-[1.08] tracking-tight text-ink sm:text-5xl lg:text-6xl">
+              Your book is already in your head.{' '}
+              <span className="text-cta-deep">Auto Author helps you get it onto the page.</span>
+            </h1>
+            <p className="mx-auto mt-6 max-w-xl text-lg text-muted-ink lg:mx-0">
+              You already know what your book should say. You say it to clients every week. Auto Author
+              asks the right questions for each chapter, lets you answer by typing or talking, and drafts
+              the chapter from what you said. Then you edit it in a real editor and export it as DOCX, EPUB
+              or PDF.
+            </p>
+            <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
+              <Link href="/auth/sign-up" data-goatcounter-click="cta-hero-trial" className={CTA}>
+                Try Auto Author on one chapter, free
+              </Link>
+              <Link href="/pricing" className={SECONDARY}>
+                See pricing
+              </Link>
+            </div>
+            <p className="mt-4 text-sm text-muted-ink">
+              For consultants, coaches and experts writing the book their work is built on.
+            </p>
           </div>
-          <p className="mt-4 text-sm text-muted-foreground">
-            For consultants, coaches and experts writing the book their work is built on.
-          </p>
+          <HeroIllustration className="mx-auto w-full max-w-md lg:max-w-none" />
         </section>
 
-        <section aria-labelledby="proof" className="border-t border-border bg-card">
-          <div className="mx-auto max-w-5xl px-4 py-14">
+        <section aria-labelledby="proof" className="bg-sage">
+          <div className="mx-auto max-w-6xl px-4 py-14">
             <h2 id="proof" className="sr-only">
               What makes it different
             </h2>
-            <div className="grid gap-8 md:grid-cols-3">
+            <div className="grid gap-6 md:grid-cols-3">
               {PROOF_POINTS.map((p) => (
-                <div key={p.title} className="space-y-2">
-                  <h3 className="text-lg font-semibold text-card-foreground">{p.title}</h3>
-                  <p className="text-muted-foreground">{p.body}</p>
+                <div key={p.title} className="rounded-3xl bg-white p-7 shadow-[0_14px_32px_-24px_rgb(31_59_58/50%)]">
+                  <span aria-hidden="true" className={`mb-4 block h-10 w-10 rounded-2xl ${p.tint}`} />
+                  <h3 className="text-xl font-extrabold text-ink">{p.title}</h3>
+                  <p className="mt-2 text-muted-ink">{p.body}</p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        <section aria-labelledby="how" className="mx-auto max-w-3xl px-4 py-14">
-          <h2 id="how" className="text-2xl font-bold text-foreground">
-            How it works
-          </h2>
-          <ol className="mt-6 space-y-4">
-            {STEPS.map((step, i) => (
-              <li key={step} className="flex gap-4">
-                <span
-                  aria-hidden="true"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground"
-                >
-                  {i + 1}
-                </span>
-                <span className="pt-1 text-foreground">{step}</span>
-              </li>
-            ))}
-          </ol>
+        <section aria-labelledby="screens" className="mx-auto max-w-6xl px-4 py-16">
+          <div className="mb-10 max-w-2xl">
+            <h2 id="screens" className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
+              See it at work
+            </h2>
+            <p className="mt-3 text-lg text-muted-ink">
+              From the first outline to a chapter draft you can edit, here is what writing with Auto Author
+              looks like.
+            </p>
+          </div>
+          <ScreenshotGallery />
         </section>
 
-        <section aria-labelledby="compare" className="border-t border-border bg-card">
-          <div className="mx-auto max-w-5xl px-4 py-14">
-            <h2 id="compare" className="text-2xl font-bold text-card-foreground">
+        <section aria-labelledby="how" className="bg-sun">
+          <div className="mx-auto max-w-3xl px-4 py-16">
+            <div>
+              <h2 id="how" className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
+                How it works
+              </h2>
+              <ol className="mt-8 space-y-4">
+                {STEPS.map((step, i) => (
+                  <li key={step} className="flex items-start gap-4 rounded-2xl bg-white/70 p-4">
+                    <span
+                      aria-hidden="true"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cta font-extrabold text-white"
+                    >
+                      {i + 1}
+                    </span>
+                    <span className="pt-1.5 text-ink">{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        </section>
+
+        <section aria-labelledby="compare" className="bg-blush">
+          <div className="mx-auto max-w-6xl px-4 py-16">
+            <h2 id="compare" className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
               How it compares
             </h2>
-            <dl className="mt-6 grid gap-8 md:grid-cols-3">
+            <dl className="mt-8 grid gap-6 md:grid-cols-3">
               {COMPARISONS.map((c) => (
-                <div key={c.against} className="space-y-2">
-                  <dt className="font-semibold text-card-foreground">Compared with {c.against.toLowerCase()}</dt>
-                  <dd className="text-muted-foreground">{c.body}</dd>
+                <div key={c.against} className="rounded-3xl bg-white p-7">
+                  <dt className="font-extrabold text-ink">Compared with {c.against.toLowerCase()}</dt>
+                  <dd className="mt-2 text-muted-ink">{c.body}</dd>
                 </div>
               ))}
             </dl>
           </div>
         </section>
 
-        <section className="mx-auto max-w-3xl px-4 py-16 text-center">
-          <h2 className="text-2xl font-bold text-foreground">See it work on your own material</h2>
-          <p className="mx-auto mt-3 max-w-xl text-muted-foreground">
+        <section className="mx-auto max-w-3xl px-4 py-20 text-center">
+          <h2 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
+            See it work on your own material
+          </h2>
+          <p className="mx-auto mt-3 max-w-xl text-lg text-muted-ink">
             The free trial takes one chapter from questions to draft, so you can judge the result before
             you pay. No card needed.
           </p>
-          <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <Link
-              href="/auth/sign-up"
-              data-goatcounter-click="cta-footer-trial"
-              className="rounded-md bg-primary px-6 py-3 font-semibold text-primary-foreground hover:bg-primary/90"
-            >
+          <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row">
+            <Link href="/auth/sign-up" data-goatcounter-click="cta-footer-trial" className={CTA}>
               Start free trial
             </Link>
-            <Link href="/pricing" className="text-primary underline-offset-4 hover:underline">
+            <Link href="/pricing" className="font-bold text-cta-deep underline underline-offset-4">
               Compare the free trial and Pro
             </Link>
           </div>
@@ -166,6 +190,6 @@ export default function Home() {
       </main>
       <SiteFooter />
       <Analytics />
-    </>
+    </div>
   );
 }
