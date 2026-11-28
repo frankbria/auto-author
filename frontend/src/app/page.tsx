@@ -63,7 +63,7 @@ const COMPARISONS = [
 ];
 
 // The marketing pages wear their own warm, always-light palette (`.marketing`
-// in globals.css), so nothing here uses `primary` or `dark:` classes. Contrast
+// in marketing.css), so nothing here uses `primary` or `dark:` classes. Contrast
 // for every pairing is pinned in src/__tests__/theme/marketing-palette-contrast.test.ts.
 const CTA =
   'rounded-full bg-cta px-7 py-3.5 font-bold text-white shadow-[0_10px_24px_-12px_rgb(154_52_18/70%)] hover:bg-cta-deep';
