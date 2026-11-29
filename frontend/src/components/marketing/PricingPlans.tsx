@@ -23,7 +23,7 @@ function FeatureList({ items }: { items: string[] }) {
             <HugeiconsIcon
               icon={missing ? Cancel01Icon : CheckmarkCircle01Icon}
               size={18}
-              className={missing ? 'mt-0.5 shrink-0 text-muted-foreground' : 'mt-0.5 shrink-0 text-primary'}
+              className={missing ? 'mt-0.5 shrink-0 text-muted-foreground' : 'mt-0.5 shrink-0 text-cta-deep'}
               aria-hidden="true"
             />
             <span className={missing ? 'text-muted-foreground' : 'text-foreground'}>{item}</span>
@@ -54,13 +54,13 @@ export default function PricingPlans() {
     <div className="grid gap-6 md:grid-cols-2">
       <section
         aria-labelledby="plan-trial"
-        className="flex flex-col gap-6 rounded-xl border border-border bg-card p-6 text-card-foreground"
+        className="flex flex-col gap-6 rounded-3xl border border-border bg-card p-7 text-card-foreground shadow-[0_18px_40px_-28px_rgb(31_59_58/45%)]"
       >
         <div className="space-y-2">
-          <h2 id="plan-trial" className="text-xl font-semibold">
+          <h2 id="plan-trial" className="text-xl font-extrabold">
             Free trial
           </h2>
-          <p className="text-3xl font-bold">$0</p>
+          <p className="text-4xl font-extrabold">$0</p>
           <p className="text-sm text-muted-foreground">
             Try Auto Author on one chapter of your own book. No card needed.
           </p>
@@ -69,7 +69,7 @@ export default function PricingPlans() {
         <Link
           href="/auth/sign-up"
           data-goatcounter-click="cta-pricing-trial"
-          className="mt-auto rounded-md border border-border px-4 py-2 text-center font-semibold text-foreground hover:bg-accent"
+          className="mt-auto rounded-full border-2 border-ink px-4 py-2.5 text-center font-semibold text-ink hover:bg-sage"
         >
           Start free trial
         </Link>
@@ -77,14 +77,14 @@ export default function PricingPlans() {
 
       <section
         aria-labelledby="plan-pro"
-        className="flex flex-col gap-6 rounded-xl border-2 border-primary bg-card p-6 text-card-foreground"
+        className="flex flex-col gap-6 rounded-3xl border-2 border-cta bg-sun p-7 text-ink shadow-[0_18px_40px_-28px_rgb(31_59_58/45%)]"
       >
         <div className="space-y-2">
-          <h2 id="plan-pro" className="text-xl font-semibold">
+          <h2 id="plan-pro" className="text-xl font-extrabold">
             Pro
           </h2>
           {price && (
-            <p className="text-3xl font-bold">
+            <p className="text-4xl font-extrabold">
               {displayAmount(price.amount)}
               <span className="text-base font-normal text-muted-foreground"> / {price.period}</span>
             </p>
@@ -97,7 +97,7 @@ export default function PricingPlans() {
         <Link
           href="/auth/sign-up"
           data-goatcounter-click="cta-pricing-pro"
-          className="mt-auto rounded-md bg-primary px-4 py-2 text-center font-semibold text-primary-foreground hover:bg-primary/90"
+          className="mt-auto rounded-full bg-cta px-4 py-2.5 text-center font-semibold text-white hover:bg-cta-deep"
         >
           Start with the free trial
         </Link>
