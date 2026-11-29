@@ -412,7 +412,8 @@ docker compose -f docker-compose.yml -f docker-compose.staging.yml ps
 ## Maintenance
 
 **Weekly** — review container logs for errors, check disk space (images
-accumulate), confirm Atlas backups.
+accumulate), check that `/var/backups/auto-author/last-success` is from today
+(backups and restore: [`BACKUP-RESTORE.md`](BACKUP-RESTORE.md)).
 **Monthly** — `apt update && apt upgrade` on the box; review the image prune
 window.
 **As needed** — re-check the Atlas IP allowlist after any VPS network change.

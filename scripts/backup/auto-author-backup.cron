@@ -1,0 +1,6 @@
+# /etc/cron.d/auto-author-backup (#822): nightly MongoDB dump to the backup bucket.
+# Installed by copying this file; see docs/BACKUP-RESTORE.md. 09:30 UTC is
+# 02:30 in Phoenix, the quietest hour. RPO is about 24 hours.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+30 9 * * * root /opt/auto-author/backup/mongo_backup.sh >> /var/log/auto-author-backup.log 2>&1
