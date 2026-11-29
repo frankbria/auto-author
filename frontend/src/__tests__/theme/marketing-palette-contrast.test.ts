@@ -55,6 +55,7 @@ describe('marketing palette contrast', () => {
       'src/components/marketing/PricingPlans.tsx',
       'src/components/marketing/ScreenshotGallery.tsx',
       'src/components/marketing/HeroIllustration.tsx',
+      'src/components/brand/LogoMark.tsx',
     ];
     for (const file of files) {
       const source = readFileSync(join(FRONTEND_ROOT, file), 'utf8');
