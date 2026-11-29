@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSession } from '@/lib/auth-client';
 import { signOutOrNotify } from '@/lib/sign-out';
+import LogoMark from '@/components/brand/LogoMark';
 
 // The public pages' header: the name, Pricing, and the way in. A signed-in
 // visitor gets "Go to dashboard" and Sign out instead of the sign-up call to action. Until
@@ -16,7 +17,7 @@ export default function MarketingHeader() {
     <header className="w-full border-b border-border bg-paper">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-4">
         <Link href="/" className="flex shrink-0 items-center gap-2 whitespace-nowrap text-base font-extrabold sm:text-lg text-ink">
-          <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full bg-cta" />
+          <LogoMark className="h-8 w-8 shrink-0 sm:h-9 sm:w-9" />
           Auto Author
         </Link>
         <nav aria-label="Main" className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 whitespace-nowrap text-sm sm:gap-x-4">
