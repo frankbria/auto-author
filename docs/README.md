@@ -21,6 +21,7 @@ Project guide for coding agents: [`../CLAUDE.md`](../CLAUDE.md). Quality gates a
 |------|----------|
 | [`CHANGELOG.md`](CHANGELOG.md) | Detailed per-issue changelog; new entries go here |
 | [`STAGING-DEPLOYMENT.md`](STAGING-DEPLOYMENT.md) | Staging deployment guide |
+| [`BACKUP-RESTORE.md`](BACKUP-RESTORE.md) | Nightly database backup, restore procedures, drill log |
 | [`DATABASE_CONNECTION_STANDARD.md`](DATABASE_CONNECTION_STANDARD.md) | How the backend connects to MongoDB |
 | [`INCIDENT-2025-10-18-exposed-secrets.md`](INCIDENT-2025-10-18-exposed-secrets.md) | Postmortem for the exposed-secrets incident |
 
