@@ -55,11 +55,14 @@ mongodump_config "$MONGODB_URI" "$cfg"
 
 log "dumping database $DATABASE_NAME"
 started=$(date +%s)
-docker run --rm --network host \
+# --entrypoint: the mongo image's own entrypoint switches any command starting
+# with "mongo" to its unprivileged mongodb user, which can neither read the
+# root-only config file nor write into the root-only backup directory (#1337).
+docker run --rm --network host --entrypoint mongodump \
   -v "$cfg:/run/backup/mongodump.yaml:ro" \
   -v "$BACKUP_DIR:/out" \
   "$MONGO_TOOLS_IMAGE" \
-  mongodump --config=/run/backup/mongodump.yaml --db="$DATABASE_NAME" \
+  --config=/run/backup/mongodump.yaml --db="$DATABASE_NAME" \
     --archive="/out/$name" --gzip --quiet
 chmod 600 "$BACKUP_DIR/$name"
 size=$(stat -c %s "$BACKUP_DIR/$name")
