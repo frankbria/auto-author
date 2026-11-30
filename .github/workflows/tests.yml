@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -58,13 +58,10 @@ jobs:
         working-directory: frontend
         run: npm run typecheck:tests
 
-      - name: Run unit tests
-        working-directory: frontend
-        run: npm test -- --coverage --passWithNoTests
-
-      - name: Check coverage threshold
+      - name: Run unit tests with coverage threshold
         working-directory: frontend
         run: npm test -- --coverage --coverageThreshold='{"global":{"lines":85,"statements":85,"branches":75,"functions":85}}'
+        # One run (#852): the gate used to be a second full pass of the suite.
         # Enforced (#118): gate is green at baseline, so a coverage regression must fail CI.
         # #328: global functions had drifted to ~84.6% (main failed its own gate, forcing
         # --admin overrides on every frontend PR). Fixed by dropping test-infra files from the
@@ -100,14 +97,31 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          # The version the backend declares, not a copy of it: this said 3.11
+          # while pyproject requires >=3.13, so uv fetched 3.13 anyway (#852).
+          python-version-file: backend/.python-version
 
-      - name: Install uv
+      # The pinned action, not `curl … | sh` (#819): that ran whatever the
+      # address served on the day, with this job's token. And the version the
+      # image build pins in backend/Dockerfile, not the newest one: without
+      # `version` the action installs whatever was released that day. Dependabot
+      # moves the Dockerfile's uv by pull request, and this follows it.
+      - name: Read the pinned uv version
+        id: uv
         run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          version=$(sed -n 's|^FROM astral/uv:\([0-9][0-9.]*\)@sha256:.*|\1|p' backend/Dockerfile)
+          [ -n "$version" ] || { echo "::error::backend/Dockerfile pins no uv version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ steps.uv.outputs.version }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          prune-cache: true
 
       - name: Install dependencies
         working-directory: backend
@@ -119,13 +133,29 @@ jobs:
         env:
           MONGODB_URL: mongodb://localhost:27017/autoauthor_test
         run: |
-          uv run pytest tests/ --cov=app --cov-report=xml --cov-report=term
-
-      - name: Check coverage threshold
-        working-directory: backend
-        run: |
-          uv run pytest --cov=app tests/ --cov-fail-under=85
+          uv run pytest tests/ --cov=app --cov-report=xml --cov-report=term --cov-fail-under=85
         # Enforced (#118): gate is green at baseline, so a coverage regression must fail CI.
+        # One run (#852): the gate used to be a second full pass of the suite.
+
+      # The Mongo service above is standalone, and a standalone server has no
+      # transactions: delete_book's transaction branch, the one Atlas runs, had
+      # never executed here (#839). A service container takes no command, so
+      # the replica set is started by hand, on its own port. REQUIRE_REPLICA_SET
+      # turns the skip those tests take on a standalone server into a failure.
+      - name: Cascade delete and startup repair on a single-node replica set
+        working-directory: backend
+        env:
+          REQUIRE_REPLICA_SET: '1'
+          TEST_MONGO_URI: mongodb://localhost:27018/auto-author-test?replicaSet=rs0
+        run: |
+          # The file limit: a container's default is low, and mongod aborts when it runs out.
+          docker run -d --name mongo-rs --ulimit nofile=64000:64000 -p 27018:27018 mongo:7 --replSet rs0 --port 27018 --bind_ip_all
+          shell() { docker exec mongo-rs mongosh --quiet --port 27018 --eval "$1"; }
+          for _ in $(seq 1 30); do shell 'db.adminCommand({ping: 1}).ok' >/dev/null 2>&1 && break; sleep 1; done
+          shell 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27018"}]}).ok'
+          for _ in $(seq 1 30); do [ "$(shell 'db.hello().isWritablePrimary')" = true ] && break; sleep 1; done
+          [ "$(shell 'db.hello().isWritablePrimary')" = true ] || { echo "::error::the replica set has no primary"; exit 1; }
+          uv run pytest tests/test_db/test_cascade_delete_atomic.py tests/test_startup_indexes.py --no-cov -v
 
       - name: Upload coverage reports
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -145,14 +175,29 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
 
-      - name: Install uv
+      # The pinned action, not `curl … | sh` (#819): that ran whatever the
+      # address served on the day, with this job's token. And the version the
+      # image build pins in backend/Dockerfile, not the newest one: without
+      # `version` the action installs whatever was released that day. Dependabot
+      # moves the Dockerfile's uv by pull request, and this follows it.
+      - name: Read the pinned uv version
+        id: uv
         run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          version=$(sed -n 's|^FROM astral/uv:\([0-9][0-9.]*\)@sha256:.*|\1|p' backend/Dockerfile)
+          [ -n "$version" ] || { echo "::error::backend/Dockerfile pins no uv version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ steps.uv.outputs.version }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          prune-cache: true
 
       # Both audit tools exit 1 when they find advisories, which is the normal
       # case here — the gate script decides pass/fail. Any OTHER exit code means
@@ -178,10 +223,11 @@ jobs:
       # steps scanning different sets was the real defect.
       #
       # Widening cost nothing when it landed: 478 -> 977 exported lines, and the
-      # only advisory on the wider surface was click's PYSEC-2026-2132, already
-      # baselined. A test-only advisory does not ship to the container, but it
-      # does run in CI against this repo, so it is ledgered with a reason rather
-      # than hidden.
+      # only advisory on the wider surface then was click's PYSEC-2026-2132.
+      # click has since been upgraded past it, and the Python side of the
+      # baseline is empty (#821). A test-only advisory does not ship to the
+      # container, but it does run in CI against this repo, so it is ledgered
+      # with a reason rather than hidden.
       - name: Run pip-audit
         working-directory: backend
         run: |
@@ -246,6 +292,7 @@ jobs:
           python scripts/audit_gate.py \
             --pip-audit /tmp/pip-audit.json \
             --npm-audit /tmp/npm-audit.json \
+            --min-severity moderate \
             --baseline security-baseline.json | tee /tmp/audit-report.txt
           rc=${PIPESTATUS[0]}
           { echo '## Supply-chain audit'; echo '```'; cat /tmp/audit-report.txt; echo '```'; } >> $GITHUB_STEP_SUMMARY
@@ -276,21 +323,36 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
       - name: Setup Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
 
-      - name: Install uv
+      # The pinned action, not `curl … | sh` (#819): that ran whatever the
+      # address served on the day, with this job's token. And the version the
+      # image build pins in backend/Dockerfile, not the newest one: without
+      # `version` the action installs whatever was released that day. Dependabot
+      # moves the Dockerfile's uv by pull request, and this follows it.
+      - name: Read the pinned uv version
+        id: uv
         run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          version=$(sed -n 's|^FROM astral/uv:\([0-9][0-9.]*\)@sha256:.*|\1|p' backend/Dockerfile)
+          [ -n "$version" ] || { echo "::error::backend/Dockerfile pins no uv version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ steps.uv.outputs.version }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          prune-cache: true
 
       - name: Install backend dependencies
         working-directory: backend
@@ -355,8 +417,22 @@ jobs:
           BETTER_AUTH_URL: 'http://localhost:3000'
         run: npx playwright test --project=chromium
 
+      # Everything above runs with the bypass on. This starts its own backend
+      # and frontend with it off, on other ports and another database, and
+      # signs up through the page (#843). It is part of this required job.
+      - name: Run real-auth E2E (no bypass)
+        working-directory: frontend
+        env:
+          BETTER_AUTH_SECRET: 'test-secret-for-ci-minimum-32-characters-long-safe-for-testing'
+        run: npx playwright test --config=playwright.real-auth.config.ts
+
+      - name: Show real-auth server logs
+        if: failure()
+        working-directory: frontend
+        run: tail -n 80 test-results/real-auth-backend.log test-results/real-auth-frontend.log || true
+
       - name: Upload Playwright report
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-report

@@ -6,7 +6,8 @@ import logging
 from typing import Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from app.api.dependencies import get_rate_limiter
+from app.api.dependencies import get_entitlement_checker, get_rate_limiter
+from app.core.entitlements import EXPORT_FEATURE
 from app.core.security import get_current_user_from_session
 from app.db.book import get_book_by_id, get_book_owner_id
 from app.services.export_service import (
@@ -14,16 +15,38 @@ from app.services.export_service import (
     ExportUnavailableError,
     ExportValidationError,
     ExportTimeoutError,
-    PDF_AVAILABLE,
-    DOCX_AVAILABLE,
-    EPUB_AVAILABLE,
-    HTML2TEXT_AVAILABLE,
 )
+from app.services.export.docx_builder import DOCX_AVAILABLE
+from app.services.export.markdown_builder import MARKDOWNIFY_AVAILABLE
+from app.services.export.pdf_builder import PDF_AVAILABLE
 from app.services.export_templates import list_templates
 from app.services.chapter_access_service import chapter_access_service
 from app.core.config import settings
 from datetime import datetime, timezone
 import io
+from app.core.reporting import report_failure
+from urllib.parse import quote
+
+def _download_headers(title: str, suffix: str, size: int) -> Dict[str, str]:
+    """Headers for a download named after the book (#804).
+
+    Starlette encodes headers as latin-1, so a title outside it (CJK, Cyrillic)
+    raised a 500 after the whole export had been built. Per RFC 6266 the name
+    goes out twice: ``filename`` as an ASCII fallback, and ``filename*`` as the
+    real one in percent-encoded UTF-8, which every current browser prefers.
+    Only letters, digits, spaces, hyphens and underscores survive, so a title
+    cannot close the quotes or start a new header.
+    """
+    name = "".join(c for c in title if c.isalnum() or c in " -_").strip() or "untitled"
+    ascii_name = name.encode("ascii", "ignore").decode().strip() or "book"
+    return {
+        "Content-Disposition": (
+            f'attachment; filename="{ascii_name}{suffix}"; '
+            f"filename*=UTF-8''{quote(name + suffix)}"
+        ),
+        "Content-Length": str(size),
+    }
+
 
 router = APIRouter(
     prefix="/books/{book_id}/export",
@@ -69,7 +92,7 @@ def _parse_custom_options(raw: Optional[str]) -> Optional[Dict]:
     return parsed
 
 
-@router.get("/pdf")
+@router.get("/pdf", dependencies=[Depends(get_entitlement_checker(EXPORT_FEATURE))])
 async def export_book_pdf(
     book_id: str,
     current_user: Dict = Depends(get_current_user_from_session),
@@ -88,7 +111,7 @@ async def export_book_pdf(
     custom_options: Optional[str] = Query(
         None, description="JSON object of template overrides (font_size, margins, ...)"
     ),
-    rate_limit_info: Dict = Depends(get_rate_limiter(limit=10, window=3600)),  # 10 exports per hour
+    rate_limit_info: Dict = Depends(get_rate_limiter(limit=10, window=3600)),  # 10 an hour for this format, across all books
 ):
     """
     Export a book as a PDF file.
@@ -122,8 +145,9 @@ async def export_book_pdf(
                 "export_timestamp": datetime.now(timezone.utc).isoformat(),
             }
         )
-    except Exception:
+    except Exception as error:
         logger.error("Failed to log export access", exc_info=True)
+        report_failure("access-log", error)
 
     try:
         # Generate PDF
@@ -138,21 +162,13 @@ async def export_book_pdf(
             custom_options=parsed_custom_options,
         )
 
-        # Create filename
-        safe_title = "".join(
-            c for c in book.get("title", "untitled")
-            if c.isalnum() or c in (' ', '-', '_')
-        ).rstrip()
-        filename = f"{safe_title}.pdf"
-
         # Return as streaming response
         return StreamingResponse(
             io.BytesIO(pdf_content),
             media_type="application/pdf",
-            headers={
-                "Content-Disposition": f'attachment; filename="{filename}"',
-                "Content-Length": str(len(pdf_content)),
-            }
+            headers=_download_headers(
+                book.get("title", "untitled"), ".pdf", len(pdf_content)
+            ),
         )
 
     except ExportValidationError as e:
@@ -177,7 +193,7 @@ async def export_book_pdf(
         )
 
 
-@router.get("/docx")
+@router.get("/docx", dependencies=[Depends(get_entitlement_checker(EXPORT_FEATURE))])
 async def export_book_docx(
     book_id: str,
     current_user: Dict = Depends(get_current_user_from_session),
@@ -191,7 +207,7 @@ async def export_book_docx(
     custom_options: Optional[str] = Query(
         None, description="JSON object of template overrides (font_size, margins, ...)"
     ),
-    rate_limit_info: Dict = Depends(get_rate_limiter(limit=10, window=3600)),  # 10 exports per hour
+    rate_limit_info: Dict = Depends(get_rate_limiter(limit=10, window=3600)),  # 10 an hour for this format, across all books
 ):
     """
     Export a book as a DOCX (Microsoft Word) file.
@@ -224,8 +240,9 @@ async def export_book_docx(
                 "export_timestamp": datetime.now(timezone.utc).isoformat(),
             }
         )
-    except Exception:
+    except Exception as error:
         logger.error("Failed to log export access", exc_info=True)
+        report_failure("access-log", error)
 
     try:
         # Generate DOCX
@@ -239,21 +256,13 @@ async def export_book_docx(
             custom_options=parsed_custom_options,
         )
 
-        # Create filename
-        safe_title = "".join(
-            c for c in book.get("title", "untitled")
-            if c.isalnum() or c in (' ', '-', '_')
-        ).rstrip()
-        filename = f"{safe_title}.docx"
-
         # Return as streaming response
         return StreamingResponse(
             io.BytesIO(docx_content),
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            headers={
-                "Content-Disposition": f'attachment; filename="{filename}"',
-                "Content-Length": str(len(docx_content)),
-            }
+            headers=_download_headers(
+                book.get("title", "untitled"), ".docx", len(docx_content)
+            ),
         )
 
     except ExportValidationError as e:
@@ -278,7 +287,7 @@ async def export_book_docx(
         )
 
 
-@router.get("/epub")
+@router.get("/epub", dependencies=[Depends(get_entitlement_checker(EXPORT_FEATURE))])
 async def export_book_epub(
     book_id: str,
     current_user: Dict = Depends(get_current_user_from_session),
@@ -286,7 +295,7 @@ async def export_book_epub(
         False,
         description="Include chapters without content"
     ),
-    rate_limit_info: Dict = Depends(get_rate_limiter(limit=10, window=3600)),  # 10 exports per hour
+    rate_limit_info: Dict = Depends(get_rate_limiter(limit=10, window=3600)),  # 10 an hour for this format, across all books
 ):
     """
     Export a book as an EPUB file.
@@ -316,8 +325,9 @@ async def export_book_epub(
                 "export_timestamp": datetime.now(timezone.utc).isoformat(),
             }
         )
-    except Exception:
+    except Exception as error:
         logger.error("Failed to log export access", exc_info=True)
+        report_failure("access-log", error)
 
     try:
         # Generate EPUB
@@ -329,21 +339,13 @@ async def export_book_epub(
             timeout_seconds=settings.EXPORT_TIMEOUT_SECONDS,
         )
 
-        # Create filename
-        safe_title = "".join(
-            c for c in book.get("title", "untitled")
-            if c.isalnum() or c in (' ', '-', '_')
-        ).rstrip()
-        filename = f"{safe_title}.epub"
-
         # Return as streaming response
         return StreamingResponse(
             io.BytesIO(epub_content),
             media_type="application/epub+zip",
-            headers={
-                "Content-Disposition": f'attachment; filename="{filename}"',
-                "Content-Length": str(len(epub_content)),
-            }
+            headers=_download_headers(
+                book.get("title", "untitled"), ".epub", len(epub_content)
+            ),
         )
 
     except ExportValidationError as e:
@@ -364,7 +366,7 @@ async def export_book_epub(
         )
 
 
-@router.get("/markdown")
+@router.get("/markdown", dependencies=[Depends(get_entitlement_checker(EXPORT_FEATURE))])
 async def export_book_markdown(
     book_id: str,
     current_user: Dict = Depends(get_current_user_from_session),
@@ -376,7 +378,7 @@ async def export_book_markdown(
         False,
         description="Export one Markdown file per chapter as a ZIP archive"
     ),
-    rate_limit_info: Dict = Depends(get_rate_limiter(limit=10, window=3600)),  # 10 exports per hour
+    rate_limit_info: Dict = Depends(get_rate_limiter(limit=10, window=3600)),  # 10 an hour for this format, across all books
 ):
     """
     Export a book as Markdown.
@@ -409,8 +411,9 @@ async def export_book_markdown(
                 "export_timestamp": datetime.now(timezone.utc).isoformat(),
             }
         )
-    except Exception:
+    except Exception as error:
         logger.error("Failed to log export access", exc_info=True)
+        report_failure("access-log", error)
 
     try:
         # Generate Markdown
@@ -423,26 +426,17 @@ async def export_book_markdown(
             multi_file=multi_file,
         )
 
-        # Create filename
-        safe_title = "".join(
-            c for c in book.get("title", "untitled")
-            if c.isalnum() or c in (' ', '-', '_')
-        ).rstrip()
-        if multi_file:
-            filename = f"{safe_title}_chapters.zip"
-            media_type = "application/zip"
-        else:
-            filename = f"{safe_title}.md"
-            media_type = "text/markdown"
+        suffix, media_type = (
+            ("_chapters.zip", "application/zip") if multi_file else (".md", "text/markdown")
+        )
 
         # Return as streaming response
         return StreamingResponse(
             io.BytesIO(md_content),
             media_type=media_type,
-            headers={
-                "Content-Disposition": f'attachment; filename="{filename}"',
-                "Content-Length": str(len(md_content)),
-            }
+            headers=_download_headers(
+                book.get("title", "untitled"), suffix, len(md_content)
+            ),
         )
 
     except ExportValidationError as e:
@@ -515,7 +509,7 @@ async def get_export_formats(
                 "description": "EPUB format - optimized for ereaders and ebook platforms",
                 "mime_type": "application/epub+zip",
                 "extension": ".epub",
-                "available": EPUB_AVAILABLE,
+                "available": True,  # written with the standard library (#824)
                 "options": {
                     "include_empty_chapters": "boolean"
                 }
@@ -526,7 +520,7 @@ async def get_export_formats(
                 "description": "Markdown format - ideal for version control and platform compatibility",
                 "mime_type": "text/markdown",
                 "extension": ".md",
-                "available": HTML2TEXT_AVAILABLE,
+                "available": MARKDOWNIFY_AVAILABLE,
                 "options": {
                     "include_empty_chapters": "boolean",
                     "multi_file": "boolean"

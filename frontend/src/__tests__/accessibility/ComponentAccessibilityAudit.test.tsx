@@ -5,8 +5,7 @@
  * This test suite performs automated accessibility scanning using axe-core
  * on all key components in the Auto-Author application.
  *
- * Part of Phase 1: Automated Scanning (4 hours)
- * Document: frontend/claudedocs/accessibility_audit_preparation.md
+ * Guide: docs/development/accessibility-testing.md
  */
 
 import React from 'react';
@@ -42,6 +41,7 @@ jest.mock('@/lib/auth-client', () => ({
   useSession: () => ({
     data: {
       user: {
+        termsVersion: jest.requireActual('@/lib/constants/legal').TERMS_VERSION,
         id: 'test-user',
         email: 'test@example.com',
         name: 'Test User',
@@ -176,10 +176,6 @@ describe('Component Accessibility Audit - Phase 1', () => {
       expect(results).toHaveNoViolations();
     });
 
-    it.skip('should pass accessibility scan for TipTap Editor', async () => {
-      // TODO: Import editor component - requires complex TipTap setup
-      // Skipping for now as TipTap editor has extensive dependencies
-    });
   });
 
   describe('4.4 Form Components', () => {
@@ -196,12 +192,6 @@ describe('Component Accessibility Audit - Phase 1', () => {
 
       const results = await axe(container);
       expect(results).toHaveNoViolations();
-    });
-  });
-
-  describe('4.5 Modal & Dialog Components', () => {
-    it.skip('should pass accessibility scan for generic modal pattern', async () => {
-      // TODO: Test Radix UI Dialog usage
     });
   });
 

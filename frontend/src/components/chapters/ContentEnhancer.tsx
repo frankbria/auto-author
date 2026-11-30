@@ -9,7 +9,9 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { SparklesIcon, ArrowRight01Icon } from '@hugeicons/core-free-icons';
 import { toast } from '@/lib/toast';
 import { bookClient } from '@/lib/api/bookClient';
+import { handleAIServiceError } from '@/lib/api/aiErrorHandler';
 import { LoadingStateManager } from '@/components/loading';
+import { RewriteWordCounts, type WordCounts } from './RewriteWordCounts';
 import DOMPurify from 'dompurify';
 import { cn } from '@/lib/utils';
 
@@ -48,6 +50,7 @@ export function ContentEnhancer({
   const [enhancementType, setEnhancementType] = useState('clarity');
   const [original, setOriginal] = useState('');
   const [enhanced, setEnhanced] = useState('');
+  const [wordCounts, setWordCounts] = useState<WordCounts>({});
   const [error, setError] = useState<string | null>(null);
 
   // Guard against SSR (DOMPurify needs a DOM) and skip work until there's content.
@@ -85,15 +88,18 @@ export function ContentEnhancer({
         enhancement_type: enhancementType,
       });
       setEnhanced(result.enhanced);
+      setWordCounts({
+        before: result.metadata?.original_word_count,
+        after: result.metadata?.enhanced_word_count,
+      });
       setStep('preview');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to enhance text');
+      // The shared handler classifies the refusal and announces it once: an
+      // Upgrade link for a plan refusal, the allowance for a quota, a retry
+      // for a rate limit (#803). The dialog shows its readable message.
+      const { error: message } = await handleAIServiceError(err, handleEnhance); // a rate limit offers this as its retry (#855)
+      setError(message ?? 'Failed to enhance text');
       setStep('options');
-      toast({
-        title: 'Enhancement Failed',
-        description: err instanceof Error ? err.message : 'Failed to enhance text',
-        variant: 'destructive',
-      });
     }
   };
 
@@ -189,6 +195,8 @@ export function ContentEnhancer({
               </div>
             </div>
           )}
+
+          {step === 'preview' && <RewriteWordCounts {...wordCounts} />}
 
           <DialogFooter>
             {step === 'options' && (

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 from app.api.endpoints import billing
 from app.core.config import Settings, settings
+from app.db.user import as_app_user
 from tests.conftest import _sync_logs, _sync_users
 
 pytestmark = pytest.mark.asyncio
@@ -85,7 +86,7 @@ async def test_checkout_creates_customer_and_session(
     cust_kwargs = stripe_stub["customer"][0]
     user_doc = _sync_users.find_one({"stripe_customer_id": "cus_new_001"})
     assert user_doc is not None, "stripe_customer_id must be persisted on the user"
-    auth_id = user_doc["auth_id"]
+    auth_id = user_doc["_id"]
     assert cust_kwargs["email"] == user_doc["email"]
     assert cust_kwargs["metadata"] == {"auth_id": auth_id}
     assert auth_id in cust_kwargs["idempotency_key"]
@@ -265,9 +266,22 @@ async def test_quotas_endpoint_reports_each_plans_caps(auth_client_factory):
     resp = await client.get("/api/v1/billing/quotas")
 
     assert resp.status_code == 200, resp.text
+    # Free is a trial: no refilling window, a lifetime total, one chapter, no export.
     assert resp.json() == {
-        "free": {"daily": settings.AI_QUOTA_FREE_DAILY, "monthly": settings.AI_QUOTA_FREE_MONTHLY},
-        "pro": {"daily": settings.AI_QUOTA_PRO_DAILY, "monthly": settings.AI_QUOTA_PRO_MONTHLY},
+        "free": {
+            "daily": None,
+            "monthly": None,
+            "total": settings.AI_QUOTA_FREE_TOTAL,
+            "draft_chapters": settings.AI_QUOTA_FREE_DRAFT_CHAPTERS,
+            "export": False,
+        },
+        "pro": {
+            "daily": settings.AI_QUOTA_PRO_DAILY,
+            "monthly": settings.AI_QUOTA_PRO_MONTHLY,
+            "total": None,
+            "draft_chapters": None,
+            "export": True,
+        },
     }
 
 
@@ -275,10 +289,12 @@ async def test_quotas_endpoint_reports_disabled_windows_as_unlimited(
     auth_client_factory, monkeypatch
 ):
     """A <=0 window is 'disabled' to the enforcer; never advertise it as 0 (#766)."""
-    monkeypatch.setattr(settings, "AI_QUOTA_FREE_DAILY", 0)
+    monkeypatch.setattr(settings, "AI_QUOTA_PRO_DAILY", 0)
+    monkeypatch.setattr(settings, "AI_QUOTA_FREE_TOTAL", 0)
     client = await auth_client_factory()
     body = (await client.get("/api/v1/billing/quotas")).json()
-    assert body["free"] == {"daily": None, "monthly": settings.AI_QUOTA_FREE_MONTHLY}
+    assert (body["pro"]["daily"], body["pro"]["monthly"]) == (None, settings.AI_QUOTA_PRO_MONTHLY)
+    assert body["free"]["total"] is None
 
 
 async def test_quotas_endpoint_all_unlimited_when_quota_disabled(
@@ -287,10 +303,19 @@ async def test_quotas_endpoint_all_unlimited_when_quota_disabled(
     monkeypatch.setattr(settings, "AI_QUOTA_ENABLED", False)
     client = await auth_client_factory()
     body = (await client.get("/api/v1/billing/quotas")).json()
-    assert body == {
-        "free": {"daily": None, "monthly": None},
-        "pro": {"daily": None, "monthly": None},
-    }
+    for plan in ("free", "pro"):
+        assert (body[plan]["daily"], body[plan]["monthly"], body[plan]["total"]) == (None, None, None)
+
+
+async def test_quotas_endpoint_reports_no_plan_gates_when_enforcement_is_off(
+    auth_client_factory, monkeypatch
+):
+    """PLAN_ENFORCEMENT_ENABLED=false lifts the draft cap and the export gate; say so."""
+    monkeypatch.setattr(settings, "PLAN_ENFORCEMENT_ENABLED", False)
+    client = await auth_client_factory()
+    body = (await client.get("/api/v1/billing/quotas")).json()
+    assert body["free"]["draft_chapters"] is None
+    assert body["free"]["export"] is True
 
 
 # --- Auto-renewal disclosure + recorded consent (issue #770, CA ARL / ROSCA) ---
@@ -422,7 +447,7 @@ async def test_checkout_records_consent_and_carries_it_to_stripe(
     assert resp.status_code == 200, resp.text
 
     # The consent record: who, when, from where, and exactly what they agreed to.
-    user = _sync_users.find_one({"stripe_customer_id": "cus_new_001"})
+    user = as_app_user(_sync_users.find_one({"stripe_customer_id": "cus_new_001"}))
     record = _sync_logs.find_one({"action": billing.RENEWAL_CONSENT_ACTION})
     assert record is not None, "consent must be recorded before checkout is created"
     assert record["actor_id"] == user["auth_id"]

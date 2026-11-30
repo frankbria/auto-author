@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { ChapterTabsState, ChapterStatus, ChapterTabMetadata } from '../types/chapter-tabs';
 import bookClient from '../lib/api/bookClient';
 import { convertTocToChapterTabs } from '../lib/utils/toc-to-tabs-converter';
+import { reconcileTabState } from '../lib/utils/reconcileTabState';
 
 export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
   const [state, setState] = useState<ChapterTabsState>({
@@ -10,6 +11,7 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
     active_chapter_id: initialActiveChapter || null,
     open_tab_ids: [],
     tab_order: [],
+    closed_tab_ids: [],
     is_loading: true,
     error: null,
   });  // Load initial chapter metadata and tab state
@@ -109,13 +111,21 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
           tabState = localTabState;
         }
 
-        // Handle chapter metadata and state
+        // The saved tabs are from the last visit and the chapters are from now:
+        // make them agree, with the chapter a link names ahead of the saved one (#830).
         setState(prev => ({
           ...prev,
           chapters: chapterTabsMetadata,
-          active_chapter_id: tabState?.active_chapter_id || initialActiveChapter || lastActiveChapter || (chapterTabsMetadata.length > 0 ? chapterTabsMetadata[0].id : null),
-          open_tab_ids: tabState?.open_tab_ids || (chapterTabsMetadata.length > 0 ? [chapterTabsMetadata[0].id] : []),
-          tab_order: tabState?.tab_order || chapterTabsMetadata.map(ch => ch.id),
+          ...reconcileTabState(
+            chapterTabsMetadata.map(ch => ch.id),
+            {
+              active_chapter_id: tabState?.active_chapter_id || lastActiveChapter,
+              open_tab_ids: tabState?.open_tab_ids,
+              tab_order: tabState?.tab_order,
+              closed_tab_ids: tabState?.closed_tab_ids,
+            },
+            initialActiveChapter,
+          ),
           is_loading: false,
         }));
       } catch (error) {
@@ -134,7 +144,12 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
 
   const setActiveChapter = useCallback((chapterId: string) => {
     setState(prevState => {
-      const newState = { ...prevState, active_chapter_id: chapterId };
+      // Opening a chapter reopens it if it was closed (#1043).
+      const newState = {
+        ...prevState,
+        active_chapter_id: chapterId,
+        closed_tab_ids: prevState.closed_tab_ids.filter(id => id !== chapterId),
+      };
 
       // Add to open tabs if not already open
       if (!newState.open_tab_ids.includes(chapterId)) {
@@ -177,6 +192,7 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
         ...prevState,
         open_tab_ids: newOpenTabs,
         tab_order: newTabOrder,
+        closed_tab_ids: [...prevState.closed_tab_ids.filter(id => id !== chapterId), chapterId],
         active_chapter_id: newActiveChapter,
       };
     });
@@ -222,6 +238,7 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
         active_chapter_id: state.active_chapter_id,
         open_tab_ids: state.open_tab_ids,
         tab_order: state.tab_order,
+        closed_tab_ids: state.closed_tab_ids,
         last_updated: new Date().toISOString()
       };
       localStorage.setItem(`tabState_${bookId}`, JSON.stringify(tabState));
@@ -231,12 +248,13 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
         active_chapter_id: state.active_chapter_id,
         open_tab_ids: state.open_tab_ids,
         tab_order: state.tab_order,
+        closed_tab_ids: state.closed_tab_ids,
       });
     } catch (error) {
       console.error('Failed to save tab state:', error);
       // Don't show this error to the user as it's not critical
     }
-  }, [bookId, state.active_chapter_id, state.open_tab_ids, state.tab_order]);
+  }, [bookId, state.active_chapter_id, state.open_tab_ids, state.tab_order, state.closed_tab_ids]);
 
   // Auto-save tab state when it changes
   useEffect(() => {
@@ -244,7 +262,7 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
       const timeoutId = setTimeout(saveTabState, 1000); // Debounce saves
       return () => clearTimeout(timeoutId);
     }
-  }, [saveTabState, state.is_loading, state.open_tab_ids, state.active_chapter_id, state.tab_order]);
+  }, [saveTabState, state.is_loading, state.open_tab_ids, state.active_chapter_id, state.tab_order, state.closed_tab_ids]);
   const openTab = useCallback((chapterId: string) => {
     setActiveChapter(chapterId);
   }, [setActiveChapter]);
@@ -294,36 +312,14 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
       }
     }
 
-    setState(prev => {
-      // Handle removed chapters: if active chapter is deleted, switch to first available
-      const existingChapterIds = chapterTabsMetadata.map(ch => ch.id);
-      const validOpenTabs = prev.open_tab_ids.filter(id => existingChapterIds.includes(id));
-      const validTabOrder = prev.tab_order.filter(id => existingChapterIds.includes(id));
-
-      // Add any new chapters to tab order
-      const newChapterIds = existingChapterIds.filter(id => !validTabOrder.includes(id));
-      const updatedTabOrder = [...validTabOrder, ...newChapterIds];
-
-      let newActiveChapter = prev.active_chapter_id;
-      if (!newActiveChapter || !existingChapterIds.includes(newActiveChapter)) {
-        // Active chapter was deleted or doesn't exist, select first available
-        newActiveChapter = validOpenTabs.length > 0 ? validOpenTabs[0] :
-                          (chapterTabsMetadata.length > 0 ? chapterTabsMetadata[0].id : null);
-      }
-
-      // If no tabs are open, open the active chapter
-      const finalOpenTabs = validOpenTabs.length > 0 ? validOpenTabs :
-                           (newActiveChapter ? [newActiveChapter] : []);
-
-      return {
-        ...prev,
-        chapters: chapterTabsMetadata,
-        active_chapter_id: newActiveChapter,
-        open_tab_ids: finalOpenTabs,
-        tab_order: updatedTabOrder,
-        error: null,
-      };
-    });
+    // A chapter deleted is dropped from the tabs and a new one is given a tab,
+    // by the same rules as on load.
+    setState(prev => ({
+      ...prev,
+      chapters: chapterTabsMetadata,
+      ...reconcileTabState(chapterTabsMetadata.map(ch => ch.id), prev),
+      error: null,
+    }));
 
     logger.debug('Successfully refreshed chapter tabs state');
   }, [bookId]);

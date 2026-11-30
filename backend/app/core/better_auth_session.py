@@ -8,7 +8,7 @@ session authentication.
 Better-auth stores sessions in the 'session' collection with the following schema:
 - id: String (session ID)
 - token: String (session token from cookie)
-- userId: String (reference to user in 'user' collection)
+- userId: ObjectId (the user's _id in the 'users' collection, #1263)
 - expiresAt: Date (session expiration time)
 - createdAt: Date (session creation time)
 - updatedAt: Date (last activity time)
@@ -16,46 +16,128 @@ Better-auth stores sessions in the 'session' collection with the following schem
 - userAgent: String (optional)
 """
 
-from typing import Optional, Dict, Any
-from datetime import datetime, timezone
-from fastapi import Request
+import asyncio
+import base64
+import hashlib
+import hmac
 import logging
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+from urllib.parse import unquote
 
+from fastapi import Request
+from pymongo.asynchronous.collection import AsyncCollection
+from pymongo.errors import PyMongoError
+
+from app.core.config import is_deployed_env, settings
+from app.core.reporting import report_failure
 from app.db.base import get_collection
+from app.db.user import user_key
 
 logger = logging.getLogger(__name__)
 
-# Cookie names used by better-auth (with and without __Secure- prefix)
-SESSION_COOKIE_NAMES = [
-    "__Secure-better-auth.session_token",  # Production (HTTPS)
-    "better-auth.session_token",            # Development (HTTP)
-]
+# How long a session lookup may wait for the database. The driver's own limit
+# is thirty seconds, which is how long a signed-in request used to hang (#1007).
+SESSION_LOOKUP_TIMEOUT_SECONDS = 5
+
+# How stale a session's updatedAt may get before a request writes it. Settings
+# shows it as "Last active"; writing it on every request was a write on every
+# request (#826).
+SESSION_ACTIVITY_INTERVAL = timedelta(minutes=5)
+
+
+class SessionStoreUnavailable(Exception):
+    """The session could not be checked because the database could not be asked.
+
+    Not the same as a session that is not there: that one is the user's to fix
+    by signing in, this one is ours. The app answers it 503, not 401, because
+    the frontend ends the session in the browser on a 401 (#796, #1007).
+    """
+
+
+async def _first_session_and_its_user(session_collection: AsyncCollection, session_token: str) -> List[Dict[str, Any]]:
+    return await (await session_collection.aggregate(_session_and_its_user(session_token))).to_list(1)
+
+
+def _in_time(lookup):
+    """A database call for a session, given up on after the lookup's own limit."""
+    return asyncio.wait_for(lookup, SESSION_LOOKUP_TIMEOUT_SECONDS)
+
+
+# better-auth sets the __Secure- name over HTTPS and the bare one over plain
+# HTTP (local development).
+SECURE_COOKIE_NAME = "__Secure-better-auth.session_token"
+DEV_COOKIE_NAME = "better-auth.session_token"
+
+
+def _accepted_cookie_names() -> List[str]:
+    """A deployed environment accepts only the __Secure- name (#795).
+
+    A browser will not let plain http or a script set a __Secure- cookie, so it
+    cannot be planted by a sibling subdomain or a network attacker. The bare
+    name can (cookie tossing, login CSRF), and no deployed frontend sets it.
+    """
+    if is_deployed_env():
+        return [SECURE_COOKIE_NAME]
+    return [SECURE_COOKIE_NAME, DEV_COOKIE_NAME]
+
+
+def _verified_token(cookie_value: str) -> Optional[str]:
+    """The session token, if the cookie carries better-auth's signature for it.
+
+    better-call sets the cookie as url-encoded "<token>.<signature>", where the
+    signature is base64(HMAC-SHA256(BETTER_AUTH_SECRET, token)). Without this
+    check the token alone would authenticate, and the token is readable by any
+    script on the page from /get-session and /list-sessions (#795).
+
+    One secret only: better-auth's rotation list (``BETTER_AUTH_SECRETS``) signs
+    with its first entry, which this check does not know. Turning rotation on
+    in the frontend means teaching this function the list first.
+    """
+    token, dot, signature = unquote(cookie_value).rpartition(".")
+    if not dot or not token:
+        return None
+    expected = base64.b64encode(
+        hmac.new(settings.BETTER_AUTH_SECRET.encode(), token.encode(), hashlib.sha256).digest()
+    )
+    # Bytes on both sides: compare_digest raises on a non-ASCII str.
+    if not hmac.compare_digest(signature.encode(), expected):
+        return None
+    return token
+
+
+def _session_and_its_user(token: str) -> List[Dict[str, Any]]:
+    """The session with that token and, joined to it, its user: one read, not two (#826).
+
+    better-auth's MongoDB adapter keys a user by ``_id`` and stores a session's
+    ``userId`` as the same ObjectId, so the join goes through the index on ``_id``.
+    The user comes without ``book_ids``, a list nothing here reads that grows
+    with every book.
+    """
+    return [
+        {"$match": {"token": token}},
+        {"$limit": 1},
+        {"$lookup": {
+            "from": "users", "localField": "userId", "foreignField": "_id",
+            "pipeline": [{"$project": {"book_ids": 0}}], "as": "user",
+        }},
+    ]
 
 
 async def get_session_token_from_cookies(request: Request) -> Optional[str]:
-    """Extract better-auth session token from request cookies.
-
-    Tries both __Secure- prefixed cookies (production) and
-    non-prefixed cookies (development).
-
-    Args:
-        request: FastAPI request object
+    """Extract the verified better-auth session token from request cookies.
 
     Returns:
-        Session token string or None if not found
+        The session token, or None when there is no cookie or its signature
+        does not verify. A cookie that fails does not fall through to the
+        next name.
     """
-    for cookie_name in SESSION_COOKIE_NAMES:
-        token = request.cookies.get(cookie_name)
-        if token:
-            logger.debug(f"Found session token in cookie: {cookie_name}")
-
-            # Better-auth uses signed cookies: "token.signature"
-            # Extract only the base token part for database lookup
-            if '.' in token:
-                base_token = token.split('.')[0]
-                logger.debug(f"Extracted base token from signed cookie (length: {len(base_token)})")
-                return base_token
-
+    for cookie_name in _accepted_cookie_names():
+        cookie_value = request.cookies.get(cookie_name)
+        if cookie_value:
+            token = _verified_token(cookie_value)
+            if token is None:
+                logger.warning(f"Rejected {cookie_name} cookie: signature does not verify")
             return token
 
     return None
@@ -90,8 +172,9 @@ async def validate_better_auth_session(request: Request) -> Optional[Dict[str, A
         # Get the session collection using the shared MongoDB client
         session_collection = await get_collection("session")
 
-        # Find session by token
-        session = await session_collection.find_one({"token": session_token})
+        # Find the session by its token, and its user with it
+        found = await _in_time(_first_session_and_its_user(session_collection, session_token))
+        session = found[0] if found else None
 
         if not session:
             logger.warning("Session not found for provided token")
@@ -131,34 +214,38 @@ async def validate_better_auth_session(request: Request) -> Optional[Dict[str, A
             if expires_at < now:
                 logger.info(f"Session expired at {expires_at} (current time: {now})")
                 # Optionally clean up expired session
-                await session_collection.delete_one({"_id": session["_id"]})
+                await _in_time(session_collection.delete_one({"_id": session["_id"]}))
                 return None
 
-        # Update last activity time
-        await session_collection.update_one(
-            {"_id": session["_id"]},
-            {"$set": {"updatedAt": datetime.now(timezone.utc)}}
-        )
+        # Update last activity time, once it is out of date
+        last_active = session.get("updatedAt")
+        if isinstance(last_active, datetime) and last_active.tzinfo is None:
+            last_active = last_active.replace(tzinfo=timezone.utc)
+        if not isinstance(last_active, datetime) or now - last_active > SESSION_ACTIVITY_INTERVAL:
+            await _in_time(session_collection.update_one(
+                {"_id": session["_id"]},
+                {"$set": {"updatedAt": now}}
+            ))
 
         logger.debug(f"Session validated for user: {session.get('userId')}")
         return session
 
+    except (PyMongoError, asyncio.TimeoutError) as e:
+        logger.error(f"Session could not be checked: {type(e).__name__}: {str(e)}")
+        report_failure("session-validation", e)
+        raise SessionStoreUnavailable() from e
     except Exception as e:
+        # The record itself makes no sense: refused, as a session that is not there.
         logger.error(f"Error validating session: {str(e)}")
         return None
 
 
 async def get_better_auth_user(user_id: str) -> Optional[Dict[str, Any]]:
-    """Get user data from better-auth's user collection.
+    """Get the user's document from the users collection (#1263), as stored.
 
-    Better-auth stores users in the 'user' collection with fields:
-    - id: String (user ID)
-    - email: String
-    - name: String (optional)
-    - image: String (optional)
-    - emailVerified: Boolean
-    - createdAt: Date
-    - updatedAt: Date
+    better-auth writes ``_id`` (an ObjectId), email, name, image,
+    emailVerified, createdAt and updatedAt; the backend's own fields are on the
+    same document.
 
     Args:
         user_id: The better-auth user ID from the session
@@ -167,25 +254,23 @@ async def get_better_auth_user(user_id: str) -> Optional[Dict[str, Any]]:
         Dict containing user data, or None if not found
     """
     try:
-        # Get the user collection using the shared MongoDB client
-        user_collection = await get_collection("user")
+        user_collection = await get_collection("users")
 
-        # Find user by ID (better-auth stores ID as 'id' field, not '_id')
-        user = await user_collection.find_one({"id": user_id})
-
-        if not user:
-            # Try with _id as fallback (convert string to ObjectId)
-            from bson import ObjectId
-            try:
-                user = await user_collection.find_one({"_id": ObjectId(user_id)})
-            except Exception:
-                logger.debug(f"Could not convert user_id to ObjectId: {user_id}")
+        # better-auth's MongoDB adapter keys a user by _id, an ObjectId, and
+        # writes no `id` field: looking for one scanned the collection on every
+        # request and found nothing (#826).
+        user_id = str(user_id)
+        user = await _in_time(user_collection.find_one(user_key(user_id), {"book_ids": 0}))
 
         if user:
-            logger.debug(f"Found better-auth user: {user.get('email')}")
+            logger.debug(f"Found better-auth user {user_id}")
 
         return user
 
+    except (PyMongoError, asyncio.TimeoutError) as e:
+        logger.error(f"Better-auth user {user_id} could not be looked up: {type(e).__name__}: {str(e)}")
+        report_failure("session-validation", e)
+        raise SessionStoreUnavailable() from e
     except Exception as e:
         logger.error(f"Error fetching better-auth user {user_id}: {str(e)}")
         return None

@@ -10,7 +10,7 @@
       "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2345 ×18 — argument type mismatch — usually a partial fixture passed where the full shape is required."
     },
     "src/__tests__/ChapterQuestionsPerformance.test.tsx": {
-      "errors": 17,
+      "errors": 11,
       "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2339 ×13 — property does not exist on the type — a fixture or mock narrower than the real object."
     },
     "src/components/chapters/__tests__/ChapterEditor.localStorage.test.tsx": {
@@ -24,10 +24,6 @@
     "src/__tests__/QuestionResponseVerification.test.tsx": {
       "errors": 8,
       "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2741 ×6 — object literal missing required properties (partial fixture)."
-    },
-    "src/lib/__tests__/email.test.ts": {
-      "errors": 8,
-      "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2540 ×8 — assigns to a read-only property (mocking a getter or a frozen global)."
     },
     "src/__tests__/TabOverflowScroll.test.tsx": {
       "errors": 7,
@@ -108,10 +104,6 @@
     "src/lib/__tests__/auth-ip.test.ts": {
       "errors": 1,
       "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2339 ×1 — property does not exist on the type — a fixture or mock narrower than the real object."
-    },
-    "tests/e2e/ai-error-handling.spec.ts": {
-      "errors": 1,
-      "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2345 ×1 — argument type mismatch — usually a partial fixture passed where the full shape is required."
     },
     "tests/e2e/staging/playwright.config.ts": {
       "errors": 1,

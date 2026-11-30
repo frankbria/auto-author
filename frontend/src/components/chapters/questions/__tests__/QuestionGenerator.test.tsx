@@ -140,6 +140,12 @@ describe('QuestionGenerator - rendering', () => {
     expect(screen.getByText('Failed to generate')).toBeInTheDocument();
   });
 
+  it('keeps the "Generate" label after an error that a retry cannot change (#855)', () => {
+    render(<QuestionGenerator {...defaultProps} error="Your plan does not include this feature." canRetry={false} />);
+    expect(screen.queryByRole('button', { name: /Retry/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Generate Interview Questions/i })).toBeInTheDocument();
+  });
+
   it('renders "Retry" button text when error is present', () => {
     render(<QuestionGenerator {...defaultProps} error="An error occurred" />);
     expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
@@ -188,7 +194,7 @@ describe('QuestionGenerator - handleGenerate', () => {
     fireEvent.click(screen.getByText(/Show Advanced Options/i));
 
     // Check the CHARACTER checkbox
-    const characterCheckbox = screen.getByRole('checkbox', { name: /Character/i });
+    const characterCheckbox = screen.getByRole('checkbox', { name: /People/i });
     fireEvent.click(characterCheckbox);
 
     // Generate
@@ -233,7 +239,7 @@ describe('QuestionGenerator - toggleQuestionType', () => {
     // Reveal advanced options
     fireEvent.click(screen.getByText(/Show Advanced Options/i));
 
-    const plotCheckbox = screen.getByRole('checkbox', { name: /Plot/i });
+    const plotCheckbox = screen.getByRole('checkbox', { name: /Structure/i });
     fireEvent.click(plotCheckbox);
 
     fireEvent.click(
@@ -251,7 +257,7 @@ describe('QuestionGenerator - toggleQuestionType', () => {
 
     fireEvent.click(screen.getByText(/Show Advanced Options/i));
 
-    const plotCheckbox = screen.getByRole('checkbox', { name: /Plot/i });
+    const plotCheckbox = screen.getByRole('checkbox', { name: /Structure/i });
 
     // Check then uncheck
     fireEvent.click(plotCheckbox); // adds PLOT
@@ -273,8 +279,8 @@ describe('QuestionGenerator - toggleQuestionType', () => {
 
     fireEvent.click(screen.getByText(/Show Advanced Options/i));
 
-    fireEvent.click(screen.getByRole('checkbox', { name: /Character/i }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Theme/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /People/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Message/i }));
 
     fireEvent.click(
       screen.getByRole('button', { name: /Generate Interview Questions/i })

@@ -2,6 +2,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { buildCsp } from '@/lib/csp';
+import { analyticsOrigin } from '@/lib/analytics';
+import { isDeployedEnv } from '@/lib/deployed-env';
 
 // Middleware for route protection using better-auth session cookies
 // This will:
@@ -18,7 +20,10 @@ import { buildCsp } from '@/lib/csp';
 // inline scripts; layout reads x-nonce for next-themes) and the response.
 function withCsp(request: NextRequest): NextResponse {
   const nonce = btoa(crypto.randomUUID());
-  const csp = buildCsp(nonce, { isDev: process.env.NODE_ENV === 'development' });
+  const csp = buildCsp(nonce, {
+    isDev: process.env.NODE_ENV === 'development',
+    analyticsOrigin: analyticsOrigin(),
+  });
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce); // set(), not append — clobbers any client-sent value
@@ -74,16 +79,17 @@ export async function middleware(request: NextRequest) {
     return withCsp(request);
   }
 
-  // Check for better-auth session cookie
-  // In production (HTTPS), better-auth sets '__Secure-better-auth.session_token'
-  // In development (HTTP), it sets 'better-auth.session_token'
+  // Routing hint only: the backend (better_auth_session.py) is the authority that
+  // verifies the cookie signature. Accept the same names it does (#975): when deployed
+  // only the __Secure- name, because the bare one can be planted by a sibling subdomain.
   const sessionToken = request.cookies.get('__Secure-better-auth.session_token')
-    || request.cookies.get('better-auth.session_token');
+    || (isDeployedEnv() ? undefined : request.cookies.get('better-auth.session_token'));
 
   // Redirect to sign-in if accessing protected route without session
   if (!sessionToken) {
     const signInUrl = new URL('/auth/sign-in', request.url);
-    signInUrl.searchParams.set('redirect', pathname);
+    // The query too: a link such as ?chapter= must survive sign-in (#1094).
+    signInUrl.searchParams.set('redirect', pathname + request.nextUrl.search);
     return NextResponse.redirect(signInUrl);
   }
 

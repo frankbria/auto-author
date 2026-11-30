@@ -5,6 +5,7 @@ Tests S3, Cloudinary, and factory pattern
 import pytest
 from unittest.mock import Mock, patch
 from botocore.exceptions import ClientError
+from app.core.config import settings
 from app.services.cloud_storage_service import (
     S3StorageService,
     CloudinaryStorageService,
@@ -84,7 +85,7 @@ class TestS3StorageService:
         s3_service.s3_client.delete_object.return_value = {}
 
         url = "https://test-bucket.s3.us-east-1.amazonaws.com/folder/image.jpg"
-        result = await s3_service.delete_image(url)
+        result = await s3_service.delete_image(url, "folder/")
 
         assert result is True
         s3_service.s3_client.delete_object.assert_called_once_with(
@@ -95,7 +96,7 @@ class TestS3StorageService:
     @pytest.mark.asyncio
     async def test_s3_delete_image_invalid_url(self, s3_service):
         """Test deletion with invalid URL."""
-        result = await s3_service.delete_image("https://wrong-bucket.com/image.jpg")
+        result = await s3_service.delete_image("https://wrong-bucket.com/image.jpg", "")
         assert result is False
         s3_service.s3_client.delete_object.assert_not_called()
 
@@ -114,7 +115,8 @@ class TestCloudinaryStorageService:
 
         with patch.dict('sys.modules', {
             'cloudinary': mock_cloudinary_module,
-            'cloudinary.uploader': mock_uploader
+            'cloudinary.uploader': mock_uploader,
+            'cloudinary.api': mock_cloudinary_module.api,
         }):
             yield mock_cloudinary_module.config, mock_uploader
 
@@ -177,8 +179,8 @@ class TestCloudinaryStorageService:
             'result': 'ok'
         }
 
-        url = "https://res.cloudinary.com/test/image/upload/v123/folder/subfolder/image.jpg"
-        result = await cloudinary_service.delete_image(url)
+        url = "https://res.cloudinary.com/test-cloud/image/upload/v123/folder/subfolder/image.jpg"
+        result = await cloudinary_service.delete_image(url, "folder/")
 
         assert result is True
         cloudinary_service.cloudinary_uploader.destroy.assert_called_once_with('folder/subfolder/image')
@@ -186,7 +188,7 @@ class TestCloudinaryStorageService:
     @pytest.mark.asyncio
     async def test_cloudinary_delete_image_invalid_url(self, cloudinary_service):
         """Test deletion with invalid URL."""
-        result = await cloudinary_service.delete_image("https://wrongsite.com/image.jpg")
+        result = await cloudinary_service.delete_image("https://wrongsite.com/image.jpg", "")
         assert result is False
         cloudinary_service.cloudinary_uploader.destroy.assert_not_called()
 
@@ -246,10 +248,10 @@ class TestGetCloudStorageService:
         app.services.cloud_storage_service._storage_service = None
 
     def test_get_storage_with_cloudinary(self, monkeypatch, reset_global_service):
-        """Test that Cloudinary is preferred when credentials exist."""
-        monkeypatch.setenv('CLOUDINARY_CLOUD_NAME', 'test-cloud')
-        monkeypatch.setenv('CLOUDINARY_API_KEY', 'test-key')
-        monkeypatch.setenv('CLOUDINARY_API_SECRET', 'test-secret')
+        """Cloudinary is used when its settings are complete (settings, not the process environment: #806)."""
+        monkeypatch.setattr(settings, 'CLOUDINARY_CLOUD_NAME', 'test-cloud')
+        monkeypatch.setattr(settings, 'CLOUDINARY_API_KEY', 'test-key')
+        monkeypatch.setattr(settings, 'CLOUDINARY_API_SECRET', 'test-secret')
 
         with patch('app.services.cloud_storage_service.CloudStorageFactory.create_storage_service') as mock_factory:
             mock_service = Mock()
@@ -267,9 +269,9 @@ class TestGetCloudStorageService:
 
     def test_get_storage_with_s3(self, monkeypatch, reset_global_service):
         """Test S3 is used when only S3 credentials exist."""
-        monkeypatch.setenv('AWS_ACCESS_KEY_ID', 'test-key')
-        monkeypatch.setenv('AWS_SECRET_ACCESS_KEY', 'test-secret')
-        monkeypatch.setenv('AWS_S3_BUCKET', 'test-bucket')
+        monkeypatch.setattr(settings, 'AWS_ACCESS_KEY_ID', 'test-key')
+        monkeypatch.setattr(settings, 'AWS_SECRET_ACCESS_KEY', 'test-secret')
+        monkeypatch.setattr(settings, 'AWS_S3_BUCKET', 'test-bucket')
 
         with patch('app.services.cloud_storage_service.CloudStorageFactory.create_storage_service') as mock_factory:
             mock_service = Mock()

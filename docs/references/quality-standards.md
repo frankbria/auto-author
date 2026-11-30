@@ -104,12 +104,38 @@ Before moving to the next feature, ALL changes must be:
    - Branch naming convention: `feature/<feature-name>`, `fix/<issue-name>`, `docs/<doc-update>`
    - Create pull requests for all significant changes
 
-4. **Task Tracking (bd)**:
-   - Create or update the bd issue before starting work (`bd ready`, `bd create`)
-   - Move to in-progress when beginning implementation
-   - Close on completion: `bd close <id> --reason "Completed in PR #123"`
-   - Reference issue IDs in commit messages
-   - `CURRENT_SPRINT.md` / `IMPLEMENTATION_PLAN.md` are generated snapshots — edit bd, not the markdown
+4. **Task Tracking (GitHub Issues)**:
+   - Every task is a GitHub issue with a `[PX.Y]` priority prefix in its title
+   - Reference the issue in the PR body (`Closes #123`) so merging closes it
+
+## Pre-commit Hooks
+
+Hooks are defined in `.pre-commit-config.yaml` and run on every commit for the paths each hook declares. They are a fast local check; CI is the gate that cannot be bypassed.
+
+```bash
+uv tool install pre-commit   # once; use --force if the launcher is stale
+pre-commit install           # installs the pre-commit and commit-msg hooks
+```
+
+| Hook | Runs when | What it does |
+|------|-----------|--------------|
+| `check-commit-message` (commit-msg) | every commit | Rejects a message containing a closing keyword followed by an issue number, even a negated one, because GitHub would close the issue |
+| `check-secrets` | every commit | `scripts/check-secrets.sh` scans the staged diff for key, token and password patterns and `.pem` files |
+| `frontend-lint`, `frontend-typecheck`, `frontend-unit-tests`, `frontend-coverage` | files under `frontend/` | ESLint, `tsc`, Jest, and the 85/85/75/85 coverage thresholds |
+| `backend-lint`, `backend-unit-tests`, `backend-coverage` | files under `backend/` | `ruff check`, the pytest suite, and an 85% coverage floor |
+| `frontend-e2e-tests` | manual stage only | Playwright with `BYPASS_AUTH=true` |
+| `pre-commit-hooks` | every commit | Trailing whitespace and end-of-file fixes (not Markdown), YAML and JSON validity, merge-conflict markers, files over 1000 KB, mixed line endings |
+
+The backend hooks need MongoDB running; with it down the pytest hook hangs rather than fails.
+
+```bash
+pre-commit run --from-ref HEAD~1 --to-ref HEAD   # just your commits, before a PR
+pre-commit run backend-lint --all-files          # one hook, whole tree
+pre-commit run --files path/a.py path/b.ts       # specific files
+pre-commit run frontend-e2e-tests --hook-stage manual
+```
+
+If a hook fails, fix the cause and commit again. Do not use `--no-verify`: `main` branch protection requires the same checks in CI. If `check-secrets` flags a value, remove it from the diff and read it from an environment variable instead; real values go in `.env` files that are not committed (only `.env.example` is, and it stays in sync with the variables the code reads).
 
 ## Dependency Batches
 
@@ -233,9 +259,18 @@ the result, because an advisory outside it produces a green check rather than a 
 
 Two limits worth stating plainly rather than discovering:
 
-- **npm advisories below `high` never fail this gate.** `audit_gate.py` defaults `--min-severity`
-  to `high` and the workflow does not override it. A moderate advisory is not baselined, not
-  reported, and not a failure — by design, but invisible unless you know to look.
+- **npm advisories below `moderate` never fail this gate.** `audit_gate.py` defaults
+  `--min-severity` to `moderate` and the workflow passes the same value (#820; it was `high`, and
+  a moderate advisory was not baselined, not reported and not a failure). A `low` or `info`
+  advisory is still invisible here. `--write-baseline` writes at the same floor, so regenerating
+  the file does not drop the entries CI checks for.
+- **A baseline entry has to earn its place on every run (#821).** The gate fails on an entry
+  with no reason, and on an entry whose advisory is no longer found, until that entry is
+  pruned. So a pull request that fixes a baselined advisory, Dependabot's included, turns
+  `Security Audit` red until the entry is deleted in the same pull request. That is the point:
+  a stale entry is still an exemption for its id if a later downgrade brings the advisory back.
+  `--write-baseline` keeps the reasons already written and writes a new entry with an empty
+  one, which fails the gate until a person says why.
 - **Only `frontend/package-lock.json` is scanned.** A lockfile anywhere else in the repo is
   invisible to both this gate and Dependabot's version updates, which is why a separate step fails
   the build when one appears outside that path.
@@ -249,6 +284,33 @@ defect. Widening cost nothing when it landed: 478 → 977 exported lines and no 
 A test-only advisory does not ship to the container, but it does run in CI against this
 repository, so the rule is the same as for any other: fix it, or ledger it in
 `security-baseline.json` with a reason. Never leave it to a blind spot.
+
+## The image scan, and what it covers that the audit gate does not
+
+The audit gate reads lockfiles. It never sees what is in an image that no lockfile names: the
+base image's operating-system packages, and whatever the base image ships besides. Since #818
+`build-images.yml` scans each image as built with Trivy (`CRITICAL,HIGH`, `ignore-unfixed`), on
+pull requests as well as on main, and on main a finding stops the job before the image is
+pushed.
+
+Its first run found eleven fixable `HIGH` findings and none of them in the application: four in
+pip's own vendored libraries in the Python base image, seven in npm's own dependencies in the
+Node one. The runtime images install nothing, so both package managers were removed from them,
+which left the scan with nothing to report and no ignore file to keep.
+
+When it fails:
+
+- **A finding in the base image** is fixed by the upstream rebuilding the tag. The Dockerfiles
+  pin the base image by digest, and Dependabot's `docker` entries move the digest, so the fix
+  arrives as a pull request. Merge it.
+- **A finding in an application dependency** is the audit gate's subject too: bump it.
+- **A finding that cannot be fixed yet**, and has a fix published (the scan ignores the ones
+  without): add a `.trivyignore.yaml` with the id, a `statement` saying why it does not apply
+  and an `expired_at` date, and point the scan step's `trivyignores` at it. There is none
+  today, on purpose.
+
+Because a new advisory can turn this red with no change on our side, a red image build on main
+after an unrelated merge is usually this. Staging keeps running the image it has.
 
 ## This repository is public — what must not be committed
 
@@ -411,7 +473,6 @@ Two things that follow:
 
 3. **Implementation Documentation**:
    - Update relevant sections in CLAUDE.md file
-   - Update IMPLEMENTATION_PLAN.md when scope changes
    - Keep architecture diagrams current
    - Update configuration examples when defaults change
    - Document breaking changes prominently
@@ -425,7 +486,6 @@ Two things that follow:
 5. **Decision Records**:
    - Create architecture decision records for significant changes
    - Document technical choices and trade-offs
-   - Update bd issue descriptions with implementation notes
 
 ## Feature Completion Checklist
 
@@ -434,12 +494,12 @@ Before marking ANY feature as complete, verify:
 - [ ] All tests pass (backend and frontend)
 - [ ] Code coverage meets 85% minimum threshold
 - [ ] Coverage report reviewed for meaningful test quality
-- [ ] Code formatted and linted (ruff, ESLint)
-- [ ] Type checking passes (mypy for Python, tsc for TypeScript)
+- [ ] Linted (`ruff check` for Python, ESLint for TypeScript); no formatter is enforced
+- [ ] Type checking passes for the frontend (`npm run typecheck`); the backend has no type checker
 - [ ] All changes committed with conventional commit messages
 - [ ] All commits pushed to remote repository
 - [ ] E2E test added for user-facing changes (all five coverage requirements above)
-- [ ] bd issue closed with the PR number
+- [ ] PR body references the issue it closes
 - [ ] API documentation updated (if applicable)
 - [ ] Implementation documentation updated
 - [ ] Inline code comments updated or added

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from bson.objectid import ObjectId
 import logging
 import uuid
-from motor.motor_asyncio import AsyncIOMotorClientSession
+from pymongo.asynchronous.client_session import AsyncClientSession
 
 from .base import books_collection
 from .audit_log import create_audit_log
@@ -34,7 +34,7 @@ async def _set_toc_guarded(
     user_auth_id: str,
     updated_toc: Dict[str, Any],
     version_guard: Any,
-    session: Optional[AsyncIOMotorClientSession] = None,
+    session: Optional[AsyncClientSession] = None,
 ) -> None:
     """Compare-and-swap the whole ``table_of_contents`` under an optimistic lock.
 
@@ -219,7 +219,7 @@ async def _update_toc_internal(
     book_id: str,
     toc_data: Dict[str, Any],
     user_auth_id: str,
-    session: Optional[AsyncIOMotorClientSession]
+    session: Optional[AsyncClientSession]
 ) -> Dict[str, Any]:
     """Internal function to update TOC with or without transaction"""
     # Get current book with version check
@@ -288,16 +288,14 @@ async def _update_toc_internal(
     # client value only created a way for the two to disagree.
     updated_toc["total_chapters"] = len(updated_toc.get("chapters", []))
 
-    # Update the book with the new TOC
-    # For new books without TOC, don't check version
+    # Write only over the TOC that was read. A book with no TOC, or a TOC with no
+    # version, is matched on the field's absence: the first save is guarded like
+    # every other, and of two first saves only one lands (#871).
     update_query = {
         "_id": book_oid,
-        "owner_id": user_auth_id
+        "owner_id": user_auth_id,
+        "table_of_contents.version": _version_guard(current_toc),
     }
-
-    # Only add version check if TOC exists
-    if current_toc:
-        update_query["table_of_contents.version"] = current_version
 
     update_result = await books_collection.update_one(
         update_query,
@@ -316,9 +314,12 @@ async def _update_toc_internal(
             {"_id": book_oid},
             session=session
         )
+        # Compared as stored, absence included: a TOC with no version that gained
+        # one meanwhile (a chapter autosave's $inc) has changed, though both read
+        # as 1 under the default (#871).
         if current_book:
-            current_v = current_book.get("table_of_contents", {}).get("version", 1)
-            if current_v != current_version:
+            stored = current_book.get("table_of_contents", {})
+            if ("version" in stored, stored.get("version")) != ("version" in current_toc, current_toc.get("version")):
                 raise ValueError("Version conflict: TOC was updated by another process")
         raise ValueError("Failed to update TOC")
 
@@ -389,7 +390,7 @@ async def _add_chapter_internal(
     chapter_data: Dict[str, Any],
     user_auth_id: str,
     parent_chapter_id: Optional[str],
-    session: Optional[AsyncIOMotorClientSession]
+    session: Optional[AsyncClientSession]
 ) -> Dict[str, Any]:
     """Internal function to add chapter with or without transaction"""
     # Get the book
@@ -475,7 +476,7 @@ async def _update_chapter_internal(
     chapter_id: str,
     chapter_updates: Dict[str, Any],
     user_auth_id: str,
-    session: Optional[AsyncIOMotorClientSession]
+    session: Optional[AsyncClientSession]
 ) -> Dict[str, Any]:
     """Internal function to update chapter with or without transaction"""
     # Get the book
@@ -556,7 +557,7 @@ async def _delete_chapter_internal(
     book_id: str,
     chapter_id: str,
     user_auth_id: str,
-    session: Optional[AsyncIOMotorClientSession]
+    session: Optional[AsyncClientSession]
 ) -> bool:
     """Internal function to delete chapter with or without transaction"""
     # Get the book
@@ -730,7 +731,7 @@ async def _reorder_chapters_internal(
     book_id: str,
     chapter_orders: List[Dict[str, Any]],
     user_auth_id: str,
-    session: Optional[AsyncIOMotorClientSession]
+    session: Optional[AsyncClientSession]
 ) -> Dict[str, Any]:
     """Internal function to reorder chapters with or without transaction"""
     # Get the book

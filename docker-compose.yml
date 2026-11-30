@@ -14,17 +14,26 @@
 # upstream config changes. The box is shared with other apps — check the ports
 # are still free before the first deploy.
 
+# Rotated container logs (#858): the box is shared, and Docker's default
+# json-file driver keeps every line forever. 3 x 10 MB per service.
+x-logging: &rotated-logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   backend:
     image: ${BACKEND_IMAGE:-ghcr.io/frankbria/auto-author-backend:staging}
     restart: unless-stopped
+    logging: *rotated-logs
     # Bound to loopback: nginx proxies from the same host, so there is no reason
     # to publish these on the shared box's public interface.
     ports:
       - "127.0.0.1:8000:8000"
     # The whole host env file is passed through. An explicit `environment:` list
     # silently drops anything not enumerated — the running app also needs
-    # AWS_*, CLOUDINARY_*, BETTER_AUTH_ISSUER and BACKEND_CORS_ORIGINS, which an
+    # AWS_*, CLOUDINARY_* and BACKEND_CORS_ORIGINS, which an
     # allowlist would have omitted and which would have failed only at the point
     # someone uploaded a cover image.
     env_file:
@@ -40,12 +49,24 @@ services:
       # No default (#777): the production guards key off this marker, so a
       # forgotten value must stop the deploy, not quietly start as staging.
       ENVIRONMENT: ${ENVIRONMENT:?ENVIRONMENT is required (development|test|staging|production)}
-      CORS_ORIGINS: ${CORS_ORIGINS:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
+      # Whose X-Forwarded-Proto and X-Forwarded-For uvicorn believes (#814, #1011).
+      # Its default is loopback, but nginx on the host reaches this container as
+      # the Docker network's gateway, so the API thought it was served over http.
+      # Only that gateway is trusted, not a range: the other containers and
+      # networks on the box must not be able to write the client's address. That
+      # needs the network's subnet fixed (see `networks:` below); it is pinned
+      # because a clash fails `compose up` loudly, where a drifting gateway would
+      # silently turn the redirects back to http. 172.20.0.0/16 was checked free
+      # on the staging box. Not "*": that takes the first X-Forwarded-For
+      # address, which the caller writes; with a list uvicorn takes the last
+      # one that is not a proxy.
+      FORWARDED_ALLOW_IPS: "172.20.0.1"
     healthcheck:
-      # The same /health endpoint the existing deploy smoke-checks (#341 made it
-      # do real dependency checks rather than returning a static ok).
-      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5).status==200 else 1)\""]
+      # Liveness only (#807): is the process serving. /health, which checks
+      # MongoDB and the configuration, stays the deploy gate; using it here
+      # marked a live container unhealthy whenever the database was away.
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/live', timeout=5).status==200 else 1)\""]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -54,6 +75,7 @@ services:
   frontend:
     image: ${FRONTEND_IMAGE:-ghcr.io/frankbria/auto-author-frontend:staging}
     restart: unless-stopped
+    logging: *rotated-logs
     ports:
       - "127.0.0.1:3002:3002"
     # No `env_file:` here, unlike the backend (#781). The shared .env holds the
@@ -74,9 +96,15 @@ services:
       EMAIL_SERVICE_API_KEY:
       EMAIL_FROM_ADDRESS:
       EMAIL_FROM_NAME:
-      # Read at runtime by the server-side Sentry init and the CSP middleware.
-      # Public values, not secrets. (Not build args, so the browser bundle
-      # does not get them.)
+      # Cookieless page analytics on the public pages: the self-hosted
+      # GoatCounter site, e.g. https://stats.autoauthor.app. Unset = off. Read
+      # per request (the page and its CSP), so no rebuild is needed to change it.
+      GOATCOUNTER_URL:
+      # Public values, not secrets. They are also build arguments (#779), and
+      # what the build was given is what the browser bundle and the page's CSP
+      # use (#809: an image built with an address allows it in its CSP with
+      # neither of these set). Set the GitHub environment variable the image
+      # build reads, not only these.
       NEXT_PUBLIC_SENTRY_DSN:
       NEXT_PUBLIC_ENVIRONMENT:
       # Retry tuning for better-auth's Mongo connect (frontend/src/lib/auth.ts).
@@ -85,3 +113,12 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+# Pinned so FORWARDED_ALLOW_IPS can name the gateway (#1011). 172.20.0.0/16 is
+# unused by the other networks on the staging box; a clash fails `compose up`.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+          gateway: 172.20.0.1

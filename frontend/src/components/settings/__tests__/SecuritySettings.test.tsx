@@ -119,6 +119,7 @@ describe('TwoFactorSetup', () => {
     });
     mockVerifyTotp.mockResolvedValue({ data: {}, error: null });
     mockTwoFactorDisable.mockResolvedValue({ data: {}, error: null });
+    mockRevokeOtherSessions.mockResolvedValue({ data: {}, error: null });
   });
 
   it('walks through enable: password → QR + backup codes → verify', async () => {
@@ -150,6 +151,37 @@ describe('TwoFactorSetup', () => {
       expect(mockVerifyTotp).toHaveBeenCalledWith({ code: '123456' })
     );
     await waitFor(() => expect(screen.getByText('Enabled')).toBeInTheDocument());
+    // #972: the server ends the other sessions in the verify request itself.
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Two-factor authentication enabled',
+        description: expect.stringMatching(/other devices were signed out/i),
+      })
+    );
+    expect(mockRevokeOtherSessions).not.toHaveBeenCalled();
+  });
+
+  it('shows a destructive toast when the verification code is wrong', async () => {
+    mockVerifyTotp.mockResolvedValue({ data: null, error: { message: 'Invalid code' } });
+    render(<TwoFactorSetup />);
+    fireEvent.click(screen.getByRole('button', { name: /enable 2fa/i }));
+    fireEvent.change(screen.getByLabelText('Confirm your password'), {
+      target: { value: 'my-password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+    await waitFor(() => expect(mockTwoFactorEnable).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText('Verification Code'), {
+      target: { value: '000000' },
+    });
+    fireEvent.click(screen.getByLabelText(/i.ve saved my backup codes/i));
+    fireEvent.click(screen.getByRole('button', { name: /verify & enable/i }));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Invalid code', variant: 'destructive' })
+      )
+    );
+    expect(screen.queryByText('Enabled')).not.toBeInTheDocument();
   });
 
   it('refuses to start setup when the server returns a non-TOTP method', async () => {
@@ -356,6 +388,115 @@ describe('TwoFactorSetup', () => {
     );
     // Status flips locally even though the session flag is stale until refetch
     await waitFor(() => expect(screen.getByText('Disabled')).toBeInTheDocument());
+    // #972: the server ends the other sessions in the disable request itself.
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Two-factor authentication disabled',
+        description: 'Other devices were signed out.',
+      })
+    );
+    expect(mockRevokeOtherSessions).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['enable', false],
+    ['disable', true],
+    ['regenerate', true],
+  ] as const)(
+    'warns when %s changed 2FA but the server could not sign out other devices (#972)',
+    async (flow, startEnabled) => {
+      const answer = { data: { status: true, otherSessionsEnded: false }, error: null };
+      mockVerifyTotp.mockResolvedValue(answer);
+      mockTwoFactorDisable.mockResolvedValue(answer);
+      mockGenerateBackupCodes.mockResolvedValue({
+        data: { backupCodes: ['FFFF-6666'], otherSessionsEnded: false },
+        error: null,
+      });
+      mockUseSession.mockReturnValue({
+        data: {
+          user: { id: 'u1', email: 'a@b.com', twoFactorEnabled: startEnabled },
+          session: { token: 'tok' },
+        },
+      });
+      render(<TwoFactorSetup />);
+      const start = { enable: /enable 2fa/i, disable: /disable 2fa/i, regenerate: /regenerate/i };
+      fireEvent.click(screen.getByRole('button', { name: start[flow] }));
+      fireEvent.change(screen.getByLabelText('Confirm your password'), {
+        target: { value: 'my-password' },
+      });
+      fireEvent.submit(screen.getByLabelText('Confirm your password').closest('form')!);
+      if (flow === 'enable') {
+        await waitFor(() => expect(screen.getByTestId('two-factor-qr')).toBeInTheDocument());
+        fireEvent.change(screen.getByLabelText('Verification Code'), {
+          target: { value: '123456' },
+        });
+        fireEvent.click(screen.getByLabelText(/i.ve saved my backup codes/i));
+        fireEvent.click(screen.getByRole('button', { name: /verify & enable/i }));
+      }
+
+      await waitFor(() =>
+        expect(mockToast).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: 'Other devices are still signed in',
+            variant: 'destructive',
+          })
+        )
+      );
+      // No toast claims the other devices were signed out.
+      expect(JSON.stringify(mockToast.mock.calls)).not.toMatch(/were signed out/);
+      if (flow === 'regenerate') expect(screen.getByText('FFFF-6666')).toBeInTheDocument();
+    }
+  );
+
+  it('warns when 2FA was disabled but trusted devices could not be forgotten (#972)', async () => {
+    mockTwoFactorDisable.mockResolvedValue({
+      data: { status: true, trustedDevicesForgotten: false },
+      error: null,
+    });
+    mockUseSession.mockReturnValue({
+      data: {
+        user: { id: 'u1', email: 'a@b.com', twoFactorEnabled: true },
+        session: { token: 'tok' },
+      },
+    });
+    render(<TwoFactorSetup />);
+    fireEvent.click(screen.getByRole('button', { name: /disable 2fa/i }));
+    fireEvent.change(screen.getByLabelText('Confirm your password'), {
+      target: { value: 'my-password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Disable 2FA' }));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Trusted devices were not forgotten', variant: 'destructive' })
+      )
+    );
+    // The sessions did end, and the page says so.
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'Other devices were signed out.' })
+    );
+  });
+
+  it('shows a destructive toast when the disable password is wrong', async () => {
+    mockTwoFactorDisable.mockResolvedValue({ data: null, error: { message: 'Invalid password' } });
+    mockUseSession.mockReturnValue({
+      data: {
+        user: { id: 'u1', email: 'a@b.com', twoFactorEnabled: true },
+        session: { token: 'tok' },
+      },
+    });
+    render(<TwoFactorSetup />);
+    fireEvent.click(screen.getByRole('button', { name: /disable 2fa/i }));
+    fireEvent.change(screen.getByLabelText('Confirm your password'), {
+      target: { value: 'bad' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Disable 2FA' }));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Could not disable 2FA', variant: 'destructive' })
+      )
+    );
   });
 });
 
@@ -423,6 +564,45 @@ describe('ActiveSessionsList', () => {
     await waitFor(() => expect(mockRevokeOtherSessions).toHaveBeenCalled());
     await waitFor(() =>
       expect(screen.queryByText('Mobile device')).not.toBeInTheDocument()
+    );
+  });
+
+  // #796: better-auth refuses to list sessions once the session is more than a
+  // day old. That is not a failure to retry; signing in again is what fixes it.
+  it('asks for a fresh sign-in when the session is too old to list devices', async () => {
+    mockListSessions.mockResolvedValue({
+      data: null,
+      error: { code: 'SESSION_NOT_FRESH', status: 403, message: 'Session is not fresh' },
+    });
+    render(<ActiveSessionsList />);
+
+    const prompt = await screen.findByRole('alert');
+    expect(prompt).toHaveTextContent(/sign in again to see your devices/i);
+    expect(screen.getByRole('link', { name: /sign in again/i })).toHaveAttribute(
+      'href',
+      `/auth/sign-in?redirect=${encodeURIComponent('/dashboard/settings')}`
+    );
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'the session is too old to list devices',
+      () => Promise.resolve({ data: null, error: { code: 'SESSION_NOT_FRESH', status: 403 } }),
+    ],
+    ['the list fails to load', () => Promise.reject(new Error('nope'))],
+    ['this is the only device', () => Promise.resolve({ data: [sessions[0]], error: null })],
+  ])('still offers to sign out other devices when %s', async (_case, listing) => {
+    mockListSessions.mockImplementation(listing);
+    render(<ActiveSessionsList />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /sign out other devices/i }));
+
+    await waitFor(() => expect(mockRevokeOtherSessions).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Signed out of other devices' })
+      )
     );
   });
 

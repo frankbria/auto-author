@@ -1,10 +1,10 @@
 /**
  * AI Service Error Handler
- * Provides comprehensive error handling for AI service operations with cached content fallback
+ * Provides comprehensive error handling for AI service operations
  */
 
 import { showErrorNotification } from '@/components/errors/ErrorNotification';
-import { ErrorType, ErrorSeverity } from '@/lib/errors';
+import { ErrorType, ErrorSeverity, requestIdOf } from '@/lib/errors';
 
 /**
  * AI Service error response structure
@@ -12,22 +12,24 @@ import { ErrorType, ErrorSeverity } from '@/lib/errors';
 export interface AIErrorResponse {
   message: string;
   status_code: number;
-  cached_content_available?: boolean;
-  cached_content?: unknown;
   estimated_retry_after?: number; // seconds
+  /** "day" or "month" when the 429 is an exhausted AI allowance (X-AI-Quota-Period). */
+  quota_period?: string;
   error_type?: 'rate_limit' | 'network' | 'service_unavailable' | 'validation' | 'entitlement' | 'unknown';
 }
 
 /**
- * AI Service result with cached content support
+ * AI Service result
  */
 export interface AIServiceResult<T> {
   data?: T;
-  fromCache?: boolean;
   error?: string;
   retryAfter?: number;
   canRetry?: boolean;
 }
+
+/** The backend's text for a 402 that has nothing more specific to say. */
+const GENERIC_ENTITLEMENT_MESSAGE = 'Your plan does not include this feature.';
 
 /**
  * True for the backend's per-plan quota 429 (#766), as opposed to the transient
@@ -45,8 +47,10 @@ function extractErrorDetails(error: unknown): Partial<AIErrorResponse> {
   // Handle Error objects
   if (error instanceof Error) {
     const message = error.message;
-    // Callers (e.g. bookClient.aiError) may attach the HTTP status directly.
-    const attachedStatus = (error as Error & { statusCode?: number }).statusCode;
+    // Callers (e.g. bookClient.aiError) may attach the HTTP status directly,
+    // with the retry time and the allowance period the response carried.
+    const attached = error as Error & { statusCode?: number; retryAfter?: number; quotaPeriod?: string };
+    const attachedStatus = attached.statusCode;
 
     // Try to parse JSON from error message
     try {
@@ -57,9 +61,8 @@ function extractErrorDetails(error: unknown): Partial<AIErrorResponse> {
         return {
           message: parsed.message || parsed.error || parsed.detail || message,
           status_code: statusCode,
-          cached_content_available: parsed.cached_content_available,
-          cached_content: parsed.cached_content,
-          estimated_retry_after: parsed.estimated_retry_after,
+          estimated_retry_after: parsed.estimated_retry_after ?? attached.retryAfter,
+          quota_period: attached.quotaPeriod,
           // Backend structured errors don't send error_type; derive it from the
           // status code so a 402 is classified as an entitlement denial (#174).
           error_type: parsed.error_type || determineErrorType(statusCode, message),
@@ -75,6 +78,8 @@ function extractErrorDetails(error: unknown): Partial<AIErrorResponse> {
     return {
       message,
       status_code: statusCode,
+      estimated_retry_after: attached.retryAfter,
+      quota_period: attached.quotaPeriod,
       error_type: determineErrorType(statusCode, message),
     };
   }
@@ -87,8 +92,6 @@ function extractErrorDetails(error: unknown): Partial<AIErrorResponse> {
     return {
       message,
       status_code: statusCode,
-      cached_content_available: Boolean(err.cached_content_available),
-      cached_content: err.cached_content,
       estimated_retry_after: Number(err.estimated_retry_after || 0),
       error_type: (err.error_type as AIErrorResponse['error_type']) || determineErrorType(statusCode, message),
     };
@@ -123,6 +126,15 @@ function determineErrorType(statusCode: number, message: string): AIErrorRespons
 }
 
 /**
+ * A wait as the user should read it: "4 seconds", "1 second", "5 minutes".
+ * The provider's limit clears in seconds; a quota-style wait runs to minutes.
+ */
+function formatWait(seconds: number): string {
+  const [amount, unit] = seconds < 60 ? [seconds, 'second'] : [Math.ceil(seconds / 60), 'minute'];
+  return `${amount} ${unit}${amount === 1 ? '' : 's'}`;
+}
+
+/**
  * Get user-friendly error message based on error type
  */
 function getUserFriendlyMessage(errorDetails: Partial<AIErrorResponse>): string {
@@ -131,7 +143,7 @@ function getUserFriendlyMessage(errorDetails: Partial<AIErrorResponse>): string 
   switch (error_type) {
     case 'rate_limit':
       return estimated_retry_after
-        ? `AI service rate limit reached. Please wait ${Math.ceil(estimated_retry_after / 60)} minutes before retrying.`
+        ? `AI service rate limit reached. Please wait ${formatWait(estimated_retry_after)} before retrying.`
         : 'AI service rate limit reached. Please try again in a few minutes.';
 
     case 'network':
@@ -141,10 +153,18 @@ function getUserFriendlyMessage(errorDetails: Partial<AIErrorResponse>): string 
       return 'AI service is temporarily unavailable. Please try again in a moment.';
 
     case 'validation':
-      return 'Invalid request data. Please check your input and try again.';
+      // What the backend said is the useful part ("longer than the limit of
+      // 32,000 characters"); its bare "Validation error" is not.
+      return errorDetails.message && errorDetails.message !== 'Validation error'
+        ? errorDetails.message
+        : 'Invalid request data. Please check your input and try again.';
 
     case 'entitlement':
-      return 'Your current plan does not include this feature. Upgrade your plan to continue.';
+      // The free trial's refusals say what the trial includes and what Pro adds;
+      // the bare generic denial says nothing the fallback doesn't.
+      return errorDetails.message && errorDetails.message !== GENERIC_ENTITLEMENT_MESSAGE
+        ? errorDetails.message
+        : 'Your current plan does not include this feature. Upgrade your plan to continue.';
 
     default:
       return errorDetails.message || 'An error occurred while processing your request.';
@@ -171,11 +191,11 @@ function isRetryable(errorDetails: Partial<AIErrorResponse>): boolean {
 }
 
 /**
- * Handle AI service errors with cached content fallback
+ * Handle AI service errors
  *
  * @param error - The error object from the AI service
  * @param onRetry - Optional callback for retry action
- * @returns AI service result with cached content if available
+ * @returns AI service result
  */
 export async function handleAIServiceError<T>(
   error: unknown,
@@ -186,7 +206,7 @@ export async function handleAIServiceError<T>(
   const retryable = isRetryable(errorDetails);
 
   // Entitlement denial (issue #174): a paywall, not a transient failure. Show an
-  // upgrade path — never a retry or cached content.
+  // upgrade path — never a retry.
   if (errorDetails.error_type === 'entitlement') {
     showErrorNotification(
       {
@@ -196,7 +216,7 @@ export async function handleAIServiceError<T>(
         details: userMessage,
         statusCode: errorDetails.status_code,
         retryable: false,
-        correlationId: `entitlement-${Date.now()}`,
+        correlationId: requestIdOf(error) ?? `entitlement-${Date.now()}`,
         timestamp: new Date(),
         suggestedActions: [
           'Upgrade your plan to unlock this feature',
@@ -212,16 +232,27 @@ export async function handleAIServiceError<T>(
   // Quota cap (#766): the backend detail already states the cap, when it resets and
   // what Pro raises it to. Waiting a few minutes cannot help, so show it verbatim
   // and don't offer a retry.
-  if (errorDetails.status_code === 429 && isQuotaCapMessage(errorDetails.message)) {
+  // The X-AI-Quota-Period header is the contract (#803); the message prefix is
+  // the fallback for a response whose headers could not be read.
+  if (
+    errorDetails.status_code === 429 &&
+    (errorDetails.quota_period || isQuotaCapMessage(errorDetails.message))
+  ) {
+    const title =
+      {
+        day: 'Daily AI limit reached',
+        month: 'Monthly AI limit reached',
+        trial: 'Free trial used up',
+      }[errorDetails.quota_period ?? ''] ?? 'AI usage limit reached';
     showErrorNotification(
       {
         type: ErrorType.PERMANENT,
         severity: ErrorSeverity.HIGH,
-        message: 'AI usage limit reached',
+        message: title,
         details: errorDetails.message,
         statusCode: 429,
         retryable: false,
-        correlationId: `ai-quota-${Date.now()}`,
+        correlationId: requestIdOf(error) ?? `ai-quota-${Date.now()}`,
         timestamp: new Date(),
         suggestedActions: [],
       },
@@ -231,45 +262,13 @@ export async function handleAIServiceError<T>(
     return { error: errorDetails.message, canRetry: false };
   }
 
-  // Check if cached content is available
-  if (errorDetails.cached_content_available && errorDetails.cached_content) {
-    // Show warning notification about using cached content
-    showErrorNotification(
-      {
-        type: ErrorType.AI_SERVICE,
-        severity: ErrorSeverity.MEDIUM,
-        message: 'Using previously generated content',
-        details: 'AI service temporarily unavailable. Showing cached content from previous generation.',
-        statusCode: errorDetails.status_code,
-        retryable: retryable,
-        correlationId: `ai-cache-${Date.now()}`,
-        timestamp: new Date(),
-        suggestedActions: retryable && onRetry
-          ? ['The cached content below is from a previous generation', 'Click retry to generate fresh content when available']
-          : ['The cached content below is from a previous generation'],
-      },
-      {
-        onRetry,
-        duration: 10000, // Show for 10 seconds
-      }
-    );
-
-    return {
-      data: errorDetails.cached_content as T,
-      fromCache: true,
-      error: userMessage,
-      retryAfter: errorDetails.estimated_retry_after,
-      canRetry: retryable,
-    };
-  }
-
-  // No cached content available - show error notification
+  // Show error notification
   const suggestedActions: string[] = [];
 
   if (errorDetails.error_type === 'rate_limit') {
     suggestedActions.push('Wait for the rate limit to reset');
     if (errorDetails.estimated_retry_after) {
-      suggestedActions.push(`Estimated wait time: ${Math.ceil(errorDetails.estimated_retry_after / 60)} minutes`);
+      suggestedActions.push(`Estimated wait time: ${formatWait(errorDetails.estimated_retry_after)}`);
     }
   } else if (errorDetails.error_type === 'network') {
     suggestedActions.push('Check your internet connection');
@@ -290,7 +289,7 @@ export async function handleAIServiceError<T>(
       details: userMessage,
       statusCode: errorDetails.status_code,
       retryable,
-      correlationId: `ai-error-${Date.now()}`,
+      correlationId: requestIdOf(error) ?? `ai-error-${Date.now()}`,
       timestamp: new Date(),
       suggestedActions,
     },
@@ -328,11 +327,4 @@ export function createRetryHandler(
 
     void retryFn();
   };
-}
-
-/**
- * Check if a result is from cache
- */
-export function isFromCache<T>(result: AIServiceResult<T>): result is AIServiceResult<T> & { fromCache: true; data: T } {
-  return result.fromCache === true && result.data !== undefined;
 }

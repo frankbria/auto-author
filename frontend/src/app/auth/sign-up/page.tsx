@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +14,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ResendVerificationButton } from "@/components/auth/ResendVerificationButton";
+import { verificationCallbackURL } from "@/lib/verify-email";
 import {
   PasswordRequirements,
   isPasswordValid,
@@ -32,17 +33,8 @@ function getErrorMessage(error: { message?: string; code?: string } | null): str
   const message = error.message?.toLowerCase() || "";
   const code = error.code?.toLowerCase() || "";
 
-  // Check for specific error patterns
-  if (
-    message.includes("exists") ||
-    message.includes("already") ||
-    message.includes("duplicate") ||
-    code.includes("user_exists") ||
-    code.includes("email_exists")
-  ) {
-    return "An account with this email already exists";
-  }
-
+  // No "account already exists" case: with requireEmailVerification, better-auth
+  // answers a duplicate sign-up with the same generic success as a new one (#969).
   if (
     message.includes("invalid email") ||
     message.includes("email format") ||
@@ -79,8 +71,16 @@ function getErrorMessage(error: { message?: string; code?: string } | null): str
   return "Unable to create account. Please try again later";
 }
 
+/** The page background both views of this page sit on. */
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-900 px-4">
+      {children}
+    </div>
+  );
+}
+
 export default function SignUpPage() {
-  const router = useRouter();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -90,6 +90,8 @@ export default function SignUpPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Set once the account exists: there is no session until the link is opened (#792).
+  const [sentTo, setSentTo] = useState("");
 
   // Email validation
   const isEmailValid = email === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -127,6 +129,8 @@ export default function SignUpPage() {
         email,
         password,
         name,
+        // Where the emailed link lands: it reads ?error=, then goes on (#969).
+        callbackURL: verificationCallbackURL("/dashboard"),
       });
 
       if (signUpError) {
@@ -134,8 +138,7 @@ export default function SignUpPage() {
         return;
       }
 
-      // Success - redirect to dashboard
-      router.push("/dashboard");
+      setSentTo(email);
     } catch (err) {
       if (err instanceof Error) {
         if (err.message.includes("network") || err.message.includes("fetch")) {
@@ -151,8 +154,35 @@ export default function SignUpPage() {
     }
   }
 
+  if (sentTo) {
+    return (
+      <Shell>
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle className="text-2xl">
+              <h1>Check your email</h1>
+            </CardTitle>
+            <CardDescription>
+              We sent a verification link to <strong>{sentTo}</strong>. Open it to
+              finish creating your account. The link expires in one hour.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              No email? Check your spam folder, or send a new link.
+            </p>
+            <ResendVerificationButton
+              email={sentTo}
+              callbackURL={verificationCallbackURL("/dashboard")}
+            />
+          </CardContent>
+        </Card>
+      </Shell>
+    );
+  }
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-900 px-4">
+    <Shell>
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle className="text-2xl">Create Account</CardTitle>
@@ -220,7 +250,6 @@ export default function SignUpPage() {
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 max-md:min-h-11 max-md:min-w-11"
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  tabIndex={-1}
                 >
                   {showPassword ? (
                     <HugeiconsIcon icon={ViewOffIcon} size={16} />
@@ -255,7 +284,6 @@ export default function SignUpPage() {
                   aria-label={
                     showConfirmPassword ? "Hide password" : "Show password"
                   }
-                  tabIndex={-1}
                 >
                   {showConfirmPassword ? (
                     <HugeiconsIcon icon={ViewOffIcon} size={16} />
@@ -269,24 +297,9 @@ export default function SignUpPage() {
               )}
             </div>
           </CardContent>
-          <CardFooter className="flex flex-col space-y-4">
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={loading || !isPasswordValid(password) || !passwordsMatch}
-            >
-              {loading ? "Creating account..." : "Sign Up"}
-            </Button>
-            <p className="text-sm text-center text-gray-600 dark:text-gray-400">
-              Already have an account?{" "}
-              <Link
-                href="/auth/sign-in"
-                className="text-blue-600 hover:underline dark:text-blue-400"
-              >
-                Sign in
-              </Link>
-            </p>
-            {/* #335: legal docs must be reachable from the sign-up flow. */}
+          <CardFooter className="flex flex-col space-y-4 pt-4">
+            {/* #335: legal docs must be reachable from the sign-up flow.
+                #789: above the button, so it is read before the account exists. */}
             <p className="text-xs text-center text-gray-500 dark:text-gray-400">
               By creating an account, you agree to our{" "}
               <Link
@@ -304,9 +317,25 @@ export default function SignUpPage() {
               </Link>
               .
             </p>
+            <Button
+              type="submit"
+              className="w-full"
+              disabled={loading || !isPasswordValid(password) || !passwordsMatch}
+            >
+              {loading ? "Creating account..." : "Sign Up"}
+            </Button>
+            <p className="text-sm text-center text-gray-600 dark:text-gray-400">
+              Already have an account?{" "}
+              <Link
+                href="/auth/sign-in"
+                className="text-blue-600 hover:underline dark:text-blue-400"
+              >
+                Sign in
+              </Link>
+            </p>
           </CardFooter>
         </form>
       </Card>
-    </div>
+    </Shell>
   );
 }

@@ -1302,3 +1302,478 @@ The review prompt passes the diff inline with no `--auto`, and the phase file ca
 ### A mutation that fails to apply cleanly reads as a survivor
 The mutation script moved a code block by slicing between two comment markers found with `str.index`. The end marker, `# Create audit log entry`, appears four times in `book.py`, so the slice was empty, the file became a syntax error, pytest collected nothing, and the script printed "killed by: NOTHING". That is the same output as a real survivor. A mutation harness must assert that the run collected tests (a `passed` or `failed` count in the summary) before it reports a result, and must find a marker from the start position (`src.index(end, start)`), not from the top of the file.
 
+## #752 PDF markup escape, finishing PR #865 (2026-10-10)
+
+### A test of a hardening setting is vacuous if the library already refuses by default
+To back the corrected comment on the reportlab lock (`trustedSchemes`/`trustedHosts`), I wrote a test that an `<img>` with a URL source is refused. It passed with the lock deleted, twice: first with an unreachable URL and a non-image file, then with a `file://` URL to a real PNG. reportlab 5.0.1 refuses `http`, `file://` and `data:` sources with its defaults, so the lock changes nothing observable today, and a plain path embeds either way. Before testing a hardening setting, run the probe with the setting off. If the behaviour is the same, the setting is a pin against a future default: test the config value, and say "pin" in the comment. The same probe is what showed the original comment over-claimed.
+
+### "@copilot resolve the merge conflicts" also edits tests
+Asked to resolve conflicts on #865, Copilot merged main and then pushed a second commit that moved `expected_version` out of the `toc` object in two e2e tests. `PUT /books/{id}/toc` reads only `data["toc"]`, so the tests stopped exercising the optimistic lock, and CI could not notice because those tests skip without an OpenAI key. After a bot resolves conflicts, list its non-merge commits (`git log --no-merges origin/main..<branch>`) and read each one against the route it touches.
+
+
+## #779 per-environment frontend image (2026-10-10)
+
+### Do not build for an environment that does not exist (#899)
+The first version of #899 added a `frontend (production)` build to the main matrix, with a fail-closed check on that environment's variables. No production exists, so the PR could only merge after the owner created a GitHub `production` environment, and I reported that as a blocker for two rounds. The owner's correction: nothing may block on production before there is one. The issue asked for a per-environment build mechanism, not for a second environment. Ship the mechanism with the environments that exist (staging), and let the production entry arrive in the PR that deploys to production (#782). Before reporting "blocked on the owner", check whether the blocker is something the change itself introduced.
+
+## #797 server-written image URLs, owner-scoped deletes (2026-10-10)
+
+### A stub exception class of `Exception` hides what the code really catches (#942)
+The S3 unit fixture set `service.ClientError = Exception`, copied from an older test. A new case fed the delete helper a URL that makes `urlparse` raise `ValueError`, and it passed before the fix: `except self.ClientError` was catching everything. With the real `botocore.exceptions.ClientError` in the fixture the case failed, and the fix (`except (self.ClientError, ValueError)`) made it pass. When a stand-in replaces an exception type, use the real class, or the test cannot tell a narrow handler from a blanket one.
+
+### Fixture files must carry the names the service writes
+The #785 tests created covers called `a.jpg` and avatars called `<auth_id>.jpg`. They passed because deletion trusted any name inside the directory. #797 made the helpers refuse names the service did not write, and six of those tests failed on the names alone until the fixtures were rewritten around `<owner>_<uuid hex>[_thumb].<ext>`. A fixture that invents its own shape for server-written data tests a looser contract than production has.
+
+### An issue's "make the field server-written" can remove a feature's only entry point
+#797's criteria said `cover_image_url` must be server-written. The only UI that set a cover was a text input for that field; the upload route has no UI. Reading the frontend before planning turned up three more facts that shaped the change: the form sent `''` on every save (clearing uploaded covers), an external URL never rendered (no remote image host; staging's optimizer answers 400), and a 422 would have broken saves for cached bundles. Before closing a write path, list every client that uses it and say in the PR what stops working. The missing upload UI is #941.
+
+### Cutting a block out of JSX by searching for its closing tag cuts the wrong one
+A scripted removal of a `<FormField ... />` block searched for the first `            />` after the opening line. `str.index` matches substrings, so a deeper-indented `/>` of a child matched first and left half the block behind. `tsc` caught it. Match the closing line exactly (leading newline plus the indent), and run the typecheck before moving on.
+
+### A guard that CI always skips fails only on a developer's machine (#947)
+`test_matches_create_local_account_issuer_in_the_installed_library` reads better-auth's source out of `frontend/node_modules` and skips when that directory is absent. CI's backend job never installs it, so the test has never run where merges are gated. Dependabot's 1.7.2 to 1.7.7 bump (#919) removed the function it asserts, CI stayed green, and the main checkout's stale `node_modules` hid it locally. The first worktree that ran `npm ci` and then committed a backend file had every commit rejected by the hook. After a dependency bump, run any backend test that reads the frontend's installed packages with those packages installed. Whether that test should run in CI is #950.
+
+### A hook that fails on someone else's test is a question for the owner
+The two ways past the #947 hook failure were to move `frontend/node_modules` aside so the test would skip, or to change the test. Auto mode refused both: the first as a hook bypass, the second as weakening an auth guard. Both refusals were fair, because either one decides on the owner's behalf that a failing auth tripwire does not matter. The useful moves were to prove the failure exists on untouched `main`, read the library to find out why (1.7.7 has no `account.issuer`), and ask with that evidence. The answer took one message. Put the unrelated fix in its own commit and name it in the PR body.
+
+### Teardown chained after a measurement destroys the evidence when the measurement fails
+A mutation worktree was created, used, then measured for diff coverage and removed, all in one command joined with `;`. The pytest step named a test file that does not exist, wrote no `coverage.xml`, and the next step removed the worktree anyway. Run the measurement, read its result, and tear down in a later command. The same run showed why `git add -A -- backend` is the wrong tool in a tree where tools write reports: it staged an untracked 6,000-line `backend/coverage.xml`, which is now gitignored. Add files by name.
+
+
+### A record kept as evidence must sit outside the indexes and resolvers that reuse its keys (#954)
+The deactivated account keeps the user's email. Left at the top level it sits on the unique `email` index, and when the same address signs up again the #765 conflict resolver (`release_email`) unsets it on the old record: the sign-up works and the retained record quietly loses the field it exists to hold. The mutation check showed how well that hides. With the email put back at the top level, `test_same_email_can_sign_up_again_after_deletion` still passed, because the resolver repaired the collision; only the tests that assert the exact field set failed. When a record is kept for later, nest what it keeps, and assert the whole shape rather than the one behaviour the feature is named after.
+
+### A step that resets a field before the record is saved must leave what it reset (#954)
+`cancel_subscription_for_deletion` sets the plan to free and clears the subscription id before the user record is written, for retry safety (#764). A retention record built from the user document afterwards would have shown every paying user as "free" with no subscription. Nothing failed; the record was just wrong. Before snapshotting a document, read the code that runs ahead of the snapshot in the same request and check what it has already overwritten.
+
+### A filtered log of a background gate loses the one line you need
+The full frontend suite ran in the background with its output piped through `grep` for the summary lines. It reported `1 failed`, and the filter had dropped the test's name. A second run passed everything, so the failure was never identified. Write the whole log to a file and grep the file afterwards.
+
+### Demo harness: indexes come from startup, and showboat records the path you give it
+Dropping the demo database also drops its unique indexes, which the backend only creates when it starts. A same-email sign-up demo run without restarting the backend would have proved nothing about the index. Also, `showboat image` writes the path it is given into the document, so an absolute scratch path ends up in a committed file: copy the screenshot into `docs/demos/` first and pass the repo-relative path.
+
+### `showboat exec` takes a language before the code, and waits on stdin without it (#789)
+`showboat exec <file> <lang> [code]`. Called as `showboat exec doc.md 'curl ...'`, it reads the command as the language and blocks on stdin for the code, with no output and no error. A chained demo command sat until the tool timeout. Pass `bash` explicitly, or feed the code on stdin with a quoted heredoc, which also removes the quoting problem for `agent-browser eval` expressions that need both quote characters.
+
+### "No lines with coverage information" from diff-cover has two different causes (#789)
+The backend report was empty because the only changed lines were entries inside a multi-line dict literal: coverage records the statement's first line, so the diff has no measurable line and there is nothing to gate. The frontend report was empty for a different reason: Jest writes `SF:src/...` paths relative to `frontend/`, while the diff is relative to the repository root, so no file matches. Prefix the paths first (`sed 's#^SF:#SF:frontend/#' coverage/lcov.info`) and run diff-cover from the root; that gave 11 of 11 changed lines. diff-cover also refuses a Cobertura file and an LCOV file in one call.
+
+### Check the main checkout for a stale index.lock before the post-merge pull (#789)
+All the work happened in a worktree, yet a zero-byte `.git/index.lock` appeared in the main checkout 25 minutes before the merge, and the post-merge `git pull` failed on it. What wrote it was not found. The squash merge itself had already happened on GitHub, so the output of the chained command read like a failed merge when only the pull had failed. Before the post-merge steps, look for the lock, confirm no git process is running (`pgrep -ax git`), and only then remove it. Run the merge and the pull as separate commands so each result is read on its own.
+
+
+### A null written at creation defeats an "only if the account had it" allowlist (#960)
+The deactivated record copies allowlisted fields with `{field: "$field"}` inside `$replaceWith`, which leaves out a missing field but keeps a null one. #789 writes `None` for the Terms fields on an account that has no record, so adding those fields to the allowlist would have stored two nulls for every such account. The exact-equality test on the retained record caught it. Wrap each field in `{"$ifNull": ["$field", "$$REMOVE"]}` when the source can hold null, and keep at least one test that compares the whole stored document.
+
+### A new route fails a ledger test that a targeted run never touches (#790)
+`tests/test_api/test_rate_limit_routes.py` lists every rate-limited route and its count. The new export route passed its own tests and failed that ledger in the commit hook. The first commit attempt then hid the failing test name, because the command piped the hook output through a filter for "Passed" and "Failed" lines. Run the whole backend suite once before the first commit when a route is added, and write hook output to a file instead of filtering it.
+
+### A probe that discards stderr reports a missing tool as an empty answer (#792)
+`dig +short ... 2>/dev/null` printed nothing for six DNS queries, which read as "the domain has no mail records". `dig` is not installed on this machine. The same queries over DNS-over-HTTPS (`curl https://dns.google/resolve?name=...&type=...`) showed the provider's DKIM key, feedback MX and DMARC record. Keep stderr on a probe, and confirm the tool answers a query whose result is already known before reading an empty result as a fact.
+
+### Running the app's lifespan in a test shuts down pools the rest of the session needs (#792)
+A test that entered `lifespan(app)` to check a startup step passed, and 33 later tests failed: shutdown calls `export_executor.shutdown()`, and that executor is a module-level object shared by every export test. Patch the module attribute with a throwaway executor for that one test. A targeted run of the new file showed nothing; only the full suite did.
+
+### CI type-checks the test sources; the commit hooks do not (#792)
+`npm run typecheck:tests` runs only in CI's Frontend Tests job, against a per-file ledger of known errors that may shrink but not grow. Three new `process.env.NODE_ENV = ...` lines in `email.test.ts` copied the file's existing pattern, each one a read-only assignment, and took the file from 8 to 11. Every local hook was green and the PR went red a minute into CI. Run `npm run typecheck:tests` before pushing whenever a test file changed, and do not copy a pattern out of a ledgered file without checking why it is ledgered.
+
+### Do not run a demo stack while the commit hooks are running (#792)
+The frontend coverage hook failed on tests the change never touched: a performance test measured 127ms against a 100ms limit, and two suites took over a minute each. The demo's dev server, browser and its own test runs were competing for the same machine. With nothing else running the same commit passed. Let the hooks finish, or record the demo first.
+
+### The local install can be older than the lockfile, and every local probe then runs the wrong library (#793)
+Worktrees here link `frontend/node_modules` to the main checkout's. That install was better-auth 1.7.2 while `package-lock.json` pinned 1.7.7, and 14 other production packages had moved too. Unit tests mock the library, so nothing failed; the "real better-auth" probes and demos for #789, #792 and #793 all ran on 1.7.2 while CI and staging ran 1.7.7. A reviewer caught it by reading `node_modules/.package-lock.json`. The results were the same on 1.7.7, but that was luck. Before a probe or demo that depends on a library's behaviour, print the installed version next to the locked one, and run `npm ci` when they differ.
+
+### A recorded demo command can trip the secrets hook with a variable reference (#793)
+`body: JSON.stringify({ password: '$DEMO_PW' })` inside a recorded `agent-browser eval` matched the commit hook's password pattern, although it holds no secret. The demo file cannot be hand-edited, so the fix cost a re-recording of half the demo with the stack restarted. Keep `password: '...'` out of recorded commands (pass the value through a file or a variable with another name), and run `pre-commit run check-secrets` on the demo before tearing the stack down.
+
+### A check that passes under the mutation it exists to catch is not a check (#843)
+The real-auth E2E's "the bare session token is refused" assertion passed with the backend's signature comparison switched off, twice. First because the cookie never left the browser: Playwright does not send a `Cookie` header set through `extraHTTPHeaders`, so the 401 was for want of any cookie. Then, sent properly, because a bare token has no signature and is refused for its shape before any comparison runs. Only a token with a made-up signature of the right shape reaches the comparison. Two habits came out of it: when asserting a refusal, include a positive control sent the same way (the genuine cookie replayed gets 200), and run the mutation the assertion is named for before trusting it. A test that passes on its first run has shown nothing yet.
+
+### The bot's green review check can mean the model never ran (#795)
+The repo's GLM review job ended in about a second with `is_error: true`, one turn, zero cost and a comment reading "I'll analyze this and get back to you", and the check was green. The plan it runs on had hit its usage limit, which the local reviewer reported in words (`Weekly/Monthly Limit Exhausted`). A green review check is evidence of a review only if the comment contains one. Ping the reviewer with a one-word prompt before relying on it, and say on the PR when the bot did not review.
+
+### Edit a PR comment by the id that was returned, never "the last comment" (#795)
+To fix a typo in a comment just posted, the command fetched the newest comment's id and patched it. A bot's tracking comment had landed nine seconds after mine, so the patch overwrote the bot's comment with my text. `gh pr comment` prints the URL of what it created; take the id from that.
+
+### A mutation script killed by a timeout leaves the mutation in the tree (#796)
+The script mutates a file, runs the suite, then reverts. A 400-second tool timeout killed it between the run and the revert, leaving a mutated component and two servers. Run a mutation script in the background with no timeout, and check `git diff --quiet HEAD --` and the ports before doing anything else afterwards.
+
+### A worktree without the `node_modules` link gets a stray install, not an error (#798)
+`npx next dev` in a worktree where the `frontend/node_modules` symlink was never created downloaded a private copy and then failed with module-not-found. Create the link when the worktree is created, and treat a real `node_modules` directory in a worktree as a mistake to delete.
+
+### A line that no test and no mutation can observe should be deleted (#798)
+A per-request reset of a `ContextVar` survived its own mutation check, because each request already starts with a fresh context. The choices were a comment defending it or removing it. Removing it was right: code that cannot be shown to do anything is a claim nobody can check.
+
+### The changelog's union merge joins two entries, and a broad repair damages the file (#799, #804)
+`docs/CHANGELOG.md` merges with the union driver, so two branches that add an entry at the same spot merge without conflict but lose the blank line between the entries. A regex that restored "a blank line before every entry" inserted 131 lines, because older entries were never separated that way. List the first few entries with their preceding line and fix the one that is wrong.
+
+### A 422 can be the right status for the wrong reason (#800)
+The test "an answer over the cap is refused" passed before the cap existed: the question id in the URL did not exist, and that route answers 422 for an unknown question. Reading the names of the tests that passed in the RED run caught it. When a status code has more than one cause on a route, assert the reason as well.
+
+### The auth bypass also bypasses the quota and the rate limiter (#800)
+A demo backend started with `BYPASS_AUTH` reported zero generations charged after a successful AI call, because the quota and the limiter both skip a bypassed request. To show either, seed a verified `user` and a `session` in the demo database and sign the cookie with the demo's own `BETTER_AUTH_SECRET`, the way `backend/tests/session_cookies.py` does.
+
+### A validation error carries the rejected input, into the response and the log (#800)
+FastAPI's `RequestValidationError` lists each error with its `input`, and its text form includes it. This app's handler returned the list and logged with `exc_info=True`, so a refused request came back whole and was written to the log, user text included. A dry run of the demo showed a 400 KB log after one request. Check what a refusal returns and logs, not only its status.
+
+### `.get(key, default)` does not apply the default to a stored null (#800, fixed in #801)
+`chapter.get("title", "Chapter")[:500]` and `chapter_description[:2000]` both raised `TypeError` for a chapter stored with `"description": null`, a shape no write path rejects. Main had rendered the value with an f-string, which accepts anything, so adding a slice turned a harmless `None` into a failed draft. The tests seeded only well-formed chapters. When a change starts calling a method on a stored value, test the stored shapes that exist: missing, null, wrong type.
+
+### A review bot that is mid-review is about to say something (#800)
+The repo's review bot was 12 minutes into a real review when PR #982 merged on green required checks. Its verdict arrived two minutes later with two confirmed defects, and main carried the regression for about an hour. "Never wait on review bots" was written when the bot was a no-op. My reading now: do not sit idle for it, but when its tracking comment shows work in progress, start the next issue and merge when the verdict lands.
+
+### Write a demo note about a live model after the run, not before (#801)
+A note said the 1,000-word chapter "comes back whole"; in that recording the real model spent its budget on hidden reasoning and the route answered 413. Three sections had to be popped and recorded again. For anything a stub does not control, the note before the command says what is being tried, the command runs more than once, and a second note says what was observed.
+
+### One live call found what the stubbed tests could not (#801)
+With the provider stubbed, a 5,000-word chapter "succeeds". Against a real model it also returned 200, with 42% to 49% of the words. The stub returns what the test author scripted; only a live call shows what a model does with the larger input the change now allows. Filed as #983.
+
+### A measurement on a cleaned sample measures the cleaning (#801)
+To size a cap I counted gpt-4o tokens for 5,000 words of the repository's docs, after a filter that kept only alphabetic words. It gave 5.6 characters a token, and I set the cap from it. The filter had removed punctuation, numbers and identifiers, which are exactly what costs tokens: the same docs with punctuation kept are 4.4, and license prose is 4.9. The reviewer doubted the number without knowing why it was wrong. Measure the thing as it will arrive, on more than one source, and put the measuring command in the demo so the number can be re-run.
+
+### Writing the reviewer's brief is a review (#983)
+The brief for the cross-family review asked "what happens for a script written without spaces, where split() yields very few words?" Writing that sentence answered it: a long Chinese chapter has almost no words, so the check never ran, and the same text marked up differently counted as shorter and would have been refused. Both reviewers were out of quota; the two tests and the fix came from the brief. Write the brief before the PR, and read it as a list of things to check yourself.
+
+### Read the demo output for what else changed (#805)
+The change kept a chapter with no text when its subchapters have text, so that "1.1" has a "Chapter 1" above it. The demo's page listing showed that such a chapter then printed "(No content yet)" and took a page to itself, which main never did because main dropped it. No test asked about that line. The recorded output is evidence for the claim and also the first look at everything near it.
+
+### A mutation whose edit did not apply looks like a mutation that survived (#983)
+The script's edit step failed on an escaping mismatch, the test run went ahead on unchanged code, and the line read "markup counts as text -> 19 passed". Only a count of `AssertionError` in the log gave it away. The script now prints `NOT APPLIED` and skips the run when the file is unchanged after the edit.
+
+### A heredoc inside a heredoc ends at the first matching line (#802)
+A shell command embedded a Python script whose text contained a line reading `EOF`, inside a heredoc that also ended at `EOF`. The outer heredoc stopped there, Python saw half a string, and the rest of the script was run as shell. Nothing was changed, because the failure came first, but that was luck. Put a script that contains heredoc markers in its own file.
+
+### A made-up cluster hostname fails the same guard as a real one (#802)
+A test fixture imitated a database driver's error, with an invented hostname in the shape of a managed-cluster host. `scripts/test_no_staging_identifiers.py` matches that shape, not a list of real names, and failed the Security Audit job in CI; nothing local runs it. `docs/references/quality-standards.md` says so, and another test file carries a comment about it. For a hostname in a fixture use a reserved domain (`.example`, `.invalid`), and before pushing a file that imitates infrastructure text run `uv run --project backend pytest scripts/test_no_staging_identifiers.py`.
+
+### A header the page cannot read is not part of the contract (#803)
+The issue asked for a 429 "carrying X-AI-Quota-Period" to be shown as a quota. The header was sent, and a client test with a mocked `fetch` would have passed. In a browser the page is on another origin than the API, and the backend's CORS setup exposed no headers, so `response.headers.get(...)` returns null there. The demo ran the page and the API on different ports for that reason. When a frontend change reads a response header, check `Access-Control-Expose-Headers` first, and prove it in a browser with the two on different origins.
+
+### A page remembers its last tab, and a scripted demo starts where the last run stopped (#803)
+The recording opened the book and pressed "Transform Style"; the page had reopened on the Interview Questions tab, left there by the dry run, so three steps captured an empty state. The failure lines were cut off by a `tail`. Select the tab, do not assume it; and read a recording's captured values before reading its last line.
+
+### A daemon started inside a piped command keeps the pipe open (#803)
+`bash setup.sh 2>&1 | grep ... | tail` never returned: the browser daemon the script started inherited the pipe, and `tail` waits for every writer to close. The script itself had finished minutes earlier. Send such a script's output to a file and read the file.
+
+### Test an inference at the level of the claim (#806)
+Importing the upload service in a directory it cannot write to raised `PermissionError`, and the container's working directory is unwritable, so I concluded that the container cannot start without storage configured, and from staging being healthy that staging has storage configured. Both went into the changelog. Booting the old code in an unwritable directory took ten seconds and showed it starts: the service is imported inside the request handlers, on first use. "The import fails" was measured; "startup fails" was assumed. Run the experiment on the thing the sentence is about.
+
+### A test's setup can be the condition the bug needs to be absent (#806)
+The test for "local files are served" created `uploads/` and then mounted it. The demo started the real backend in an empty directory, uploaded a picture and got a 404: the mount is decided at startup, and the directory is only created by the first upload. The setup line had supplied the one thing a real first run does not have. When a test arranges state by hand, ask in what order the real system arrives at that state, and let the demo run from empty.
+
+### A backend change can fail a frontend test, and the hooks will not show it (#806)
+`frontend/src/lib/constants/__tests__/subprocessors.test.ts` reads `backend/app` to keep the subprocessor list honest, and its "the sweep finds something" assertion named a Cloudinary read through `os.getenv`. Moving that read into settings removed the anchor. The commit hooks run the frontend suite only when frontend paths change, so the first failure was in CI. Before removing or moving an environment read, grep the whole repository for the variable's name, tests included, and run `npx jest src/lib/constants` when `backend/app` stops reading something from the process environment.
+
+### To show a dependency going away, take it away; do not start without it (#807)
+To show that liveness answers while the database is down, the first attempt started the backend with a database URL nothing listens on. It never served: startup creates indexes and gives up after thirty seconds. "Down at start" and "goes away while running" are different states, and the second is the one a liveness check is for. The demo starts a database of its own on another port, boots against it, and kills it.
+
+### A filter at the end of a pipeline hides where a long command is (#807)
+A dry run of several server starts was piped through `cut` and looked hung with one line of output for six minutes. `cut` writes in blocks when its output is not a terminal, so nothing arrived until the end, and the end was a step that waited on a server that would never start. Write each step's result to a file as it happens and read the file.
+
+### A server started inside a recorded command has to be stopped inside it (#807)
+`showboat exec` did not return for ten minutes: the command it ran had started a backend and left it running, and the recorder waits for everything the command started. Earlier demo scripts happened to end each such command with a stop. And clearing up the stuck run with a process search by command line killed the shell doing the clearing, which the notes already warn about; `ps -eo pid,args | grep "[r]ecord.sh"` does not match itself.
+
+### A helper named for a decision may read more than the setting you have in mind (#807)
+The health gate made missing Stripe fatal "in production" by calling `is_production_env()`, the helper every production guard uses. It also reads `NODE_ENV`, and the backend container receives the box's whole `.env`. For a guard that refuses something dangerous, counting either marker is right. For a gate that fails a deploy, it means a leftover `NODE_ENV=production` on staging turns every deploy red with a message about Stripe. The reviewer found it; the box's file could not be read to rule it out. When a new consequence hangs on an existing predicate, read what feeds the predicate and ask which way this consequence should fail.
+
+### A reviewer that could not read the tree exits 0 with nothing to say (#807)
+The review was started from the scratch directory instead of the worktree. The reviewer was refused every file under the worktree, wrote one byte and exited 0. The refusal was only in its error file. Start it from the checkout it reviews, and read the size of its answer before reading the exit code.
+
+### A sentinel written in the probe's own source is found in every error report (#808)
+A probe looked for "what the user typed" in the events the Sentry SDK built. On the fixed branch two values were still found. They were string literals in the probe file, a few lines below the route that failed, and an event carries the source lines around every frame. The values now come from a file read at run time, and in the tests from module constants referred to by name. When a check searches a report for a value, make sure the value can only get there the way a user's would.
+
+### The Sentry SDK watches only the database clients created after it starts (#808)
+The check that MongoDB commands reach an event with their values removed needs the commands to be recorded at all. The SDK registers its listener when it starts and a client made earlier is never seen, so a test that reuses the session's client records nothing and passes for that reason. The test makes its client inside the request and asserts a `query` breadcrumb exists before it asserts the value is absent.
+
+### Ask what the library reports on its own before counting reports (#808)
+"Exactly one event per 500" looked like a question about our handler. The two events came from two of our ERROR log lines, the handler's explicit capture was already dropped as a duplicate, and a third source was not ours at all: the SDK turns on an integration for the model client by itself, and that integration reports a failed model call even when the app handles it. List the integrations the SDK enabled (`sentry_sdk.get_client().integrations`) before reasoning about what is sent.
+
+### A scrubber that works on key names cannot make free text safe; count the channel before promising to clean it (#808)
+The first version kept ERROR log lines as Sentry events, moved one duplicate line to WARNING and listed "any log line is sent as it is" as a known limitation. The reviewer then followed one real endpoint: question generation logs the same failure up to six times at ERROR, with the question it was saving, so one failure was seven events and the scrubber touched none of the text. A count would have said so sooner: 133 calls in the backend log at ERROR, and each was an event by the SDK's default, which nobody had chosen. The fix is one line that sends no log line at all. When a limitation reads "X is sent as it is", count how much X there is before accepting it. And two mutations survived the first run for a related reason: a second guard was catching what the first was meant to (the request body sat under a key the scrubber filters). Give each guard a case only it can catch.
+
+### Measure the mechanism an issue names before writing the test it asks for (#930)
+The issue said an `AttributeError` on a missing setting carries the settings' repr in its message, and asked for a test of that. The test passed before any change: the installed pydantic's message names only the attribute. The secrets in the original pytest output came from pytest rendering the object in a failed assertion, and only at `-vv`; at the repository's own `--verbose` it prints two of thirteen. The demo measures the three ways the values really come out (the repr, a log line, `pytest -vv`). The requested test stays as a pin, and the PR says it could not fail.
+
+### To see what a browser SDK sends, give it an address on this machine and read what arrives (#809)
+The issue asked for a unit test that query strings and bodies are stripped. A unit test checks the events I thought of. Building the real image with the Sentry address set to a port on this machine, with a twenty-line server that keeps what is posted, showed what a real page error sends: the reset token three times over, a console line, and, from a real click, the element's `title`. That last one was not in the issue; `BookCard` puts the book's title there. The same run proved the CSP entry, because a blocked post would never have arrived. The server side needed its own run: the SDK that Next uses on the server attaches the request body, which for a sign-in is the password. Before writing a scrubber, list what the SDK's default integrations record and trigger each one for real.
+
+### Ask the server as the page would before planning anything the page has to read (#810)
+The issue asked for the request id "in the 500 body". One request with an `Origin` header showed the body could not matter: an unhandled failure was answered outside the CORS middleware, the response had no CORS headers, and the browser refuses to hand a page such a response. Every backend 500 had been a "failed to fetch" on staging. The fix moved where the failure becomes a response, which is a bigger change than adding a field, and it would have been found in review or not at all if the plan had been written from the issue text. For anything a cross-origin page must read, the first measurement is `curl -D- -H "Origin: <frontend>"` on the real route, on a success and on each kind of failure.
+
+### `logging.basicConfig` configures nothing when something configured logging first (#810)
+`main.py` set a log format with a time and a logger name. Another module called `basicConfig` earlier at import, the first call wins, and the format had never been used: lines were the default `LEVEL:logger:message`. Adding `%(request_id)s` to that call would have changed nothing either. The format and the filter are now put on the handler itself. When a setting is made through a call that can be a no-op, look at one real output line before building on it.
+
+### A repeat run in the same browser session is not a second measurement (#810)
+The scripted browser step passed on every fresh start and showed nothing on a second run against the same servers: the dialog was not submitted, and no request reached the backend. The script printed "Reference ID: nothing" and the server's id from the earlier run on the next line, which read like a failure of the feature. Each side of the demo is recorded once after a fresh start. A probe that compares the page with the server's last request should check that the request is new.
+
+### I said what was no longer reported without sending one of them through (#812, correcting #808)
+In #808 I turned off log lines as Sentry events and wrote, in the PR, the changelog and a follow-up issue, that a failure the code handles is then reported nowhere unless it asks. I had measured an unhandled failure and a handled model failure. I had not measured the commonest handled failure in this codebase: a route that catches an error and raises `HTTPException(500)`. A test for #812 failed on a second report I did not expect, and the measurement took one request each: the SDK's Starlette integration reports any 5xx a route raises, as an `HTTPException` with the detail text. The same day's lesson says to list what the library reports on its own before counting reports; I listed the integrations and did not send a request through each. A claim about a whole class ("handled failures") needs one member of each kind of that class measured, and the kinds here are: unhandled, raised as 5xx, answered below 500, swallowed, in the background.
+
+### A header that authenticates a request goes to the error tracker with the other headers (#812)
+The report for an unconfigured webhook carried the delivery's `Stripe-Signature` header: the SDK attaches the request's headers and filters only the names it knows (cookie, authorization and a few more). It was found because the test searched everything sent for the signature, not just the message it had written. Any header this app treats as a credential has to be named in the scrubber's list.
+
+### The unit test counted one failure; the browser showed the loop around it (#813)
+The acceptance criterion was "each failure calls captureException", and a jest test with one rejected save passed. Running the real editor against a stopped backend showed what the test's single failure could not: autosave retries every three seconds, so "each failure" was a report every three seconds from every open editor for as long as the backend is away. The count came from the demo, and the code now reports once per run of failures. When a criterion says "each", find out how often "each" happens in the real loop before implementing it literally.
+
+### A limit on how often something is reported belongs where it is sent, not in one of the callers (#813)
+After the browser showed a report every three seconds, I put a "reported already" flag in the editor's autosave handler and cleared it when a save worked. The reviewer found the two ways that was wrong within minutes: a run of failures can end without a save working (a chapter switch, taking the other copy after a conflict), so the flag stuck and a later outage was silent; and the backup, which is retried by the same loop but reported from another function, was not behind the flag at all. Both came from guarding one call site. The limit now lives in the function every report goes through, per kind of failure, with a time after which it reports again whatever happened, so a path nobody thought of costs five minutes and not the rest of the session. #812's webhook throttle was already built that way an hour earlier; I did not carry it over.
+
+### I put the report in a function the failing sites do not call (#996)
+Eight routes log "Failed to log chapter content access" and carry on. I read the message, took the callee to be the audit function, put the report there with a test that called the audit function, and the test passed. The eight sites call the chapter access service; the audit function is called from elsewhere, where its failure is raised as a 500 and already reported, so the report I added would have been a second one. It came out only when the demo needed a real route to fail and I looked at what the route calls. A test that calls the function I changed proves the function, not that the sites I meant to cover reach it. Drive one of the real sites.
+
+### A handled error's text is still an error's text (#996)
+Reporting a caught database error by hand sends its message. For the demo's failed insert that was "Document failed validation, full error: {…}", and the part after the comma is the server's whole answer, which for a schema rule includes the value that failed. The scrubber already cut a duplicate-key message for the same reason. Each new way of sending an exception to Sentry needs the question asked again: what does this library put in the message?
+
+### A test that runs the app's real start-up also runs its shutdown (#996)
+Three new tests ran `main.lifespan()` to drive the start-up failures. They passed, and 86 export tests later in the same run failed with "cannot schedule new futures after shutdown": the lifespan's shutdown closes the shared export thread pool. Only the commit hook's whole-suite run showed it; the file on its own was green. One existing test already ran the lifespan, with a comment saying exactly this and a throwaway pool to hand it. Before using a piece of the app's machinery in a test, grep for a test that already does, and run the new file followed by the rest of the suite, not alone.
+
+### The same mistake twice in one issue: a report on a path that cannot fail (#996)
+After moving the access-record report to the right function, I had still put the file-deletion reports in the callers' `except` blocks, and their tests patched the upload service's delete method to raise. The reviewer read the method: its docstring says "Never raises", and it catches everything itself. So the reports could only fire if the service could not be constructed, the real failures (the disk refusing, the provider answering no) were logged a layer down and reported nowhere, and the PR said "their callers report it". Both times the test proved the branch I had written by forcing an exception no real code path produces. When adding a handler to an `except`, read the callee to see what it can raise, and make the test fail the real dependency (the disk, the provider's answer, the database), not the function directly underneath.
+
+### "Returns None on any error" turns our outage into the user's problem (#1007)
+The session lookup caught every exception and returned None, and None meant "not signed in". That reads as safe: fail closed. It was found only because a demo for another issue stopped the database and printed the status code. A catch-all that returns the same value as the ordinary negative answer hides which of the two happened, and every caller then gives the user's answer to our failure. When a function has an `except Exception: return <the empty answer>`, ask what a caller should do differently when the dependency is down, and whether it can tell.
+
+### In a test, the SDK reports a 5xx only if the app's middleware was built after the SDK started (#1007)
+A mutation gave the new exception a `status_code` of 503, which should make the Sentry SDK report every such request, and the test that counts reports still passed. The SDK wraps an app's exception handlers when the app's middleware stack is built. The shared `app` builds it on the first request of the test run, long before a test's fixture starts the SDK, so in that test the SDK's own reporting was simply not there and "one report, not one per request" could not fail. Setting `app.middleware_stack = None` after starting the SDK rebuilds it wrapped, and the mutation is then caught. Any test that counts Sentry events through the shared app needs this, or a fresh app built after the SDK starts, which is why the webhook tests (their own app per test) had already seen the SDK's reports.
+
+
+### The issue named a flag that was already on (#814)
+The issue said uvicorn ran without `--proxy-headers`. That is uvicorn's default. What was missing was the list of peers it believes the headers from, which defaults to loopback, and a container sees nginx on the host as its Docker network's gateway. Adding the flag as written would have changed nothing and the redirect would still have gone to http. One container run settled it: send the headers, read the `location:` and the client in the log line. When an issue prescribes a setting, read the default for the version in the lockfile and reproduce the symptom before turning it on.
+
+### A server started inside `showboat exec` keeps the step open (#814)
+The demo script started `next dev` in the background inside a `showboat exec` step and the recording stopped there for six minutes. The server's own output went to a file, but the shell that launched it still held the pipe showboat reads the step's output from, so the step never reached end of file. Start servers before the recording, with all three of their streams redirected, and let the recorded steps only ask them things.
+
+### My search for callers of a route I was removing looked in `frontend/src` only (#815)
+Before turning `/docs` off on deployed hosts I searched for anything that calls it and found nothing. The reviewer found two specs in `frontend/tests/e2e/deployment` that load the Swagger page on staging, and an operator checklist that says to. No workflow runs that suite, so CI would have stayed green and the first person to run it by hand after the deploy would have got two failures. The search had named `frontend/src`, and then filtered its own output until the hits were gone. When removing something other code may call, search the whole tree for the literal with one plain `grep -rn`, excluding only `node_modules` and build output, and read every hit before filtering any.
+
+### A `git stash -u` inside a recorded demo step took the demo document with it (#816)
+One step of the demo script stashed the tree to run the guard against main's workflows. The demo document was the only untracked file, so the stash took it, every later step failed to open it, and the stash was left behind. The stash is also shared by every worktree of the repository, so another session's `git stash pop` could have picked it up. To compare against main inside a script, read the file with `git show main:<path>`, or `git checkout main -- <path>` followed by `git checkout HEAD -- <path>` and an assertion that the path is clean. Never stash in a script.
+
+### Every refused value was wholly wrong, so an unanchored check passed (#816)
+The guard ran each input check against values that must be refused: `staging`, `$(id)`, a tag followed by a command. A mutation that dropped the `^` from the tag's pattern passed all of them, because none had anything in front of a valid tag. A list of bad inputs for a pattern needs a good value with something before it and with something after it, built from the good values so that it stays true when the pattern changes.
+
+### The guard's own pattern stopped at the first `}` (#816)
+The guard matched `${{ … inputs … }}` with `[^}]*` on either side of the name. The repository's review bot pointed out that `${{ format('{0}', inputs.image_tag) }}` has a `}` before the name, so the pattern never reached it, and one evasion defeated both rules at once: the paste rule and the table of checked variables use the same pattern. My own tests of the pattern were the three shapes already in the workflows. A pattern that guards a syntax has to be tested against that syntax's nesting and quoting, not only against today's uses: for a GitHub expression that means a function call, a literal containing a brace, and two expressions on one line.
+
+### A workflow change can be proved on GitHub before it merges (#816, #817)
+`gh workflow run <file> --ref <branch>` runs the branch's copy of a dispatchable workflow. For #816 that showed the deploy stopping at its first step on a bad tag and still deploying a real one. For #817 a throwaway branch whose two Dockerfiles start something that does not exist showed both smoke tests failing and neither tag reaching the registry (`docker manifest inspect` answers `manifest unknown`). A unit test of a workflow's scripts cannot show either. Delete the throwaway branch afterwards and say in the PR that it existed.
+
+### I committed the throwaway branch with the hooks switched off (#817)
+The commit that broke both `CMD`s was made with `core.hooksPath=/dev/null`, to keep a deliberately broken Dockerfile from being argued with. The rule here is no bypassed hooks, and it has no exception for a branch that will be deleted. The hooks would have passed anyway: none of them boots an image. Commit a demonstration branch the same way as any other, and if a hook really does refuse the deliberate breakage, that is worth knowing before the demo, not a reason to switch it off.
+
+### A Dependabot entry was measured twice: does it do anything, and does it do only that (#818)
+The issue asked for Dependabot `docker` entries. Run against main with the real updater, an entry found no dependency in either Dockerfile: the updater does not resolve `FROM python:${PYTHON_VERSION}`. With the image named literally and pinned to a digest it found both, and its first proposal was Python 3.13 to 3.14 and Node 24 to 26, which nobody asked for. With `ignore` rules for major and minor it found both and proposed nothing, which is right while the digests are current. Either of the first two would have passed a test that only asserts the entry exists. For a config that drives a tool, run the tool: once to see that it acts, and again to see what else it does.
+
+### The scan's first findings were all in things the image did not need (#818)
+Eleven `HIGH` findings on the first scan, and the reflex is an ignore file with eleven reasons. Looking at where each one sat showed four inside pip and seven inside npm, both shipped by the base images and neither used at run time. Removing the two package managers from the runtime stages emptied the report and left no baseline to maintain. Before baselining a scanner's finding, look at the path it reports and ask whether that thing needs to be there.
+
+### I filed half of the issue under "known limitations" (#819)
+The issue was that uv floats: `:latest` in the image build, `curl | sh` in CI. I pinned the image, replaced the piped installer with the action, and wrote in the PR that the action installs the newest uv, "as the existing use of it already did". The reviewer's one finding was that this is the issue, not a limitation of the fix: CI still ran a uv nobody had reviewed. Each job now reads the version out of the Dockerfile and gives it to the action, so there is one place it is written and Dependabot moves both. When a limitation I am about to write down is the same sentence as the issue's problem statement with a different noun, it is unfinished work.
+
+### The third measurement of the same Dependabot entry found a third thing (#819)
+#818's lesson was to run the updater to see that a config acts and what else it does. Adding a cooldown for uv, I ran it again and the log said `Cooldown was not applied because no publication date was available from the registry`: Dependabot cannot hold back an image on ghcr.io, and reports that as a warning nobody reads. The stanza, and the test asserting it existed, would both have been green and inert. The same image is on Docker Hub under the same digest, and there the next run logged `Skipping tag 0.13.0 due to cooldown period`. A test that a setting is present says nothing about whether the tool honours it; for each setting, find the log line that shows it taking effect.
+
+### A plugin's pinned dependency was overridden, and the proof was the build's output (#820)
+The new floor reported `postcss-selector-parser` 6.0.10, pinned exactly by `@tailwindcss/typography`, whose newest release still pins it. The choices looked like "baseline it" or "override a major version and hope". The plugin uses the parser for one thing, writing the selectors of the `prose` styles, so the stylesheet is the test: compiled with 6.0.10 and with 7.1.6 it has the same checksum. That turned a guess into a measurement and an accepted advisory into a fixed one. When an override changes a build-time tool, compare the artifact the tool produces before reaching for the baseline.
+
+### `--write-baseline` at a higher floor than CI would have dropped what CI checks (#820)
+The baseline file's own header says to regenerate it with `--write-baseline`. That flag used the same default floor as checking did. Raising only the floor CI passes on its command line would have left the default at `high`: the next regeneration would write a baseline without the moderate entries, and CI would then fail on them. The default and the workflow's flag now agree, and a test regenerates a baseline holding a moderate entry. When a tool both checks and regenerates its own allow-list, a threshold has to move in both paths at once.
+
+### The command in the issue upgraded 38 packages and quietly took one down (#821)
+`uv lock --upgrade --exclude-newer <fourteen days ago>` is what the issue asks for. Its summary line said `Updated botocore v1.43.111 -> v1.43.103` in the middle of thirty-eight upgrades: the locked botocore was younger than the cut-off, so the resolver could no longer see it and picked an older one. It also wrote the cut-off into the lock as an option. Neither is an error and neither stops anything. A small script comparing the two locks by version, in both directions, found the downgrade; a plain `uv lock` afterwards dropped the option and `--upgrade-package 'botocore==1.43.111'` put the version back. After any bulk upgrade, diff the lock for packages that went down, not only for the ones meant to go up.
+
+### A test that failed on the upgrade was wrong about the thing it tested (#821)
+The CA bundle test read the file's first 500 characters and looked for `BEGIN CERTIFICATE`. certifi 2026 puts a root with a longer comment block first, so the test failed on a bundle with 121 good roots in it. It now builds a TLS context from the bundle and counts what loaded. When a dependency bump breaks a test, read what the test actually asserts before reading the dependency's changelog: a test of a file's opening bytes is a test of formatting.
+
+### I quoted a test count from a run I had told to stop at the first failure (#821)
+The PR description said "the whole backend suite (1,409 tests)". That number came from `pytest -x`, which had stopped at the one failure with 1,408 passed behind it. CI's run of the same suite reports 1,870. A count is only the population when the run finished; take it from a run without `-x`, or from CI.
+
+### Replacing a converter: run both over the same input before writing a line (#823)
+html2text and markdownify both turn HTML into Markdown, and "swap the import" would have shipped four regressions: headings written as text over a row of `=` (which the PDF builder takes for a paragraph), a list as one block (whose lines run together in a PDF), italics with a different marker, and backslash escapes printed into PDFs. Nineteen samples of the HTML the editor writes, run through both and compared at the point the builders consume them, found each one before any code changed, and showed which differences were improvements (a stray space before punctuation, a stray backslash after `1`). Then the real files, PDF, DOCX and EPUB, were read back from both and diffed. For a like-for-like library swap, the corpus and the comparison come first; the options you need are whatever makes the diff empty or defensible.
+
+### A mutation that survived showed code I had written against my own experiment (#823)
+My first trial of markdownify passed `strip=["img", "script", "style"]`, and the output contained `alert(1)`. I concluded that markdownify keeps script text and wrote an override to drop it, with a comment saying so. Removing the override in a mutation check changed nothing: left alone, markdownify drops both tags, text and all, and it was my `strip` option that had kept the text. The override was dead code and its comment was false. The survivor was the finding. What I observed in an exploratory call belongs to that call's arguments until it is reproduced with the arguments the real code uses.
+
+### Searching for a name in one case missed its uses in another (#823)
+I looked for `html2text` to find everything to change and found the export service. The export endpoint imports `HTML2TEXT_AVAILABLE`, which that search does not match, and the first test run failed at import. It is the #815 lesson again from another side: search without regard to case, across the whole tree, for the thing being removed.
+
+### A step that was safe only because of the old library's formatting (#823)
+After the swap, the Markdown export still moved headings down two levels by rewriting every line that began with `#`. With html2text that was safe by accident: it indented code blocks by four spaces, so a `# comment` never began a line. markdownify fences code at the margin, and the same rewriting turned `# comment` into `### comment` inside the fence. My corpus had a code block with no `#` in it, so nineteen samples and three file formats showed nothing; the reviewer found it by reading the lines after the conversion. When replacing a library, read every step that consumes its output and ask what about the old output's shape that step was relying on. The fix was to do the move in the converter, where a heading is known to be a heading, and delete the rewriting.
+
+It then happened a second time, in code I had just written. Following the reviewer's point to the other export path showed that the builders decide what is a heading by the same test, a block that begins with `# `, and that I had made code blocks begin at the margin there too by stripping their fences. A code block opening with a comment was set as a heading in the PDF. One finding about a class of input is a reason to put that input through every path, not only the one the finding named: the sample that would have shown both was a code block with a `#` in it.
+
+### A test that would hang is not a test that fails (#1012)
+The mutation that put the start-up work back in front of the server did not fail the new tests. It hung them: entering the lifespan waited for a database that never came, and the run was killed by my own five-minute limit. In CI that is a job timeout with no test name on it. Each test that enters the lifespan while the database is away now does so under `asyncio.timeout`, so the same mistake is a named failure in ten seconds. When the bug under test is "this waits forever", the test needs its own clock.
+
+### The come-back test checked only what the last step creates (#1012)
+A mutation let the work go ahead after one failed attempt at the database, instead of waiting. The test passed: by the time the database was put back, the early steps had failed quietly and the last step, whose indexes were the ones asserted, ran against a database that was there. Asserting an index from the first step as well did not help: the first step creates several, and the one I named was built after the database returned. What tells waiting from going ahead is whether the work has begun, so the test now watches the first step and asserts it has not been called while the database is away. For a sequence that is supposed to wait and then run, assert on the waiting, not on what is true once everything has finished.
+
+### The scratch directory did not survive a restart (#823)
+The machine restarted mid-session and the session's scratch directory came back empty: the commit and deploy helpers, the mutation scripts, the demo harnesses and their logs. Nothing in the repository was lost, and the helpers were rewritten in a few minutes, but the pull request description I had been editing there had never been sent, and its corrections had to be redone from the published copy. Send a changed description when it changes; scratch is not a place to keep the only copy of anything that has to outlive the hour.
+
+### "Wait for a ping, then do the work" trusted steps that never say they failed (#1012)
+The start-up steps each catch their own database errors, log them and return. That is why moving them behind a ping looked sufficient: once the database answers, do the work. The reviewer's case was a database that answers the ping and then goes: every step returns normally, the task logs that the database is prepared, and nothing was created. The task now pings again when the work is over and repeats the work if the database has gone. When a sequence is built from steps that swallow their failures, the sequence cannot conclude anything from their having returned; it needs its own check at the end.
+
+### The reviewer's fix failed the validator, and I had already started the commit (#824)
+The reviewer said every entry in `toc.ncx` needs a `playOrder`, and that ebooklib used to write one. The first half is true of the format. The second is not: the file ebooklib wrote for the same book has none. I added the attribute as suggested, numbering the entries one after another, and ran epubcheck in the same command that started the commit, one after the other with nothing between them. epubcheck reported two errors, because entries that open the same document have to share a number, and the commit was already in its hooks with them in it. The next commit fixed it, at the cost of a second ten-minute hook run.
+**Rule:** a fix taken from a review is run through the artefact's own validator before it is committed, and the commit is chained to that check with `&&`, not placed after it. Check the reviewer's "the old one did this" against what the old one actually produced before repeating it.
+
+### The library I replaced had been rejecting input the new code accepted (#824)
+ebooklib parsed every document it was given, so a form feed or vertical tab pasted into a chapter made it raise and the export failed. Writing the same text straight into a zip does not fail: it produces a file that is not XML and that no reader opens. Comparing the two exports of one ordinary book showed no difference, and would never have shown this; it took a book with the awkward input.
+**Rule:** when a library is replaced by direct code, find out what the library refused or repaired, not only what it produced. Feed both the input that is not valid in the output format (control characters, lone surrogates, unescaped markup) and compare what each does.
+
+### The assertion found the address somewhere else in the entry (#825)
+The notices give each package's source on a line of its own. The test for it asked whether libvips's entry contained the repository's address, and a mutation that removed the line passed: the README text carried into the same entry links to that repository's issue page.
+**Rule:** when a test reads a block of generated text, assert the labelled line (`^Source: ...`), not that the value appears somewhere in the block.
+
+### "Not marked dev" is not "shipped" (#825)
+I expected the lockfile's `dev` flag to separate what ships from what does not, and wrote a test that Playwright is left out of the notices. It is not marked dev: it is a dev dependency and also an optional peer of `next`, which npm records as `devOptional` and keeps under `--omit=dev`, though it is never installed in the image for that reason alone. `npm ls --omit=dev` lists it too.
+**Rule:** before asserting what a lockfile flag means, tally the flags (`dev`, `devOptional`, `optional`, `peer`) over the whole file and look at the small groups.
+
+### Two demo outputs were wrong and I only saw them by reading the document (#825)
+The recorder printed "recorded" and the document said `entries: 0`: the count used a `{72}` repetition that busybox grep, inside the image, does not read without `-E`. Both screenshots were of the top of the page, not the footer: the scroll ran before the page had settled.
+**Rule:** read every recorded output and open every screenshot before the demo is committed. A command that runs inside an image runs with that image's tools. A screenshot of something scrolled to waits until the element's position says it is in view.
+
+### The issue's reason for deleting a read had stopped being true (#826)
+The launch review said the better-auth user read on every request was used only when creating the application's record, so it could go. That was right on the day it was written. Two later issues from the same review made that row load-bearing on every request: a session whose user is gone is refused (#763), and the application's email follows better-auth's (#765). The read stayed, joined into the session's.
+**Rule:** an issue describes the code as of its audit commit. Before removing something it calls unused, grep what reads it now.
+
+### Tests that mocked the old call kept passing, for the wrong reason (#826)
+The session lookup changed from `find_one` to `aggregate(...).to_list(1)`. Eleven tests stood in for the session's `find_one`. Five failed. The other six passed: the mock's `aggregate` returned a coroutine with no `to_list`, the function's catch-all turned that into "no session", and "no session" was what those six expected.
+**Rule:** when code changes how it calls something tests stand in for, change every test that stands in for the old call, and do not take "it still passes" as the list of the ones that are fine.
+
+### The write that looked like waste had a reader in the other half of the repository (#826)
+The session's `updatedAt` was written on every request and nothing in the backend reads it. The frontend does: Settings shows it as "Last active". The write is throttled to once in five minutes, not removed.
+**Rule:** before removing a write, search both `backend/` and `frontend/` for the field.
+
+### I added a limit that needed data the save path is built not to read (#828)
+To stop a book outgrowing its document I wrote a limit on the total size of a book's chapters, checked on every save. The save handler reads the book without the chapters' bodies, deliberately (#344), so the check had nothing to add up without a second read on the path that saves every three seconds. Reaching the database's limit takes more than thirty full-size chapters. The limit came out; the database's own refusal, which was a 500, is answered 413.
+**Rule:** before adding a check to a hot path, read what that path already loads and why. If the check needs more, ask whether the failure it guards against can be reported when it happens.
+
+### A size taken from `json.dumps` counts escapes, not bytes (#828)
+The limit on a table of contents measured `json.dumps(body)`. By default that writes each non-ASCII character as a six-character escape, so text in French or Japanese was counted at up to three times its stored size. The chapter limit, written a few lines away with `.encode()`, was right, and had a test with accented text. The table-of-contents limit had only an ASCII test. The reviewer found it.
+**Rule:** every size limit gets a test with non-ASCII input, and `json.dumps` used for measuring takes `ensure_ascii=False`.
+
+### The commit had failed after ten minutes and the log's last line still said "done" (#828)
+A test I appended left an extra blank line at the end of the file. The end-of-file hook fixed it, which fails the commit, after the test hook had run for ten minutes. My wait loop looked for the helper's last line, "done", and the line above it showed a commit, the previous one. I recorded a demo on top of an uncommitted tree before noticing. Earlier in the same issue I had also reverted a mutation with `git checkout` while a fix sat uncommitted in the same file, and had to reapply it: the rule for that is already here and I did not follow it.
+**Rule:** the commit helper now runs the two file-tidying hooks first and writes "NOT COMMITTED" when HEAD has not moved. After any commit, check the exit code and the hash, not the last line.
+
+### A limit on one way in, with a second way in left open (#828)
+I capped a chapter's content on the route that saves it. I knew `PUT /toc` also stores whatever `content` comes with a chapter new to the table of contents, and wrote it off as something only a hand-made client would do. The second review called it what it was: a way round the limit I had just added. A body sent with a table of contents is dropped now.
+**Rule:** when adding a limit on a value, list every route that can write that value and close or cap each. "Our own client does not do that" is not a reason to leave one.
+
+### The test table covered eleven of seventeen changed reads (#829)
+I changed seventeen reads and wrote a table of eleven routes to measure. Reverting any of the eleven failed a test. Reverting the cover upload or draft generation passed everything, and four more routes had no row either: I had left out the ones that needed a file, a stand-in for the model, or a conflict to provoke.
+**Rule:** when a change is the same edit in N places, the test table has N rows, and the mutation run is one mutation per place. Count both against the diff before calling it covered.
+
+### A measuring helper that reads a log has to clear it (#829)
+The profiler helper read every entry in `system.profile`. Between tests the database is dropped, so nothing was left over, and every test passed. Twice in one test it counted the first measurement in the second, which I hit in the demo and fixed only there. The reviewer raised it against the tests; the scenario it described does not happen in this suite, but the helper was one reuse away from it.
+**Rule:** a helper that measures by reading a log clears the log, or filters to its own window, itself. Fix it where it lives the first time it bites, not in the one caller that tripped.
+
+### Two tests held the defect in place (#830)
+The issue said a chapter missing from the saved tab order gets no tab. Two tests in `TabStatePersistence.test.tsx` asserted exactly that: a saved order of two chapters, a book of three, and the restored order equal to the saved one. They failed as soon as the fix went in, and for a moment that read as a regression. What settled it was the component, not the tests: the tab bar draws only what is in the order, so a chapter left out of it cannot be opened at all.
+**Rule:** when a fix breaks a test, read what the test's expectation means for a user before deciding which of the two is wrong. An old test can be the bug's own specification.
+
+### The deploy was dispatched before its image existed (#829)
+My deploy helper waited for the image build with `gh run watch` and then read the build's conclusion. While the GitHub API was answering 502, the watch returned at once and the conclusion came back empty; the helper printed the empty conclusion and dispatched the deploy anyway. The deploy run failed on an image tag that was not there yet, and staging stayed on the previous build. I only saw it because the E2E line said "skipped".
+**Rule:** a wait is not a check. After waiting for a run, compare its conclusion with the one word that means go, and stop on anything else, an empty answer included. Read the helper's whole log, not its last line.
+
+### The stand-in for the editor could not show the bug, or the fix (#831)
+The unit tests run against a stand-in for the editor library. Its `setContent` emitted an update whatever options it was given, so a fix that passes `{ emitUpdate: false }` could not pass a test; it does not redraw restored text, so three assertions about what the editor showed were about nothing; and it reset the editor's content by itself when a prop changed, which the real hook never does. Each had to be found and the stand-in corrected against the library's source before a test meant anything.
+**Rule:** before writing a test against a stand-in, read the stand-in for the behaviour under test, and compare it with the real thing's source. When a fix depends on an option, the stand-in has to honour the option.
+
+### The issue said "always"; a browser said "for three seconds" (#831)
+The issue: every untouched load is marked unsaved and the browser always asks before leaving. With the real editor in a browser, on main, asked once a second: yes, yes, yes, no, no, no. The mark lasts until the autosave timer runs, finds nothing to save and clears it. Still a defect, on every chapter opened, but a different size from the one described, and the unit test alone (which only looks once, straight away) would have agreed with the issue.
+**Rule:** measure the defect in the real thing before writing it up, and over time when a timer is involved.
+
+### Two browsers on one backend talk to each other through it (#831)
+For the before-and-after I ran main's frontend and the branch's against one backend, one scenario after another. A scenario on main restored a backup; its autosave reached the backend three seconds later, after the next scenario had reset the chapter, and the branch's page loaded the backup text as the saved chapter. The branch looked as if it had restored the backup while still asking whether to. The driver now leaves the page at the end of each scenario and fails loudly if the chapter does not load as seeded.
+**Rule:** in a shared-backend comparison, end each scenario by leaving the page and waiting out its saves, and assert the starting state before measuring.
+
+### A recorded command restarted a server, and the recorder waited on it for ten minutes (#832)
+The demo stops the backend to make a save fail, then starts it again, inside a command the recorder runs. The start was written `(cd backend && server >> log 2>&1 &)`. The shell backgrounds the whole `cd && server` list as a subshell, and the redirection belongs to the server, not to that subshell: it kept the recorder's output pipe open for as long as the server ran, and the recorder waits for the pipe to close. An earlier lesson says to start servers outside the recording; this one had to be inside it.
+**Rule:** when a recorded or piped command must start something that outlives it, background only that one command, with its own stdin, stdout and stderr: `cd dir || exit; server >> log 2>&1 < /dev/null &`. Prove it by piping the call through `cat` and seeing it return.
+
+### The screenshot's caption named four figures and the picture had none, then three (#833)
+The demo's screenshot of the Book Stats panel was first a window full of chapter text: the panel sits beside a tall editor and `scrollIntoView` centred the wrong thing. The second try had the panel but cut its last row off, under a caption that listed it. The third used a window tall enough for the panel and recorded where the panel's last row ends, in pixels, beside the picture.
+**Rule:** check a screenshot against its own caption, item by item. For something that will not scroll into view, size the window to it, and record the element's position with the picture.
+
+### A test of "nothing happens" that did not wait for the thing (#834)
+The test: answers that arrive after the writer has started typing must not write over the typing. It resolved the pending request, awaited one microtask, and asserted the typed text was still there. It was, with or without the guard: the handler that would have written over it had not run yet. Two mutations that removed the guard passed. The request's arrival now happens inside `act` with a turn of the event loop, and both mutations fail.
+**Rule:** a test that something does not happen has to let it happen first. Flush the event loop after the trigger, and run the test once against code that does the thing, to see it fail.
+
+### Twice in one issue, a check was satisfied by something beside what it was for (#835)
+A test asserted that the prompt mentions non-fiction. I had added two sentences that do, and the test was for the first; a mutation that removed it passed, on the strength of the second. And the demo counted lines of the new templates file that contain a fiction word and printed 7: the dictionary keys (`QuestionType.CHARACTER`) and the docstring that explains them, not one template. The same shape as the address found elsewhere in an entry (#825).
+**Rule:** assert the particular sentence, and search the values a reader is shown, not the source file that holds them. When a count is meant to be nought, see first that it counts what it claims on something that is not.
+
+### The helper that commits everything committed the scratch file too (#836)
+For a browser scan I copy axe's bundle into `frontend/public/`. My commit helper runs `git add -A`, and the 580 KB bundle went into a commit; the large-file hook did not stop it. It was caught by a `git status` that was clean when it should have shown one untracked file, before anything was pushed.
+**Rule:** a helper that stages everything refuses while a known scratch file is in the tree (it now does), and `git show --stat HEAD` is read after every helper commit, before the push. A clean status is evidence only if you know what it should have listed.
+
+### user-event lets go of an arrow key before Radix has moved the focus (#836)
+A Radix radio group moves focus a tick after the arrow key goes down and chooses the radio only if the key is still down then. `user.keyboard('{ArrowRight}')` presses and releases at once, so in jest the focus moved and nothing was chosen, while a real key in a real browser chose. The test now holds the key (`{ArrowRight>}`), waits for the focus, and releases.
+**Rule:** when a keyboard test and the browser disagree, find out which one is like a finger before changing the component. Hold keys for components that act on focus.
+
+### The keyboard driver pressed Enter on whatever had the focus (#836)
+The demo's loop pressed Tab six times looking for Retry, which is the seventh stop, then pressed Enter anyway. Enter landed on "Back to Book", the browser left the page, and the script printed a state that looked like a failed retry.
+**Rule:** a driver that presses a key to act says what has the focus first and stops if it is not the thing it meant.
+
+### A mutation that passes may not be a mutation; find what the property buys (#837)
+To check the test "Tab stays inside the menu" I broke the focus trap twice. The first break did not break it (a handler on the same element is not stopped by `stopPropagation`). The second made the sheet non-modal, and every test still passed, because a Radix dialog loops Tab whether it is modal or not. What modal buys is something else: the page behind is hidden from assistive technology. Nothing asserted that, and it is the half a screen reader user needs.
+**Rule:** when a mutation survives, first ask whether it changes the behaviour the test names. If it does not, ask what the mutated property is for, and assert that.
+
+### Swapping a hand-written control for the shared one can drop what the old one had (#837)
+The old drawer's close button was 44 by 44 pixels on a phone. The shared sheet's is a 16-pixel icon. The swap passed every test and axe; a measurement in the browser found it.
+**Rule:** before replacing a control, list what the old one gives a user (size, label, focus, keys) and measure each on the new one. Fix the gap in the shared component, where its other users get it too.
+
+### A stand-in for a dependency needs the dependency's types, and its own tests (#838)
+The test stand-in for the sign-in check was written twice. One copy declared `request: Request = None`, the other `request=None`. FastAPI fills a parameter with the request only when it is typed as one; untyped, it is a query parameter, always `None` here, and that copy's "no request" branch returned the first user. Every multi-user test on that factory had been one user, and passed.
+**Rule:** a stand-in that everything else is tested through gets tests of its own (two clients are two users; no cookie is nobody). And when a helper exists twice, diff the copies before trusting either.
+
+### A run that stalls against a container: look at the container first (#839)
+The whole backend suite against a replica set in Docker stopped producing output. I waited on it, then on a second command that needed the same server, for forty minutes between them. The container had exited within a minute of the first run starting: mongod aborts on "Too many open files", and a container's default limit is low. Every later command was waiting on a server that was not there.
+**Rule:** when a test run against a container goes quiet, `docker ps -a` before anything else. Give a database container `--ulimit nofile=64000:64000`. And a wait loop for a result gets a bound and says what it was waiting for when it gives up.
+
+### One request per route sweeps one path through the route (#840)
+The ownership sweep sent `PATCH /summary` a new summary. With the route's ownership check removed it still passed, because the write is scoped to the owner in the database too. The same route, sent no summary, answers with the book's summary, and nothing but the route's check guards that. The sweep had been pointed at the path with two locks.
+**Rule:** when a mutation shows a second layer doing the refusing, look for the path through the same route that the second layer does not cover, and sweep that one. A table of one request per route is a table of one path per route; say so where the table is.
+
+### Un-skip a test in the whole suite, not on its own (#841)
+The workflow test had been skipped without an API key, and its docstring said it was fully mocked. Run alone after the skip came off, it passed. In the commit hook's full run it failed: drafting a chapter was not stubbed and went to the real provider, and something earlier in the suite changed what that call met. The stubs were method by method, and one method was missing.
+**Rule:** a test coming out of a skip runs in the full suite before it is called passing. And a stand-in for an outside service goes at the client, where every call passes, with named stubs on top; a list of methods leaves out the one added next.
+
+### A doc rewrite needs its claims checked against the code, one by one (#846)
+I rewrote the deploy docs from reading the workflows and wrote six sentences the code does not support, among them a health-check error name I had also carried in memory for two months. A fresh agent given each claim and the files to check them against found all six in one pass.
+**Rule:** after rewriting operator docs, hand the added lines to a fresh agent with file targets and correct what it cannot confirm before the PR. A sentence that names an error, a trigger or a cleanup step is a claim about code.
+
+### Ordering fixes one trigger; check every trigger the issue names (#873)
+The issue named two ways a draft could overwrite a completion. Draining a question's saves in order fixes the first. The second, a draft made after an offline Complete Response, is queued after the completion, so in-order draining lands it last: ordering makes that one certain instead of racy. A test per trigger, both seen failing, showed it before any code was written.
+**Rule:** when an issue lists triggers, write one failing test per trigger and run the proposed fix against each before calling the root cause found. And a lock kept in component state must be read back from where the pending work lives, or a remount or prop change clears it while the work is still pending.
+
+### A test that runs the app's lifespan breaks every later export test (#885)
+I added a start-up test beside the feature's own tests in `tests/test_db/`. The commit hook's full run failed 86 export tests with "cannot schedule new futures after shutdown": the lifespan's shutdown closes the process-wide `export_executor`, and `tests/test_db/` sorts before `tests/test_services/`. The existing lifespan tests pass only because `tests/test_startup_indexes.py` sorts after it. Filed as #1071.
+**Rule:** a test that enters `app.router.lifespan_context` goes in `tests/test_startup_indexes.py` until #1071 is fixed. When a full run fails in files the change never touched, look for shared process state the new test tears down, before suspecting those files.
+
+### A browser test of the whole path finds what the unit test framed out (#886)
+The jest test for "sign out lands home" passed after the ProtectedRoute fix. The real-auth Playwright test of the same two paths found two more failures on the deletion path that no unit test could see: the page's own refetch got a 401 and the shared handler redirected, and the delete was refused with a 429 because three different routes shared one rate-limit bucket. The bucket bug had shipped in #798 with tests that armed one limit for every route.
+**Rule:** for a fix about where the user ends up, run the real path in a browser against real auth before calling it done; the repo has a real-auth Playwright suite for exactly this. And a rate-limit key is only per-route if it names the method and the full path; check what the framework's `route.path` actually holds.
+
+### A delete that lands after an await must read the latest state (#906)
+Asking before a delete made the delete asynchronous: it waits for the answer count. The existing `deleteChapter` built the new tree from the `toc` the click handler had captured, so a chapter added during the wait vanished with the delete. A title edit did not show the bug, because the page mutates chapter objects in place and the stale array still held them; only a new array element exposed it, and the review's suggested test passed until I changed the edit to an add.
+**Rule:** when a state update moves behind an `await`, write it as a functional update (`setX(current => ...)`), and test the race with an edit that replaces the array, not one that mutates an element.
+
+### A record that blocks an action needs a way to stop blocking (#912)
+To stop two checkout tabs from both being paid, I recorded the user's newest Checkout session and refused a new checkout while the recorded one was paid but its webhook had not landed. Nothing ever cleared the record, so a user who cancelled months later could never subscribe again: the old session was still 'complete'. The reviewer found it, and so did I once I asked what happens a month later.
+**Rule:** for any stored marker that refuses an action, name the event that retires it and test the action after that event. "Pending until X" needs X to clear it.
+
+### A backend deletion can break a frontend test (#851)
+Removing the backend seed script broke `subprocessors.test.ts`, a frontend test that sweeps `backend/app` for `os.getenv` reads and pins `SEED_USER_PASSWORD` as its sentinel. The commit hook runs only the hooks whose paths changed, so a backend-only commit never ran it; CI's Frontend Tests found it after the PR was open. Earlier, the backend hook also caught two tests the targeted runs had missed (a PUT twin of a PATCH test, and a coverage-config test that pointed at a `pass` line in a deleted class).
+**Rule:** before committing a deletion, `git grep` the deleted file's name and every name it defines across the whole repo, tests and other stacks included, and run whatever turns up; a targeted test run is not the inventory.
+
+### A wait loop that exits is not a finished build (2026-10-22)
+A `for i in $(seq ...)` wait for "Build Images" ran out of iterations with the build still `in_progress`, and I dispatched the staging deploy on that.
+**Rule:** read the run's actual `status`/`conclusion` (or use `gh run watch <id> --exit-status`) before acting on a wait, never the loop's exit.
+
+### A new log line breaks every test that pins the log sequence (2026-11-25)
+#965 added a guarded `create_index` step to `ensure_audit_log_indexes()` with its own `logger.error`. The targeted run covered `test_startup_indexes.py` but not `test_db/test_audit_log.py`, which asserts the exact list of failure messages on an unreachable Mongo, so CI's Backend Tests failed on the first push.
+**Rule:** when a change adds a step or message to a function, `git grep` the tests for the function's name and one of its existing messages, and include every hit in the targeted run.

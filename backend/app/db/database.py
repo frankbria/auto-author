@@ -24,12 +24,10 @@ __all__ = [
 
 from .user import (
     get_user_by_auth_id,
-    get_user_by_id,
     get_user_by_email,
-    create_user,
     update_user,
     delete_user,
-    delete_user_books,
+    erase_deactivated_user,
 )
 
 # Backward compatibility alias for migration period
@@ -38,6 +36,8 @@ from .book import (
     create_book,
     get_book_by_id,
     get_book_owner_id,
+    get_book_fields,
+    get_book_owner_and_chapter,
     get_book_metadata_by_id,
     get_books_by_user,
     update_book,
@@ -57,6 +57,7 @@ from .questions import (
     get_questions_for_chapter,
     save_question_response,
     get_question_response,
+    get_chapter_answers,
     save_question_rating,
     get_ratings_for_chapter,
     get_chapter_question_progress,
@@ -77,16 +78,16 @@ from .toc_transactions import (
 __all__ += [
     # User DAOs
     "get_user_by_auth_id",
-    "get_user_by_id",
     "get_user_by_email",
-    "create_user",
     "update_user",
     "delete_user",
-    "delete_user_books",
+    "erase_deactivated_user",
     # Book DAOs
     "create_book",
     "get_book_by_id",
     "get_book_owner_id",
+    "get_book_fields",
+    "get_book_owner_and_chapter",
     "get_book_metadata_by_id",
     "get_books_by_user",
     "update_book",
@@ -109,6 +110,7 @@ __all__ += [
     "get_questions_for_chapter",
     "save_question_response",
     "get_question_response",
+    "get_chapter_answers",
     "save_question_rating",
     "get_ratings_for_chapter",
     "get_chapter_question_progress",

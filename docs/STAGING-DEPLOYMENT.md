@@ -1,6 +1,6 @@
 # Staging Deployment Guide
 
-**Last Updated**: 2026-08-13
+**Last Updated**: 2026-10-14
 **Deploy path**: containers, live since 2026-08-12 (#484)
 
 Staging is https://dev.autoauthor.app (frontend) and https://api.dev.autoauthor.app
@@ -8,8 +8,8 @@ Staging is https://dev.autoauthor.app (frontend) and https://api.dev.autoauthor.
 live on the same box, so every step here is a check, not an assumption.
 
 > The PM2/rsync deploy this replaced (build-on-the-VPS, `releases/<id>` symlinked
-> to `current`) is retired. Its workflow is kept as `deploy-staging.yml.disabled`
-> for rollback; see [Falling back to PM2](#falling-back-to-pm2).
+> to `current`) is gone: its workflow and the PM2 template were deleted (#656,
+> #846). Roll back by deploying an older image tag; see [Rolling back](#rolling-back).
 
 ---
 
@@ -28,9 +28,22 @@ Shared VPS
 └── MongoDB: Atlas (external, IP-allowlisted)
 ```
 
-Images are built in CI by `build-images.yml` and published to GHCR as
-`sha-<short>` and `staging`. The **image tag is the release identifier** — there
-is no release directory.
+Images are built in CI by `build-images.yml` and published to GHCR. The **image
+tag is the release identifier** — there is no release directory.
+
+- **Backend**: `sha-<short>` and `staging`. Configured at run time, so one image
+  serves every environment.
+- **Frontend**: one image per environment (#779), because Next inlines
+  `NEXT_PUBLIC_*` into the bundle at build time — `sha-<short>-staging` (also
+  floated as `staging`). Staging is the only environment built today; production
+  becomes a second matrix entry with its deploy (#782). The values come from the
+  GitHub environment's **variables** (`NEXT_PUBLIC_API_URL`,
+  `NEXT_PUBLIC_BETTER_AUTH_URL`, optional `NEXT_PUBLIC_SENTRY_DSN`); a main build
+  fails if a required one is unset rather than baking in another environment's
+  hosts. `NEXT_PUBLIC_ENVIRONMENT` is the environment's name.
+
+The deploy's `image_tag` input is the backend's `sha-<short>`; the staging
+overlay pulls `<image_tag>-staging` for the frontend.
 
 ### Network exposure (#189)
 
@@ -50,9 +63,27 @@ The box is shared, so only nginx may face the internet:
 
 ## The box `.env` is the source of truth
 
-`/opt/auto-author/.env` carries every application secret. **No workflow writes
-it.** The deploy ships compose files and runs `docker compose up`; the values
-come from that file.
+`/opt/auto-author/.env` carries every application secret. The deploy ships
+compose files and runs `docker compose up`; the values come from that file.
+
+**Two workflows write keys of it.** Both keep a timestamped `.env.bak.*` (the
+five newest), leave every other key alone, and recreate the containers on the
+running tag.
+
+- `sync-staging-env.yml` (manual dispatch, #537) copies the `staging`
+  environment secret `MONGODB_URI` into the file (unless dispatched with
+  `recreate=false`, it also recreates). Dispatching it with a stale secret puts
+  the stale credential on the box.
+- `set-staging-billing.yml` (manual dispatch) sets `STRIPE_PRICE_ID_PRO` and
+  `STRIPE_MANAGED_PAYMENTS` from its inputs, and drops `AI_QUOTA_FREE_DAILY`,
+  `AI_QUOTA_FREE_MONTHLY` and `PLAN_ENFORCEMENT_ENABLED=false`, which would undo
+  the free trial. Before writing, the running backend asks Stripe for the price
+  with the box's own key (`scripts/staging_billing_preflight.py`), so a price
+  from another account or mode (a live price on sandbox keys) stops the run with
+  nothing changed. If the recreated backend isn't healthy with `billing` ok and
+  reading the new values, the run puts the backup back and recreates again.
+
+Every other key is edited by hand.
 
 Compose asserts the required ones with `${VAR:?...}`, so a missing key fails the
 deploy with a named error instead of starting a container that dies at first
@@ -62,13 +93,46 @@ query:
 MONGODB_URI, DATABASE_NAME, BETTER_AUTH_SECRET, OPENAI_API_KEY
 ```
 
+**`BETTER_AUTH_SECRET` must be the same value for both containers** (#795). The
+frontend signs the session cookie with it and the backend verifies that
+signature on every request. Both read it from this one file, so they agree. If
+they ever differ, sign-in still works and every backend call answers 401; the
+backend log says `Rejected ... cookie: signature does not verify`. The backend
+knows one secret only: better-auth's rotation list (`BETTER_AUTH_SECRETS`) is
+not supported until the backend check is taught it.
+
 The **backend** gets everything else in the file wholesale via `env_file:` — it
-also needs `AWS_*`, `CLOUDINARY_*`, `BETTER_AUTH_ISSUER` and
-`BACKEND_CORS_ORIGINS`, which an explicit allowlist would have silently dropped.
+also needs `AWS_*`, `CLOUDINARY_*` and `BACKEND_CORS_ORIGINS`, which an explicit
+allowlist would have silently dropped.
+
+**Upload storage must be configured on a deployed backend** (#806). The backend
+uses Cloudinary when `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and
+`CLOUDINARY_API_SECRET` are all set, else S3 when `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY` and `AWS_S3_BUCKET` are all set. With neither complete it
+falls back to a local `uploads/` directory, which the image cannot create (`/app`
+belongs to root). The container still starts; the first cover or avatar upload
+fails, and the log says `Uploads are not available: no cloud storage is configured
+and the local directory /app/uploads cannot be created`, followed by the settings
+to set and any that are half set. With `ENVIRONMENT=production` the backend
+refuses to start instead: `Application startup blocked: no upload storage is
+configured`.
+
+**What `/api/v1/health` reports** (#807). Besides `mongodb` and `config` it has
+`storage`, `billing` and `error_reporting`, each `ok`, `disabled` or `missing:`
+followed by the names of the settings that are not set (never their values).
+Outside production these three are information: staging answers 200 with them
+listed. With `ENVIRONMENT=production` any `missing:` makes the answer a 503, so
+the deploy gate stops a box that cannot store uploads, bill or report errors.
+`BILLING_ENABLED=false` reports billing as `disabled` for a deployment that
+sells nothing. `/api/v1/health/live` answers 200 whenever the process is
+serving; the container's own health check uses it, so a database outage does
+not mark a live container unhealthy.
 
 The **frontend does not** (#781). It takes an explicit `environment:` list in
 `docker-compose.yml` — the Mongo connection, `BETTER_AUTH_*`, the `EMAIL_*`
-password-reset settings, `NEXT_PUBLIC_SENTRY_DSN`/`NEXT_PUBLIC_ENVIRONMENT` —
+settings (password reset, and since #792 the sign-up verification email, without
+which no new account can sign in; `GET /api/health` on the frontend reports
+whether a provider is configured, #968), `NEXT_PUBLIC_SENTRY_DSN`/`NEXT_PUBLIC_ENVIRONMENT` —
 with values still read from this same `.env` by compose interpolation, so there
 is one file on the box and no second one to keep in step. OpenAI, Stripe, AWS
 and Cloudinary keys never enter the Next.js process. Consequences:
@@ -106,8 +170,8 @@ password, rotation runbook): `docs/DATABASE_CONNECTION_STANDARD.md`.
 
 ### AI provider settings (#917)
 
-All optional. With none set, the backend calls api.openai.com with `gpt-4` and
-`gpt-4o`, the same as before #917. They reach the backend through `env_file:`,
+All optional. With none set, the backend calls api.openai.com with `gpt-4o`
+for both model classes (the default class used `gpt-4` until OpenAI retired it, #1205). They reach the backend through `env_file:`,
 so adding a line to the box `.env` and recreating the containers is the whole
 change.
 
@@ -115,10 +179,11 @@ change.
 |---|---|---|
 | `AI_BASE_URL` | empty (api.openai.com) | Any OpenAI-compatible endpoint, such as z.ai, OpenRouter, vLLM or Ollama (`…/v1`). This is the only routing switch: the SDK's own `OPENAI_BASE_URL` is ignored |
 | `AI_API_KEY` | empty | That provider's key, which takes precedence over `OPENAI_API_KEY`. **Required whenever `AI_BASE_URL` is set**, because the OpenAI key is never sent to another endpoint and `/health` reports `AI_API_KEY` as missing. A keyless local server (Ollama) still needs a non-empty value, any string will do. Compose still requires `OPENAI_API_KEY`, so leave the existing value |
-| `AI_MODEL_DEFAULT` | `gpt-4` | Summary analysis, clarifying and chapter questions, enhance, transform, transcription cleanup |
+| `AI_MODEL_DEFAULT` | `gpt-4o` | Summary analysis, clarifying and chapter questions, enhance, transform, transcription cleanup |
 | `AI_MODEL_LONG_OUTPUT` | `gpt-4o` | Chapter drafts and TOC generation (needs ≥ 6000 output tokens for TOC) |
 | `AI_MAX_OUTPUT_TOKENS_DEFAULT` | `4000` | Cap on every default-class request's `max_tokens` |
 | `AI_MAX_OUTPUT_TOKENS_LONG` | `8000` | Cap on drafts and TOC. Lowering it below 6000 truncates large TOCs, which then fail cleanly as `AI_RESPONSE_TRUNCATED` |
+| `AI_REASONING_HEADROOM_TOKENS` | `0` | Added to every flow's `max_tokens` before the caps clamp it, for reasoning models (below). Must be ≥ 0 |
 
 Things that differ by provider:
 
@@ -128,13 +193,18 @@ Things that differ by provider:
   billing some other way surfaces as `AI_UNEXPECTED_ERROR`; check the backend
   log for its message. A retired or unknown model name is the same.
 - **Reasoning models** (Nemotron, Qwen3, GLM thinking modes) spend part of
-  `max_tokens` on hidden reasoning. Each flow's budget is fixed in code
-  (analysis 1000, clarifying questions 800, chapter questions 2000, TOC 6000),
-  and the `AI_MAX_OUTPUT_TOKENS_*` caps only ever lower it. Measured live,
+  `max_tokens` on hidden reasoning. Each flow's own budget is fixed in code
+  (analysis 1000, clarifying questions 800, chapter questions 2000, rewrites
+  4000 or more, TOC 6000, a draft 1.6 tokens a word). Measured live,
   `nemotron-3-nano:30b` spent all 1000 analysis tokens thinking and returned
-  empty content in 4 of 4 runs, while its TOC (6000) worked. Every flow reports
-  an exhausted budget as `AI_RESPONSE_TRUNCATED` rather than parsing the
-  empty answer. **Use a non-reasoning model for `AI_MODEL_DEFAULT`.**
+  empty content, which every flow reports as `AI_RESPONSE_TRUNCATED` rather
+  than parsing the empty answer. To run one, set `AI_REASONING_HEADROOM_TOKENS`
+  (3000 made Nemotron's analysis return a verdict in 3 of 3 runs, #925) and
+  raise `AI_MAX_OUTPUT_TOKENS_DEFAULT` / `_LONG` to at least the largest
+  budget plus the headroom (5000 and 9000 for 3000), within the model's
+  output limit: the caps still clamp the sum. A truncated transform, enhance
+  or transcription cleanup answers 413 "too long", which on a reasoning model
+  usually means the headroom is too small, not that the chapter is.
 - **Output format.** The parsers are pinned against real `nemotron-3-nano:30b`
   output (`backend/tests/fixtures/ai_provider_outputs/`). Capture another
   model's fixtures the same way before relying on it in production.
@@ -142,7 +212,30 @@ Things that differ by provider:
   recognition. Its server-side cleanup is an ordinary chat call on
   `AI_MODEL_DEFAULT`. There is no Whisper, embeddings or image call.
 
-### Stripe Tax (#783)
+### Stripe Managed Payments (#1234)
+
+Auto Author sells under Stripe Managed Payments: Stripe, as Link, is merchant of
+record and handles sales tax, fraud and disputes, for a fee on top of processing.
+Checkout sends `managed_payments.enabled` from `STRIPE_MANAGED_PAYMENTS` on every
+session, so the Dashboard default never decides it. Turn it on in this order:
+
+1. In the Stripe Dashboard (in the same mode, test or live, as `STRIPE_SECRET_KEY`):
+   Settings → Managed Payments → activate it.
+2. Product catalog → Auto Author Pro → Edit product → set a **Product tax code**
+   labelled "Eligible for Managed Payments".
+3. Settings → Business details → support email `support@autoauthor.app`. Link
+   escalates customer issues there and may refund if nobody answers in 48 hours.
+4. Add `STRIPE_MANAGED_PAYMENTS=true` to `/opt/auto-author/.env` and **recreate**
+   the containers (see above).
+5. Start a checkout and confirm Stripe's page says it is sold through Link and
+   shows a tax line for a taxable address.
+
+Doing step 4 before steps 1 and 2 makes Stripe reject every checkout (the API
+returns 502 "Payment provider error"). To undo, set it back to `false` and
+recreate. With it on, `STRIPE_AUTOMATIC_TAX` is ignored and the Stripe Tax steps
+below don't apply.
+
+### Stripe Tax (#783, not used under Managed Payments)
 
 Checkout always collects a billing address and tax IDs. Tax **calculation** stays
 off until `STRIPE_AUTOMATIC_TAX=true` is in the box `.env`. Turn it on in this order:
@@ -165,10 +258,21 @@ Doing step 2 before step 1 makes Stripe reject every checkout (the API returns 5
    applications: `docker ps -a`
 3. **Directory.** `mkdir -p /opt/auto-author`, then place the two compose files
    and the `.env`. Secrets live only in that file — never baked into an image.
-4. **Registry access.** If the GHCR packages are private, `docker login ghcr.io`
-   with a token carrying `read:packages`.
+4. **Registry access.** Nothing to set up. Each deploy logs in to ghcr.io with
+   the job's own `GITHUB_TOKEN` (`packages: read`) in a throwaway docker config
+   directory that is deleted when the run ends, so the box's own docker login
+   is never used or changed. A stale saved login there made every pull fail
+   with `error from registry: denied` on 2026-11-03, though the packages are
+   public. If the job's login fails, the pull goes ahead anonymously.
 5. **nginx.** Upstreams point at `127.0.0.1:8000` / `127.0.0.1:3002`. Unchanged
    from the PM2 setup — which is why those ports were kept.
+
+   The `dev.autoauthor.app` vhost logs to
+   `/var/log/nginx/dev.autoauthor.app.access.log` (#1223), added by the manual
+   **Staging nginx Access Log** workflow (`staging-nginx-access-log.yml`; dry
+   run by default). Look there first when the post-deploy E2E times out
+   loading a page: no lines for the window means the requests never reached
+   the box.
 
    The frontend `location /` **must** carry
    `proxy_set_header X-Real-IP $remote_addr;`. better-auth buckets its sign-in
@@ -185,61 +289,21 @@ Doing step 2 before step 1 makes Stripe reject every checkout (the API returns 5
    set `X-Real-IP`, or switch `frontend/src/lib/auth-ip.ts` to
    `advanced.ipAddress.trustedProxies` listing the whole chain.
 
+   The API `location /` **must** carry
+   `proxy_set_header X-Forwarded-Proto $scheme;` and
+   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (#814). The
+   backend builds its own redirects (`/api/v1/books` to `/api/v1/books/`) from
+   the scheme it believes it was reached on, and logs the client it believes
+   called. uvicorn believes those two headers only from the peers in
+   `FORWARDED_ALLOW_IPS`, which `docker-compose.yml` sets to the ranges Docker
+   gives its networks, because nginx reaches the container as the network's
+   gateway. If Docker on the box was given its own address pools, that list has
+   to name them. To check: `curl -sI https://<api host>/api/v1/books` must show
+   a `location:` that starts with `https://`.
+
 ---
 
 ## Deploying
-
-> **Gate before the first deploy carrying better-auth 1.7 (#556).** 1.7 made
-> `account.issuer` required and keys accounts on `(issuer, accountId)`. Every
-> account row written by 1.6 lacks that field, so **sign-in returns 401 for the
-> entire existing user base** the moment 1.7 goes out. CI cannot catch this — the
-> E2E suite creates its users fresh, and accounts created *on* 1.7 work fine.
->
-> Password *reset* is worse than a 401: it succeeds and creates a **second**
-> credential account, so each rescued user leaves behind two rows that then
-> collide on the new unique key and need reconciling by hand. That is the reason
-> this runs before the deploy rather than as a repair after it.
->
-> Run the backfill **before** deploying, in a window with authentication writes
-> stopped and the `account` and `user` collections backed up. Both containers get
-> the same database — compose feeds `MONGODB_URI` to the backend and the identical
-> value to the frontend as `DATABASE_URL` — so the backend's own env already names
-> the collections better-auth writes, and the command needs no arguments.
->
-> **Not `docker compose exec`.** The backend container currently on the box runs
-> the image the *last* deploy shipped, and that image predates this script — the
-> exec would die with `No module named app.scripts.migration_account_issuer`. The
-> script only exists in an image built from the branch carrying the 1.7 bump, and
-> deploying that image is the thing this gate exists to hold back. So run it from
-> a **throwaway container off the new image**, which changes nothing about what is
-> serving traffic:
->
-> ```bash
-> cd /opt/auto-author
-> TAG=sha-<the image tag you are about to deploy>
-> docker pull ghcr.io/frankbria/auto-author-backend:$TAG
->
-> # dry run first — it is the default and writes nothing
-> docker run --rm --env-file .env ghcr.io/frankbria/auto-author-backend:$TAG \
->     python -m app.scripts.migration_account_issuer
-> # then, once the counts read right:
-> docker run --rm --env-file .env ghcr.io/frankbria/auto-author-backend:$TAG \
->     python -m app.scripts.migration_account_issuer --apply
-> ```
->
-> Two more things that bite. `python`, not `uv run`: the runtime image ships
-> `/app/.venv` on `PATH` but neither `uv` nor `pyproject.toml`. And do **not**
-> spell the connection out as `--mongodb-uri "$MONGODB_URI"` — your *host* shell
-> expands that, where the variable is unset, and the gate would run against an
-> empty string. `--env-file .env` puts `MONGODB_URI` and `DATABASE_NAME` inside
-> the container, where the script reads them; `--mongodb-uri` / `--database` exist
-> only for a database the backend's settings do not point at.
->
-> Exit codes: `0` done, `1` refused (read the message — an identity collision
-> needs manual reconciliation), `2` could not connect. It is idempotent, so
-> re-running the dry run afterwards should report `issuer_backfilled: 0`. Full
-> runbook in the script's docstring. Acceptance test: an account created under 1.6
-> still signs in.
 
 Trigger **Deploy Staging (Containers)** via workflow dispatch with an explicit
 `image_tag` (e.g. `sha-3931169`) published by `build-images.yml`. The workflow:
@@ -276,10 +340,39 @@ and is the check that actually exercises the deployed stack.
 Re-run the deploy with an earlier tag. That is the whole procedure:
 
 ```bash
+gh workflow run deploy-staging-containers.yml -f image_tag=sha-<previous>
+```
+
+The workflow's only input is `image_tag`. To do the same by hand on the box:
+
+```bash
 cd /opt/auto-author
 IMAGE_TAG=sha-<previous> ENVIRONMENT=staging docker compose \
   -f docker-compose.yml -f docker-compose.staging.yml up -d
 ```
+
+Builds from before #1263 keep better-auth's users in a `user` collection and
+the backend's profiles in `users`; since #1263 both are one `users` document.
+Rolling back past that change signs no one in until accounts are created again.
+
+Builds from before #779 have no `-staging` frontend tag, so the current overlay
+cannot roll back past that change; pin the frontend image by hand
+(`auto-author-frontend:sha-<previous>`) for such a rollback.
+
+better-auth 1.7.0 through 1.7.2 find a credential account only when it carries
+`account.issuer`; 1.7.7 (#919) neither writes nor reads that field (#950), so
+accounts created since then have none. Before rolling back to an image on
+1.7.0-1.7.2, back up the `account` and `user` collections and run the issuer
+backfill from that image, which still ships it, or those accounts get a 401 on
+sign-in:
+
+```bash
+docker run --rm --env-file .env ghcr.io/frankbria/auto-author-backend:sha-<previous> \
+    python -m app.scripts.migration_account_issuer          # dry run; add --apply
+```
+
+Its docstring in that image is the full runbook. 1.6 and 1.7.7 need nothing:
+both ignore the field.
 
 ---
 
@@ -316,33 +409,44 @@ docker compose -f docker-compose.yml -f docker-compose.staging.yml ps
 
 ---
 
-## Falling back to PM2
-
-The retired path still exists: `deploy-staging.yml.disabled` regenerates
-`/opt/auto-author/current/backend/.env` and `frontend/.env.production` **from
-GitHub secrets** on every run, and manages processes with PM2. To use it, stop
-the containers first (`docker compose … down`), then re-enable the workflow.
-
-Two differences that bite:
-
-- it writes the connection string under the key `DATABASE_URL`, not
-  `MONGODB_URI` — the backend accepts both, preferring `MONGODB_URI`;
-- its secret values are whatever is in GitHub, which may have drifted from the
-  box `.env` that the containers have been using.
-
-Remove this path (and the `MONGODB_URI` / `DATABASE_NAME` GitHub secrets, and the
-PM2 ecosystem template) once containers have run without a rollback long enough
-to trust — #427 AC 8.
-
----
-
 ## Maintenance
 
 **Weekly** — review container logs for errors, check disk space (images
-accumulate), confirm Atlas backups.
+accumulate), check that `/var/backups/auto-author/last-success` is from today
+(backups and restore: [`BACKUP-RESTORE.md`](BACKUP-RESTORE.md)).
 **Monthly** — `apt update && apt upgrade` on the box; review the image prune
 window.
 **As needed** — re-check the Atlas IP allowlist after any VPS network change.
+
+### Orphaned upload sweep (#938)
+
+Cover and avatar files are deleted best-effort after the database write, so a
+failed storage call, a crash in between, or a raced upload can leave a file no
+record names. `app.scripts.sweep_orphaned_uploads` lists every object under
+`cover_images/` and `profile_pictures/` in the configured storage (S3,
+Cloudinary or local `uploads/`) that no `books.cover_image_url` /
+`cover_thumbnail_url` or `users.avatar_url` points at. Nothing outside those two
+prefixes is listed or deleted.
+
+```bash
+cd /opt/auto-author   # IMAGE_TAG and ENVIRONMENT exported as in the recreate snippet above
+docker compose exec backend python -m app.scripts.sweep_orphaned_uploads           # dry run
+docker compose exec backend python -m app.scripts.sweep_orphaned_uploads --apply   # delete
+```
+
+- **Dry run is the default**: it logs each candidate (`Orphan: <key>`) and a
+  count line, and deletes nothing. `--apply` deletes them and logs each one
+  (`Deleted: <key>`, or `Storage did not delete <key>`).
+- **Grace window**: objects written in the last 60 minutes are skipped
+  (`--grace-minutes N` changes it), because an upload is stored before the record
+  naming it is saved.
+- **Empty-database guard**: `--apply` refuses (exit `2`) when no book or user
+  references any upload while storage holds some, since a wrong `--database` makes
+  every file look orphaned. Pass `--allow-no-references` only if that is really so.
+- `exec` into the running backend, not a throwaway container: it needs the same
+  storage settings, and with local storage the same files.
+- Exit codes: `0` done, `1` at least one delete failed (logged), `2` connection
+  or configuration error, or the empty-database guard.
 
 ---
 

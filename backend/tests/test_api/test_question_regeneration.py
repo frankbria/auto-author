@@ -16,19 +16,15 @@ from httpx import AsyncClient
 
 from app.db.base import get_collection
 from app.services.ai_errors import AIRateLimitError
+from app.services.question_templates import FOCUS_HINTS
 
 AI_METHOD = "app.services.ai_service.ai_service.generate_chapter_questions"
 
 
-# Marker phrases the prompt builder emits per focus type, so the stub can
-# honor a requested focus the way the real model would.
-_FOCUS_MARKERS = {
-    "character development, motivations": "character",
-    "plot structure, events": "plot",
-    "setting details, world-building": "setting",
-    "themes, messages, symbolism": "theme",
-    "research needs, factual accuracy": "research",
-}
+# The hint the prompt builder emits for each focus type, so the stub can honor a
+# requested focus the way the real model would. Taken from the builder's own
+# table: these were copies of its wording, and matched nothing once it changed (#835).
+_FOCUS_MARKERS = {hint: kind.value for kind, hint in FOCUS_HINTS.items()}
 
 
 def _ai_question_dicts(prompt, count):
@@ -104,7 +100,7 @@ async def _generate_questions(client: AsyncClient, book_id: str, chapter_id: str
 
 
 @pytest.mark.asyncio
-async def test_regenerate_single_question_success(auth_client_factory, motor_reinit_db):
+async def test_regenerate_single_question_success(auth_client_factory, reinit_db):
     client = await auth_client_factory()
     book_id, chapter_id = await _create_book_with_chapter(client)
     questions = await _generate_questions(client, book_id, chapter_id)
@@ -130,7 +126,7 @@ async def test_regenerate_single_question_success(auth_client_factory, motor_rei
 
 
 @pytest.mark.asyncio
-async def test_regenerate_single_question_openai_outage_503(auth_client_factory, motor_reinit_db):
+async def test_regenerate_single_question_openai_outage_503(auth_client_factory, reinit_db):
     """A genuine AI outage during single-question regeneration surfaces as a
     structured 503, not a silent template replacement (#182)."""
     client = await auth_client_factory()
@@ -154,7 +150,7 @@ async def test_regenerate_single_question_openai_outage_503(auth_client_factory,
 
 
 @pytest.mark.asyncio
-async def test_regenerate_single_question_fallback_replacement_tagged(auth_client_factory, motor_reinit_db):
+async def test_regenerate_single_question_fallback_replacement_tagged(auth_client_factory, reinit_db):
     """When the AI responds but yields nothing usable, the in-place template
     replacement carries is_fallback=True instead of inheriting False (#182)."""
     client = await auth_client_factory()
@@ -178,7 +174,7 @@ async def test_regenerate_single_question_fallback_replacement_tagged(auth_clien
 
 
 @pytest.mark.asyncio
-async def test_regenerate_single_question_clears_stale_response(auth_client_factory, motor_reinit_db):
+async def test_regenerate_single_question_clears_stale_response(auth_client_factory, reinit_db):
     client = await auth_client_factory()
     book_id, chapter_id = await _create_book_with_chapter(client)
     questions = await _generate_questions(client, book_id, chapter_id)
@@ -205,7 +201,7 @@ async def test_regenerate_single_question_clears_stale_response(auth_client_fact
 
 
 @pytest.mark.asyncio
-async def test_regenerate_single_question_focus_override(auth_client_factory, motor_reinit_db):
+async def test_regenerate_single_question_focus_override(auth_client_factory, reinit_db):
     client = await auth_client_factory()
     book_id, chapter_id = await _create_book_with_chapter(client)
     questions = await _generate_questions(client, book_id, chapter_id)
@@ -219,7 +215,7 @@ async def test_regenerate_single_question_focus_override(auth_client_factory, mo
 
 
 @pytest.mark.asyncio
-async def test_regenerate_single_question_at_limit_returns_429(auth_client_factory, motor_reinit_db):
+async def test_regenerate_single_question_at_limit_returns_429(auth_client_factory, reinit_db):
     client = await auth_client_factory()
     book_id, chapter_id = await _create_book_with_chapter(client)
     questions = await _generate_questions(client, book_id, chapter_id)
@@ -234,11 +230,11 @@ async def test_regenerate_single_question_at_limit_returns_429(auth_client_facto
         json={},
     )
     assert resp.status_code == 429
-    assert resp.json()["detail"]["error"] == "REGENERATION_LIMIT_REACHED"
+    assert resp.json()["detail"]["error_code"] == "REGENERATION_LIMIT_REACHED"
 
 
 @pytest.mark.asyncio
-async def test_regenerate_single_question_not_found_returns_404(auth_client_factory, motor_reinit_db):
+async def test_regenerate_single_question_not_found_returns_404(auth_client_factory, reinit_db):
     client = await auth_client_factory()
     book_id, chapter_id = await _create_book_with_chapter(client)
     await _generate_questions(client, book_id, chapter_id)
@@ -251,7 +247,7 @@ async def test_regenerate_single_question_not_found_returns_404(auth_client_fact
 
 
 @pytest.mark.asyncio
-async def test_regenerate_single_question_wrong_owner_returns_403(auth_client_factory, motor_reinit_db):
+async def test_regenerate_single_question_wrong_owner_returns_403(auth_client_factory, reinit_db):
     owner = await auth_client_factory()
     book_id, chapter_id = await _create_book_with_chapter(owner)
     questions = await _generate_questions(owner, book_id, chapter_id)

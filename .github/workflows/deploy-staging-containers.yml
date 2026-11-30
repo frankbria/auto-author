@@ -1,7 +1,7 @@
 name: Deploy Staging (Containers)
 
 # Container deploy for staging (#427, items 5-6). LIVE since 2026-08-12 (#484),
-# which retired the PM2 workflow to deploy-staging.yml.disabled. Box setup and
+# which retired the PM2 workflow (deleted in #656). Box setup and
 # the rollback procedure: docs/STAGING-DEPLOYMENT.md.
 #
 # What changes vs the PM2 deploy it replaced:
@@ -16,7 +16,7 @@ name: Deploy Staging (Containers)
 #   2. /opt/auto-author/ containing docker-compose.yml, docker-compose.staging.yml
 #      and a .env file with the secrets listed in docker-compose.yml
 #   3. Ports 8000 and 3002 free — this is a SHARED box, check before assuming
-#   4. `docker login ghcr.io` (or a pull secret) if the packages are private
+#   4. no registry login: each run logs in with its own token (see Pull and start)
 #   5. nginx upstreams already point at 127.0.0.1:8000 / :3002 — unchanged from
 #      the PM2 setup, which is why those ports were kept
 
@@ -24,13 +24,17 @@ on:
   workflow_dispatch:
     inputs:
       image_tag:
+        # The backend's tag. The staging overlay pulls the frontend's staging
+        # variant of the same build, <tag>-staging (#779).
         description: 'Image tag to deploy (e.g. sha-3931169). Use an older tag to roll back.'
         required: true
         type: string
 
 # Least privilege: this only reads the repo and pulls published images.
+# packages: read is for the job's own ghcr.io login in "Pull and start".
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   # Never let two deploys race on one box.
@@ -45,8 +49,26 @@ jobs:
     environment:
       name: staging
       url: https://dev.autoauthor.app
+    # The dispatch input reaches every script as a variable, never as text
+    # GitHub pastes into the script (#816).
+    env:
+      IMAGE_TAG: ${{ inputs.image_tag }}
 
     steps:
+      # First, before anything reaches the box (#816). The deploy's script is a
+      # string handed to ssh: this runner's shell puts the tag into it, and the
+      # box's shell, as root, then reads it. So the tag must be nothing but a
+      # build's sha- tag. scripts/test_workflow_inputs_not_in_run.py runs this
+      # script against tags that are not. Where the tag is put into that
+      # string it is also quoted for the box (printf %q), so a step that ran
+      # without this check would still hand the box a word, not a command.
+      - name: Check the image tag
+        run: |
+          if [[ ! "$IMAGE_TAG" =~ ^sha-[0-9a-f]{7,40}$ ]]; then
+            echo "::error::image_tag must be a build's sha- tag, such as sha-3931169"
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -59,7 +81,7 @@ jobs:
       # OAuth client rather than a static auth key: the node is ephemeral and
       # re-tagged per run, so there is no long-lived key to rotate or leak.
       - name: Connect to Tailscale
-        uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4.2.0
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_AUTH_SECRET }}
@@ -77,15 +99,39 @@ jobs:
           # If this client's tags change, this line must change with them.
           tags: tag:ci,tag:staging-server
 
+      # The configured host is the box's full MagicDNS name. If the tailnet's
+      # DNS name changes, that name stops resolving although the box is still
+      # in the tailnet (2026-11-06). The script keeps a resolvable host as it is
+      # and otherwise picks the one online peer with the same machine name;
+      # the pinned host key still refuses any other machine.
+      - name: Find the box on the tailnet
+        env:
+          CONFIGURED_HOST: ${{ secrets.STAGING_TS_HOST || secrets.HOST }}
+        run: |
+          box=$(scripts/find-staging-box.sh "$CONFIGURED_HOST")
+          echo "::add-mask::$box"
+          echo "STAGING_BOX=$box" >> "$GITHUB_ENV"
+
       - name: Setup SSH
+        env:
+          STAGING_KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
         run: |
           mkdir -p ~/.ssh
           echo "${{ secrets.SSH_KEY }}" > ~/.ssh/staging_key
           chmod 600 ~/.ssh/staging_key
           # No `nc` preflight or ssh-keyscan: those open connections that close
           # before authenticating, which the box's fail2ban (aggressive,
-          # maxretry=4) counts as attacks and bans the runner for (#162). The
-          # steps below authenticate on first contact via accept-new.
+          # maxretry=4) counts as attacks and bans the runner for (#162).
+          # The host key comes from a secret, and every ssh/scp below runs with
+          # StrictHostKeyChecking=yes, so a box answering with another key is
+          # refused before authentication (#859). HostKeyAlias looks the key up
+          # under one fixed name, whatever STAGING_TS_HOST or HOST holds.
+          if [ -z "$STAGING_KNOWN_HOSTS" ]; then
+            echo "::error::STAGING_KNOWN_HOSTS is empty; refusing to SSH without a pinned host key"
+            exit 1
+          fi
+          printf '%s\n' "$STAGING_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
 
       - name: Ship compose files
         run: |
@@ -94,9 +140,9 @@ jobs:
           # box intermittently gets the follow-up dropped (#162 again).
           for attempt in 1 2 3; do
             if scp -i ~/.ssh/staging_key \
-                 -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 \
+                 -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
                  docker-compose.yml docker-compose.staging.yml \
-                 ${{ secrets.USER }}@${{ secrets.STAGING_TS_HOST || secrets.HOST }}:/opt/auto-author/; then
+                 ${{ secrets.USER }}@"$STAGING_BOX":/opt/auto-author/; then
               exit 0
             fi
             echo "Upload attempt $attempt failed; retrying in 60s..."
@@ -105,25 +151,52 @@ jobs:
           echo "::error::Failed to ship compose files after 3 attempts"
           exit 1
 
+      # Registry login. On 2026-11-03 every pull failed with "error from registry:
+      # denied" although both packages are public: the box's saved ghcr.io login
+      # held a token that no longer worked, and docker sends a saved login rather
+      # than pulling anonymously. So this run gives docker its own empty config
+      # directory, logs it in with the job's GITHUB_TOKEN and deletes it on exit.
+      # The box's own docker config (shared with other apps on the box) is never
+      # read or written. The token goes over ssh's stdin into --password-stdin,
+      # so it is never on a command line, in the box's shell history or in this
+      # log. If the login fails the pull goes ahead anonymously. Tested by
+      # scripts/test_deploy_registry_login.py.
       - name: Pull and start
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
         run: |
-          ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 \
-            ${{ secrets.USER }}@${{ secrets.STAGING_TS_HOST || secrets.HOST }} \
+          printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
+            ${{ secrets.USER }}@"$STAGING_BOX" \
             "set -euo pipefail
              cd /opt/auto-author
-             export IMAGE_TAG='${{ inputs.image_tag }}'
+             export IMAGE_TAG=$(printf '%q' "$IMAGE_TAG")
              # docker-compose.yml requires ENVIRONMENT with no default (#777).
              # This workflow only ever targets staging, so it says so here.
              export ENVIRONMENT=staging
+             # Assign then export: 'export X=\$(cmd)' hides a failing cmd from set -e,
+             # and an empty DOCKER_CONFIG makes docker fall back to the box's config.
+             DOCKER_CONFIG=\$(mktemp -d)
+             export DOCKER_CONFIG
+             trap 'rm -rf \"\$DOCKER_CONFIG\"' EXIT
+             # A compose plugin installed per user lives in the old config dir.
+             if [ -d \"\$HOME/.docker/cli-plugins\" ]; then
+               ln -s \"\$HOME/.docker/cli-plugins\" \"\$DOCKER_CONFIG/cli-plugins\"
+             fi
+             if ! docker login ghcr.io -u $(printf '%q' "$GHCR_USER") --password-stdin; then
+               echo 'ghcr.io login failed; pulling anonymously (the packages are public).'
+             fi
              # --pull always so a re-run of the same tag still fetches a rebuilt
              # image; compose would otherwise reuse a stale local layer.
              docker compose -f docker-compose.yml -f docker-compose.staging.yml pull
-             docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d --remove-orphans"
+             docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d --remove-orphans
+             # Log rotation as the running containers have it (#858).
+             docker inspect --format '{{.Name}} {{json .HostConfig.LogConfig}}' \$(docker compose -f docker-compose.yml -f docker-compose.staging.yml ps -q)"
 
       - name: Health check
         run: |
-          ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 \
-            ${{ secrets.USER }}@${{ secrets.STAGING_TS_HOST || secrets.HOST }} \
+          ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
+            ${{ secrets.USER }}@"$STAGING_BOX" \
             "set -euo pipefail
              for i in \$(seq 1 30); do
                be=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8000/api/v1/health || true)
@@ -137,7 +210,7 @@ jobs:
              cd /opt/auto-author
              # \`logs\` interpolates the compose files too, so it needs the same
              # required vars as \`up\` or it aborts instead of printing anything.
-             export IMAGE_TAG='${{ inputs.image_tag }}' ENVIRONMENT=staging
+             export IMAGE_TAG=$(printf '%q' "$IMAGE_TAG") ENVIRONMENT=staging
              docker compose -f docker-compose.yml -f docker-compose.staging.yml logs --tail=60
              exit 1"
 
@@ -146,8 +219,8 @@ jobs:
       # variable NAMES only — never values — since this log is public.
       - name: Frontend carries no backend secret
         run: |
-          ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 \
-            ${{ secrets.USER }}@${{ secrets.STAGING_TS_HOST || secrets.HOST }} \
+          ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
+            ${{ secrets.USER }}@"$STAGING_BOX" \
             "set -euo pipefail
              names=\$(docker exec auto-author-frontend-1 env | cut -d= -f1)
              # An empty or wrong read would pass the leak check vacuously.
@@ -165,15 +238,15 @@ jobs:
       - name: Prune old images
         if: success()
         run: |
-          ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 \
-            ${{ secrets.USER }}@${{ secrets.STAGING_TS_HOST || secrets.HOST }} \
+          ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
+            ${{ secrets.USER }}@"$STAGING_BOX" \
             "docker image prune -f --filter 'until=336h'"
 
       - name: Summary
         if: always()
         run: |
           { echo '## Staging container deploy';
-            echo "- tag: \`${{ inputs.image_tag }}\`";
+            echo "- tag: \`$IMAGE_TAG\` (frontend: \`$IMAGE_TAG-staging\`)";
             echo "- result: ${{ job.status }}";
             echo '- rollback: re-run this workflow with an earlier `sha-` tag';
-          } >> $GITHUB_STEP_SUMMARY
+          } >> "$GITHUB_STEP_SUMMARY"

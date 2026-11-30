@@ -11,6 +11,8 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import '@testing-library/jest-dom';
 import QuestionContainer from '../QuestionContainer';
 import { bookClient } from '@/lib/api/bookClient';
+import { toast } from '@/lib/toast';
+import { showErrorNotification } from '@/components/errors/ErrorNotification';
 import { Question, QuestionType, QuestionDifficulty, QuestionProgressResponse } from '@/types/chapter-questions';
 import { ErrorType } from '@/lib/errors/errorHandler';
 
@@ -27,6 +29,10 @@ jest.mock('@/lib/toast', () => ({
     info: jest.fn(),
   }),
 }));
+jest.mock('@/components/errors/ErrorNotification', () => ({
+  showErrorNotification: jest.fn(),
+}));
+
 jest.mock('@/hooks/use-media-query', () => ({
   useMediaQuery: jest.fn(() => false),
 }));
@@ -53,8 +59,8 @@ jest.mock('@/lib/errors/errorHandler', () => {
 // Mock sub-components with simple test doubles that expose handlers as buttons
 jest.mock('../QuestionGenerator', () => ({
   __esModule: true,
-  default: ({ onGenerate, isGenerating, error }: any) => (
-    <div data-testid="question-generator">
+  default: ({ onGenerate, isGenerating, error, canRetry }: any) => (
+    <div data-testid="question-generator" data-can-retry={String(canRetry)}>
       <button
         data-testid="generator-btn"
         onClick={() => onGenerate(5, undefined, undefined)}
@@ -411,46 +417,73 @@ describe('QuestionContainer - handleRegenerateQuestion', () => {
     });
   });
 
-  it('shows the limit toast when the backend returns 429', async () => {
-    const { toast } = require('@/lib/toast');
+  async function regenerateOne(error: Error) {
     setupTwoQuestions();
-    mockedBookClient.regenerateSingleQuestion.mockRejectedValue(
-      Object.assign(new Error('cap reached'), { statusCode: 429 })
-    );
-
+    mockedBookClient.regenerateSingleQuestion.mockRejectedValue(error);
     render(<QuestionContainer {...defaultProps} />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId('question-display')).toBeInTheDocument();
-    });
-
+    await waitFor(() => expect(screen.getByTestId('question-display')).toBeInTheDocument());
     fireEvent.click(screen.getByTestId('regenerate-question-btn'));
+  }
+  const refused = (message: string, extra: Record<string, unknown>) =>
+    Object.assign(new Error(message), extra);
+
+  it('shows the limit toast, and no notification, for the regeneration cap', async () => {
+    await regenerateOne(
+      refused('cap reached', { statusCode: 429, errorCode: 'REGENERATION_LIMIT_REACHED' })
+    );
 
     await waitFor(() => {
       expect(toast).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Regeneration limit reached' })
       );
     });
+    expect(showErrorNotification).not.toHaveBeenCalled();
   });
 
-  it('shows a generic error toast when regeneration fails', async () => {
-    const { toast } = require('@/lib/toast');
-    setupTwoQuestions();
-    mockedBookClient.regenerateSingleQuestion.mockRejectedValue(new Error('Regeneration failed'));
+  it('an exhausted AI allowance is a limit with no retry, not the regeneration cap', async () => {
+    const quota = 'AI usage limit reached (10 generations per day on the free plan).';
+    await regenerateOne(refused(quota, { statusCode: 429, quotaPeriod: 'day' }));
 
-    render(<QuestionContainer {...defaultProps} />);
+    await waitFor(() => expect(showErrorNotification).toHaveBeenCalled());
+    expect(showErrorNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Daily AI limit reached', retryable: false }),
+      expect.anything()
+    );
+    expect(toast).not.toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Regeneration limit reached' })
+    );
+  });
 
-    await waitFor(() => {
-      expect(screen.getByTestId('question-display')).toBeInTheDocument();
-    });
+  it('a route rate limit offers a retry that regenerates again', async () => {
+    await regenerateOne(
+      refused('AI service rate limit exceeded', { statusCode: 429, errorCode: 'AI_RATE_LIMIT', retryAfter: 4 })
+    );
 
-    fireEvent.click(screen.getByTestId('regenerate-question-btn'));
+    await waitFor(() => expect(showErrorNotification).toHaveBeenCalled());
+    const [notification, options] = (showErrorNotification as jest.Mock).mock.calls[0];
+    expect(notification).toEqual(expect.objectContaining({ retryable: true }));
+    mockedBookClient.regenerateSingleQuestion.mockClear();
+    options.onRetry();
+    await waitFor(() => expect(mockedBookClient.regenerateSingleQuestion).toHaveBeenCalledTimes(1));
+  });
 
-    await waitFor(() => {
-      expect(toast).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Error' })
-      );
-    });
+  it('a plan refusal (402) goes to the Upgrade notification', async () => {
+    await regenerateOne(refused('Your plan does not include this feature.', { statusCode: 402 }));
+
+    await waitFor(() => expect(showErrorNotification).toHaveBeenCalled());
+    expect(showErrorNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'entitlement', message: 'Upgrade required' }),
+      expect.anything()
+    );
+  });
+
+  it('an outage goes to the shared handler, not the cap toast', async () => {
+    await regenerateOne(new Error('Regeneration failed'));
+
+    await waitFor(() => expect(showErrorNotification).toHaveBeenCalled());
+    expect(toast).not.toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Regeneration limit reached' })
+    );
   });
 });
 
@@ -794,5 +827,87 @@ describe('QuestionContainer - chapter change (#584)', () => {
     rerender(<QuestionContainer {...defaultProps} chapterId="ch-2" />);
 
     expect(screen.queryByText('Failed to load questions.')).not.toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Refusals from the backend (#803): a plan refusal and an exhausted allowance
+// ---------------------------------------------------------------------------
+
+describe('QuestionContainer - what a refusal shows', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const QUOTA = 'AI usage limit reached (10 generations per day on the free plan). It resets at midnight UTC.';
+  const refusal = (message: string, extra: Record<string, unknown>) =>
+    Object.assign(new Error(message), extra);
+
+  async function generate(error: Error) {
+    mockedBookClient.getChapterQuestions.mockResolvedValue({ questions: [], total: 0, page: 1, pages: 1 });
+    mockedBookClient.getChapterQuestionProgress.mockResolvedValue(mockProgress);
+    mockedBookClient.generateChapterQuestions.mockRejectedValue(error);
+    render(<QuestionContainer {...defaultProps} />);
+    await waitFor(() => expect(screen.getByTestId('question-generator')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('generator-btn'));
+    return screen.findByTestId('generator-error');
+  }
+
+  async function regenerateAll(error: Error) {
+    setupTwoQuestions();
+    mockedBookClient.regenerateChapterQuestions.mockRejectedValue(error);
+    render(<QuestionContainer {...defaultProps} />);
+    await waitFor(() => expect(screen.getByTestId('question-display')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /regenerate all/i }));
+    fireEvent.click(screen.getByTestId('confirm-regenerate-all'));
+    await waitFor(() => expect(showErrorNotification).toHaveBeenCalled());
+  }
+
+  it('generating: a plan refusal (402) goes to the Upgrade notification, with its message on the page', async () => {
+    const shown = await generate(refusal('Your plan does not include this feature.', { statusCode: 402 }));
+
+    expect(shown).toHaveTextContent(/does not include this feature/i);
+    expect(showErrorNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'entitlement', message: 'Upgrade required', retryable: false }),
+      expect.anything()
+    );
+  });
+
+  it('generating: an exhausted allowance (429 with its period) is a limit, not "try again"', async () => {
+    const shown = await generate(refusal(QUOTA, { statusCode: 429, quotaPeriod: 'day' }));
+
+    expect(shown).toHaveTextContent(QUOTA);
+    expect(shown).not.toHaveTextContent(/try again/i);
+    expect(showErrorNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Daily AI limit reached', retryable: false }),
+      expect.anything()
+    );
+  });
+
+  // A refusal that trying again cannot change gets no "Retry" button (#855).
+  it.each([
+    ['a plan refusal', refusal('Your plan does not include this feature.', { statusCode: 402 }), 'false'],
+    ['an exhausted allowance', refusal(QUOTA, { statusCode: 429, quotaPeriod: 'day' }), 'false'],
+    ['a service outage', refusal('Service unavailable', { statusCode: 503 }), 'true'],
+  ])('generating: after %s the generator is told whether a retry can help', async (_name, error, canRetry) => {
+    await generate(error);
+
+    expect(screen.getByTestId('question-generator')).toHaveAttribute('data-can-retry', canRetry);
+  });
+
+  it('regenerating all: a plan refusal (402) goes to the Upgrade notification', async () => {
+    await regenerateAll(refusal('Your plan does not include this feature.', { statusCode: 402 }));
+
+    expect(showErrorNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'entitlement', message: 'Upgrade required' }),
+      expect.anything()
+    );
+  });
+
+  it('regenerating all: an exhausted allowance (429 with its period) is a limit with no retry', async () => {
+    await regenerateAll(refusal(QUOTA, { statusCode: 429, quotaPeriod: 'month' }));
+
+    expect(showErrorNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Monthly AI limit reached', details: QUOTA, retryable: false }),
+      expect.anything()
+    );
   });
 });

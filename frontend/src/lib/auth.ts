@@ -5,8 +5,12 @@ import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { twoFactor } from "better-auth/plugins";
 import { MongoClient, Db } from "mongodb";
 
+import { createAuthMiddleware } from "better-auth/api";
 import { getDefaultCookieAttributes } from "./auth-cookies";
+import { rejectWeakPassword } from "./auth-password-policy";
 import { getIpAddressConfig } from "./auth-ip";
+import { stampTermsAcceptance, termsAcceptance, termsAcceptanceFields } from "./auth-terms";
+import { endOtherSessionsOnSecondFactorChange, forgetTrustedDevices } from "./auth-second-factor";
 
 const mongoUrl = process.env.DATABASE_URL || "mongodb://localhost:27017/auto_author";
 const dbName = process.env.DATABASE_NAME || "auto_author";
@@ -33,10 +37,33 @@ function createAuthInstance(database: Db) {
     database: mongodbAdapter(database),
     // TOTP two-factor authentication (#64). The MongoDB adapter creates the
     // twoFactor collection on demand — no migration step required.
-    plugins: [twoFactor()],
+    // termsAcceptance: an existing account accepts a new Terms version (#961).
+    plugins: [twoFactor(), termsAcceptance()],
+    // One users collection (#1263): the backend keeps its profile, plan and
+    // billing fields on the document better-auth creates here. The adapter
+    // only ever $sets fields, so it leaves those alone. Every new account
+    // records the Terms version it accepted and when (#789).
+    user: { modelName: "users", additionalFields: termsAcceptanceFields },
+    databaseHooks: { user: { create: { before: stampTermsAcceptance } } },
+    // The password rule the pages show is enforced here too (#794).
+    hooks: {
+      before: createAuthMiddleware(rejectWeakPassword),
+      // A 2FA change ends the account's other sessions in the same request (#972).
+      after: createAuthMiddleware((ctx) => endOtherSessionsOnSecondFactorChange(ctx, database)),
+    },
     emailAndPassword: {
       enabled: true,
-      autoSignIn: true,
+      // No session until the address is verified (#792): sign-up returns none
+      // and sign-in answers 403 EMAIL_NOT_VERIFIED.
+      requireEmailVerification: true,
+      // A reset ends every session of the account (#793). better-auth's default
+      // leaves them alive, so a session an attacker held would survive the reset.
+      revokeSessionsOnPasswordReset: true,
+      // ...and forgets the devices trusted to skip the second factor (#972).
+      // better-auth ends the sessions right after this returns; it never throws.
+      onPasswordReset: async ({ user }) => {
+        await forgetTrustedDevices(database, user.id);
+      },
       // Password reset configuration
       sendResetPassword: async ({ user, url }) => {
         // Send password reset email
@@ -50,20 +77,40 @@ function createAuthInstance(database: Db) {
               name: user.name || "User",
               resetUrl: url,
             });
-            console.log(`Password reset email sent to ${user.email}`);
+            // No address in either line (#794): logs outlive and outreach the user record.
+            console.log("Password reset email sent");
           } catch (error) {
-            console.error("Failed to send password reset email:", error);
+            // A provider's error can echo the recipient in any case or
+            // encoding, so anything address-shaped is masked.
+            console.error(
+              "Failed to send password reset email:",
+              String(error).replace(/[^\s"'<>]+(?:@|%40)[^\s"'<>]+/gi, "[address]")
+            );
           }
         })();
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      // Off (#969): the sign-in page mails the fresh link on EMAIL_NOT_VERIFIED,
+      // aimed at the user's destination. Passing that callbackURL to sign-in
+      // instead made better-auth's client reload the page on every success.
+      // A direct API sign-in therefore mails nothing.
+      sendOnSignIn: false,
+      autoSignInAfterVerification: true,
+      expiresIn: 60 * 60, // the email says one hour
+      // Awaited, so a failed send rejects here. better-auth catches that and
+      // logs it; the response is the same whether or not the email went out.
+      sendVerificationEmail: async ({ user, url }) => {
+        const { sendVerificationEmail } = await import("@/lib/email");
+        await sendVerificationEmail({ to: user.email, verifyUrl: url });
       },
     },
     session: {
       expiresIn: 60 * 60 * 24 * 7, // 7 days
       updateAge: 60 * 60 * 24, // Refresh every 24 hours
-      cookieCache: {
-        enabled: true,
-        maxAge: 5 * 60, // Cache for 5 minutes
-      },
+      // No cookieCache (#793): with it, get-session kept answering from the
+      // cookie for up to five minutes after a session was revoked.
     },
     advanced: {
       defaultCookieAttributes: getDefaultCookieAttributes(),

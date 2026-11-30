@@ -354,14 +354,50 @@ async def save_question_response(
         "last_edited_at": now,
     })
 
-    doc, _ = await _upsert_one(
+    doc, is_update = await _upsert_one(
         responses_collection,
         {"question_id": question_id, "user_id": user_id},
         response_dict,
         push=_edit_history_push(word_count),
     )
     doc["id"] = str(doc.pop("_id"))
+    doc["is_update"] = is_update  # the endpoint pops it for the audit row
     return doc
+
+
+async def get_chapter_answers(book_id: str, chapter_id: str, user_id: str) -> Dict[str, Any]:
+    """A chapter's answered questions in order, read with two queries (#1050)."""
+    questions_collection = await get_collection("questions")
+    responses_collection = await get_collection("question_responses")
+
+    questions = await questions_collection.find({
+        "book_id": book_id, "chapter_id": chapter_id, "user_id": user_id,
+    }).sort("order", 1).to_list(length=None)
+    by_qid = {
+        r["question_id"]: r
+        async for r in responses_collection.find({
+            "question_id": {"$in": [str(q["_id"]) for q in questions]},
+            "user_id": user_id,
+        })
+    }
+
+    answers = []
+    for q in questions:
+        r = by_qid.get(str(q["_id"]))
+        status = r.get("status", "draft") if r else None
+        if status in ("completed", "draft"):
+            answers.append({
+                "question_id": str(q["_id"]),
+                "question": q["question_text"],
+                "answer": r.get("response_text", ""),
+                "status": status,
+            })
+    return {
+        "responses": answers,
+        "total_questions": len(questions),
+        "completed_count": sum(a["status"] == "completed" for a in answers),
+        "in_progress_count": sum(a["status"] == "draft" for a in answers),
+    }
 
 
 async def get_question_response(question_id: str, user_id: str) -> Optional[Dict[str, Any]]:
@@ -503,41 +539,6 @@ async def get_chapter_question_progress(
         progress=progress,
         status=status
     )
-
-
-async def delete_questions_for_book(
-    book_id: str,
-    user_id: str
-) -> int:
-    """Delete all questions and responses for a book (cascade deletion)."""
-    questions_collection = await get_collection("questions")
-    responses_collection = await get_collection("question_responses")
-
-    # Get all questions for the book
-    questions = await questions_collection.find({
-        "book_id": book_id,
-        "user_id": user_id
-    }).to_list(length=None)
-
-    # Extract question IDs
-    question_ids = [str(q["_id"]) for q in questions]
-
-    # Delete all responses for these questions
-    if question_ids:
-        await responses_collection.delete_many({
-            "question_id": {"$in": question_ids},
-            "user_id": user_id
-        })
-
-    # Delete all questions for the book
-    result = await questions_collection.delete_many({
-        "book_id": book_id,
-        "user_id": user_id
-    })
-
-    logger.info(f"Cascade delete: Removed {result.deleted_count} questions and their responses for book {book_id}")
-
-    return result.deleted_count
 
 
 async def delete_questions_for_chapters(

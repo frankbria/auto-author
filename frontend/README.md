@@ -69,8 +69,6 @@ frontend/
 │   │   └── book.ts           # Book domain types
 │   ├── hooks/                 # Custom React hooks
 │   └── styles/                # Global styles
-├── docs/                      # Frontend documentation
-├── claudedocs/                # Technical analysis reports
 ├── e2e/                       # Playwright E2E tests
 └── public/                    # Static assets
 ```
@@ -88,14 +86,10 @@ frontend/
 # Install dependencies
 npm install
 
-# Set up environment variables
+# Set up environment variables. Unchanged, the example works with the backend's
+# own example (backend/.env.example): same DATABASE_NAME, same BETTER_AUTH_SECRET,
+# and NEXT_PUBLIC_API_URL includes /api/v1.
 cp .env.example .env.local
-
-# Configure .env.local:
-NEXT_PUBLIC_API_URL=http://localhost:8000
-# Must match the backend BETTER_AUTH_SECRET exactly
-BETTER_AUTH_SECRET=your-secure-secret-key-here-replace-with-generated-value
-NEXT_PUBLIC_BETTER_AUTH_URL=http://localhost:3000
 ```
 
 ### Development Commands
@@ -339,9 +333,8 @@ NEXT_PUBLIC_SENTRY_DSN=
 - Request/response examples
 
 ### Guides
-- [Accessibility Testing Guide](docs/accessibility_testing_guide.md)
-- [API Client Documentation](docs/api_client_documentation.md)
-- [Component Testing Guide](docs/component_testing_guide.md)
+- [Accessibility Testing Guide](../docs/development/accessibility-testing.md)
+- [Testing guides](../docs/testing/)
 
 ## 🔧 Troubleshooting
 

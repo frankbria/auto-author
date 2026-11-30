@@ -3,15 +3,15 @@ from typing import Dict, Optional, Any
 import logging
 import time
 import re
-from pydantic import BaseModel
 
 from datetime import datetime, timezone
 
-from app.db.database import get_collection
 from app.db.database import create_audit_log
-from app.db.usage import increment_usage
+from app.db.usage import increment_usage, refund_usage
+from app.services.ai_service import model_call_attempted
 from app.core.config import settings, is_production_env
 from app.core.security import get_current_user_from_session
+from app.core.reporting import report_failure
 
 logger = logging.getLogger(__name__)
 
@@ -37,12 +37,6 @@ def _is_exempt_e2e_user(current_user: Dict) -> bool:
     return email in {e.strip().lower() for e in exempt.split(",") if e.strip()}
 
 
-# MongoDB collection dependency
-async def get_database_collection(collection_name: str):
-    """Get a MongoDB collection"""
-    return await get_collection(collection_name)
-
-
 def sanitize_input(text: str) -> str:
     """Basic sanitization of user input"""
     if not text:
@@ -58,17 +52,6 @@ def sanitize_input(text: str) -> str:
     text = re.sub(r"\s+", " ", text)
 
     return text.strip()
-
-
-class SanitizedModel(BaseModel):
-    """Base class for models that automatically sanitize string fields"""
-
-    def __init__(self, **data):
-        # Sanitize any string fields before initialization
-        for field_name, field_value in data.items():
-            if isinstance(field_value, str):
-                data[field_name] = sanitize_input(field_value)
-        super().__init__(**data)
 
 
 def get_rate_limiter(limit: int = 10, window: int = 60):
@@ -110,7 +93,6 @@ def get_rate_limiter(limit: int = 10, window: int = 60):
         subject = (
             current_user.get("auth_id")
             or current_user.get("id")
-            or current_user.get("clerk_id")
             or (request.client.host if request.client else "unknown")
         )
 
@@ -118,16 +100,27 @@ def get_rate_limiter(limit: int = 10, window: int = 60):
         bucket_start = int(now // window) * window
         reset_at = bucket_start + window
 
+        # The route as declared ("/books/{book_id}/export/pdf"), not the URL
+        # that matched it: keyed on the URL, every book id was a fresh bucket,
+        # so "10 exports an hour" meant 10 per book (#798).
+        route = getattr(request.scope.get("route"), "path", None)
+        if not isinstance(route, str) or not route:
+            route = request.url.path
+        # With the method: the declared path carries no router prefix, so GET,
+        # PATCH and DELETE /users/me were one bucket and a few profile loads
+        # refused the account deletion (#886).
+        route = f"{request.method} {route}"
+
         # TTL of 2 windows: the bucket outlives its own window, then Mongo reaps it.
         count = await increment_usage(
-            subject, f"rl:{request.url.path}:{bucket_start}", ttl_seconds=window * 2
+            subject, f"rl:{route}:{bucket_start}", ttl_seconds=window * 2
         )
 
         if count > limit:
             retry_after = max(1, int(reset_at - now) + 1)
             logger.warning(
-                "Rate limit exceeded: subject=%s path=%s limit=%s window=%ss count=%s",
-                subject, request.url.path, limit, window, count,
+                "Rate limit exceeded: subject=%s route=%s limit=%s window=%ss count=%s",
+                subject, route, limit, window, count,
             )
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -153,13 +146,25 @@ def _quota_exceeded_detail(plan: str, limit: int, period: str) -> str:
     """Say what the cap is, when it resets, and (for free) what Pro raises it to."""
     from app.core.entitlements import ai_quota_for_plan
 
+    pro_daily, pro_monthly = ai_quota_for_plan("pro")
+    if period == "trial":
+        # The trial's allowance is for the life of the account: nothing resets.
+        msg = (
+            f"AI usage limit reached ({limit} AI generations in the free trial). "
+            "The free trial doesn't reset."
+        )
+        if pro_monthly > 0:
+            msg += f" Upgrade to Pro for {pro_monthly} per month to write your whole book."
+        else:
+            msg += " Upgrade to Pro to write your whole book."
+        return msg
+
     resets = "midnight UTC" if period == "day" else "the 1st of next month (UTC)"
     msg = (
         f"AI usage limit reached ({limit} generations per {period} on the {plan} plan). "
         f"It resets at {resets}."
     )
     if plan != "pro":
-        pro_daily, pro_monthly = ai_quota_for_plan("pro")
         pro = pro_daily if period == "day" else pro_monthly
         if pro > 0:  # a disabled (<=0) Pro window is unlimited, not "0 per day"
             msg += f" Upgrade to Pro for {pro} per {period}."
@@ -176,8 +181,15 @@ def get_ai_usage_quota():
     call so a leaked cookie or runaway client can't rack up unbounded spend.
 
     Counts off the user's ``auth_id``; the cap comes from the user's ``plan``
-    (``app.core.entitlements.ai_quota_for_plan``, #766). ponytail: rejected calls still increment (matches the in-memory
-    limiter) — the counter tracks attempts, which is fine for a spend cap.
+    (``app.core.entitlements.ai_quota_for_plan``, #766).
+
+    The charge is taken up front and handed back when the request fails
+    without a model call having been attempted (#798): a refusal past the cap,
+    a failed validation, a book that is missing or someone else's, a rate
+    limit. It is a dependency with ``yield`` for that reason; FastAPI raises
+    the request's failure at the yield. Once a call has been handed to the
+    provider the charge stays whatever happens next, including a 4xx such as a
+    truncated draft: the provider may have billed for it.
     """
 
     async def check_quota(
@@ -191,15 +203,17 @@ def get_ai_usage_quota():
         # FastAPIError at route registration (would block startup).
         # Skip in auth-bypass mode (E2E/test) and when disabled, mirroring the
         # rate limiter so test suites can generate freely.
-        if settings.BYPASS_AUTH or not settings.AI_QUOTA_ENABLED:
-            return
-        if _is_exempt_e2e_user(current_user):
+        if (
+            settings.BYPASS_AUTH
+            or not settings.AI_QUOTA_ENABLED
+            or _is_exempt_e2e_user(current_user)
+        ):
+            yield
             return
 
         user_id = (
             current_user.get("auth_id")
             or current_user.get("id")
-            or current_user.get("clerk_id")
         )
         if not user_id:
             # Auth runs before this dependency, so an authenticated user always
@@ -209,7 +223,9 @@ def get_ai_usage_quota():
                 detail="Unable to identify user for AI usage metering.",
             )
 
-        from app.core.entitlements import DEFAULT_PLAN, ai_quota_for_plan
+        from app.core.entitlements import (
+            DEFAULT_PLAN, ai_quota_for_plan, ai_trial_total_for_plan,
+        )
 
         plan = current_user.get("plan") or DEFAULT_PLAN
         caps = ai_quota_for_plan(plan)
@@ -229,22 +245,34 @@ def get_ai_usage_quota():
         windows = (
             ("day", now.strftime("%Y-%m-%d"), daily, 2 * 86400),
             ("month", now.strftime("%Y-%m"), monthly, 40 * 86400),
+            # The free trial's lifetime count: one bucket, never expires.
+            ("trial", "total", ai_trial_total_for_plan(plan), None),
         )
-        for period, bucket, limit, ttl in windows:
-            if limit <= 0:  # window disabled
-                continue
-            count = await increment_usage(user_id, f"{period}:{bucket}", ttl)
-            if count > limit:
-                path = getattr(getattr(request, "url", None), "path", "unknown")
-                logger.warning(
-                    "AI quota exceeded: subject=%s path=%s period=%s limit=%s count=%s",
-                    user_id, path, period, limit, count,
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail=_quota_exceeded_detail(plan, limit, period),
-                    headers={"X-AI-Quota-Limit": str(limit), "X-AI-Quota-Period": period},
-                )
+        charged = []
+        try:
+            for period, bucket, limit, ttl in windows:
+                if limit <= 0:  # window disabled
+                    continue
+                key = f"{period}:{bucket}"
+                count = await increment_usage(user_id, key, ttl)
+                charged.append(key)
+                if count > limit:
+                    path = getattr(getattr(request, "url", None), "path", "unknown")
+                    logger.warning(
+                        "AI quota exceeded: subject=%s path=%s period=%s limit=%s count=%s",
+                        user_id, path, period, limit, count,
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=_quota_exceeded_detail(plan, limit, period),
+                        headers={"X-AI-Quota-Limit": str(limit), "X-AI-Quota-Period": period},
+                    )
+            yield
+        except Exception:
+            if not model_call_attempted.get():
+                for key in charged:
+                    await refund_usage(user_id, key)
+            raise
 
     return check_quota
 
@@ -275,9 +303,68 @@ def get_entitlement_checker(feature: str):
 
         plan = current_user.get("plan")
         if not is_feature_allowed(plan, feature):
-            raise handle_entitlement_denied(feature=feature, plan=plan or DEFAULT_PLAN)
+            from app.core.entitlements import TRIAL_DENIAL_MESSAGES
+
+            # Free is denied only what the trial leaves out: say so, and what
+            # Pro adds. A restricted or unknown plan gets the generic text.
+            message = (
+                TRIAL_DENIAL_MESSAGES.get(feature)
+                if (plan or DEFAULT_PLAN) == DEFAULT_PLAN
+                else None
+            )
+            raise handle_entitlement_denied(
+                feature=feature, plan=plan or DEFAULT_PLAN, message=message
+            )
 
     return check_entitlement
+
+
+async def claim_trial_draft_chapter(current_user: Dict, book_id: str, chapter_id: str) -> None:
+    """Hold a free trial to AI drafts for one chapter (owner decision 2026-10-28).
+
+    The first chapter a free account drafts is recorded on the user
+    (``trial_draft_chapters``); a draft for any other chapter is refused with
+    402 and an upgrade message. Redrafting a recorded chapter is allowed (the
+    trial's AI allowance still meters it). The check and the record are one
+    atomic update, so two concurrent drafts can't both claim the last slot.
+
+    Called by the draft endpoint once ownership and the request are checked.
+    Skipped like the entitlement gate: BYPASS_AUTH, PLAN_ENFORCEMENT_ENABLED
+    off, and the staging E2E account. Paid plans have no cap.
+    """
+    from app.core.entitlements import (
+        DEFAULT_PLAN, TRIAL_DENIAL_MESSAGES, draft_chapter_cap_for_plan,
+    )
+    from app.db.base import users_collection
+    from app.db.user import user_key
+    from app.utils.error_handlers import handle_entitlement_denied
+
+    if settings.BYPASS_AUTH or not settings.PLAN_ENFORCEMENT_ENABLED:
+        return
+    if _is_exempt_e2e_user(current_user):
+        return
+    plan = current_user.get("plan") or DEFAULT_PLAN
+    cap = draft_chapter_cap_for_plan(plan)
+    if cap <= 0:
+        return
+
+    key = f"{book_id}:{chapter_id}"
+    result = await users_collection.update_one(
+        {
+            **user_key(current_user["auth_id"]),
+            "$or": [
+                {"trial_draft_chapters": key},  # already this account's chapter
+                {f"trial_draft_chapters.{cap - 1}": {"$exists": False}},  # a slot left
+            ],
+        },
+        {"$addToSet": {"trial_draft_chapters": key}},
+    )
+    if result.matched_count == 0:
+        raise handle_entitlement_denied(
+            feature="generate_draft",
+            plan=plan,
+            message=TRIAL_DENIAL_MESSAGES["generate_draft"],
+        )
 
 
 async def audit_request(
@@ -307,7 +394,7 @@ async def audit_request(
     """
     # Create user payload from current_user (already authenticated via session)
     user_payload = {
-        "sub": current_user.get("auth_id") or current_user.get("clerk_id") or current_user.get("id"),
+        "sub": current_user.get("auth_id") or current_user.get("id"),
         "email": current_user.get("email", "")
     }
 
@@ -343,9 +430,7 @@ async def audit_request(
     if metadata:
         details.update(metadata)
 
-    # Get user ID - better-auth uses auth_id instead of clerk_id
-    # Support both for migration period
-    user_id = current_user.get("auth_id") or current_user.get("clerk_id") or current_user.get("id")
+    user_id = current_user.get("auth_id") or current_user.get("id")
 
     # Create audit log
     await create_audit_log(
@@ -358,3 +443,15 @@ async def audit_request(
 
     # Return user payload
     return user_payload
+
+
+async def audit_after_commit(**kwargs) -> None:
+    """audit_request for a write that has already happened (#847). A failed audit
+    row is reported, not raised: a 500 would undo nothing, and the client's retry
+    makes a second book or throws away a paid AI result. A write that must not
+    happen without its audit row (billing's consent) calls audit_request first."""
+    try:
+        await audit_request(**kwargs)
+    except Exception as error:
+        logger.error("Could not audit %s", kwargs.get("action"), exc_info=True)
+        report_failure("audit", error)

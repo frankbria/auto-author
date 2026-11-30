@@ -6,19 +6,26 @@ import { useSession } from '@/lib/auth-client';
 import { useSearchParams } from 'next/navigation';
 import bookClient from '@/lib/api/bookClient';
 import { BookProject } from '@/components/BookCard';
-import { TocData } from '@/types/toc';
+import { calculateBookProgress, ChapterStatus } from '@/types/book';
 import * as React from 'react';
 import { toast } from '@/lib/toast';
 import Image from 'next/image';
 import { BookMetadataForm } from '@/components/BookMetadataForm';
+import { BookCoverUpload } from '@/components/books/BookCoverUpload';
+import { BookWizardSteps } from '@/components/books/BookWizardSteps';
+import { BookStatsPanel } from '@/components/books/BookStatsPanel';
+import { NoChaptersPlaceholder } from '@/components/books/NoChaptersPlaceholder';
+import { uploadUrl } from '@/lib/api/imageUpload';
 import { Skeleton } from '@/components/ui/skeleton';
+import type { ChapterTabMetadata } from '@/types/chapter-tabs';
+import { liveStats } from '@/components/books/liveStats';
 import { ChapterTabs } from '@/components/chapters/ChapterTabs';
 import { ChapterBreadcrumb } from '@/components/navigation/ChapterBreadcrumb';
 import { ExportOptionsModal } from '@/components/export/ExportOptionsModal';
 import { ExportProgressModal } from '@/components/export/ExportProgressModal';
 import { downloadBlob, generateFilename, formatFileSize } from '@/components/export/exportHelpers';
 import { ExportOptions, ExportStatus } from '@/types/export';
-import { handleApiCall } from '@/lib/errors';
+import { ErrorType, handleApiCall } from '@/lib/errors';
 import { showErrorNotification, showRecoveryNotification } from '@/components/errors';
 
 // Define types for book data
@@ -27,7 +34,6 @@ type Chapter = {
   title: string;
   completed: boolean;
   wordCount: number;
-  progress: number;
 };
 
 type BookDetails = Omit<BookProject, 'chapters'> & {
@@ -36,50 +42,12 @@ type BookDetails = Omit<BookProject, 'chapters'> & {
   subtitle?: string;
   genre?: string;
   target_audience?: string;
-  cover_image_url?: string;
   created_at?: string;
   updated_at?: string;
   published?: boolean;
   collaborators?: Record<string, unknown>[];
   owner_id?: string;
   summary?: string; // Add summary for wizard logic
-};
-
-// Helper function to convert TOC data to Chapter format for UI
-const convertTocToChapters = (tocData: TocData | null): Chapter[] => {
-  if (!tocData || !tocData.chapters) {
-    return [];
-  }
-
-  const chapters: Chapter[] = [];
-
-  tocData.chapters.forEach((tocChapter) => {
-    // Add main chapter
-    const chapter: Chapter = {
-      id: tocChapter.id,
-      title: tocChapter.title,
-      completed: false, // Default to false since we don't have content yet
-      wordCount: 0, // Default to 0 since we don't have content yet
-      progress: 0, // Default to 0 since we don't have content yet
-    };
-    chapters.push(chapter);
-
-    // Add subchapters if they exist
-    if (tocChapter.subchapters && tocChapter.subchapters.length > 0) {
-      tocChapter.subchapters.forEach((subchapter) => {
-        const subChapter: Chapter = {
-          id: subchapter.id,
-          title: subchapter.title,
-          completed: false,
-          wordCount: 0,
-          progress: 0,
-        };
-        chapters.push(subChapter);
-      });
-    }
-  });
-
-  return chapters;
 };
 
 export default function BookPage({ params }: { params: Promise<{ bookId: string }> }) {
@@ -93,6 +61,8 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
 
   const [book, setBook] = useState<BookDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The tabs' own chapter list; Book Stats follow it once it reports (#1092).
+  const [liveChapters, setLiveChapters] = useState<ChapterTabMetadata[] | null>(null);
   const [editMode, setEditMode] = useState(false);
 
   // Unwrap params using React.use (Next.js 15+)
@@ -115,13 +85,23 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
 
         // Fetch book details
         const bookData: BookProject = await bookClient.getBook(bookId);
-        // Fetch TOC data to populate chapters
+        // The chapters, with the status and word count each one really has. They
+        // were read from the table of contents and given a word count of 0 and
+        // "not completed" as constants, which is what Book Stats then showed (#833).
         let chapters: Chapter[] = [];
+        let progress = 0;
         try {
-          const tocResponse = await bookClient.getToc(bookId);
-          chapters = convertTocToChapters(tocResponse.toc as TocData);
-        } catch (tocError) {
-          console.warn('No TOC found for this book yet:', tocError);
+          const metadata = await bookClient.getChaptersMetadata(bookId);
+          chapters = metadata.chapters.map((chapter) => ({
+            id: chapter.id,
+            title: chapter.title,
+            completed: chapter.status === ChapterStatus.COMPLETED || chapter.status === ChapterStatus.PUBLISHED,
+            wordCount: chapter.word_count,
+          }));
+          // The same sum as the book cards (#291).
+          progress = calculateBookProgress({ toc_items: metadata.chapters });
+        } catch (chaptersError) {
+          console.warn('The chapters of this book could not be read:', chaptersError);
         }
 
         // Always fetch summary from API
@@ -142,13 +122,14 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
           subtitle: bookData.subtitle,
           genre: bookData.genre,
           target_audience: bookData.target_audience,
-          cover_image_url: bookData.cover_image_url,
           created_at: bookData.created_at,
           updated_at: bookData.updated_at,
           published: bookData.published,
           collaborators: bookData.collaborators,
           owner_id: bookData.owner_id,
           chapters: chapters,
+          // Not `bookData.progress`: the book route does not return one.
+          progress,
           summary: summary,
         });
         setError(null);
@@ -193,6 +174,8 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
   const [exportProgress, setExportProgress] = useState(0);
   const [exportError, setExportError] = useState<string | undefined>();
   const [exportFilename, setExportFilename] = useState<string | undefined>();
+  // Export is part of Pro (the free trial is one chapter): a 402 offers the upgrade.
+  const [exportNeedsUpgrade, setExportNeedsUpgrade] = useState(false);
 
   const handleExportClick = () => {
     setShowExportOptions(true);
@@ -207,6 +190,7 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
     setExportStatus('pending');
     setExportProgress(0);
     setExportError(undefined);
+    setExportNeedsUpgrade(false);
 
     // Update status to processing
     setExportStatus('processing');
@@ -282,10 +266,15 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
       setExportStatus('failed');
       setExportError(result.error.message);
 
-      // Show error notification with retry capability
-      showErrorNotification(result.error, {
-        onRetry: handleRetryExport,
-      });
+      if (result.error.type === ErrorType.ENTITLEMENT) {
+        // A plan refusal: the modal says why and links to the upgrade. No retry.
+        setExportNeedsUpgrade(true);
+      } else {
+        // Show error notification with retry capability
+        showErrorNotification(result.error, {
+          onRetry: handleRetryExport,
+        });
+      }
     }
   };
 
@@ -378,6 +367,8 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
       </div>
     );
   }
+
+  const { chapters: statsChapters, progress: statsProgress } = liveStats(liveChapters, book);
   return (
     <div className="container mx-auto flex-1 p-6">
       {/* Breadcrumb Navigation */}
@@ -414,83 +405,14 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
               Last edited {formatDate(book.updated_at ?? book.created_at ?? '')}
             </div>
           </div>
-        </div>        {/* Wizard/Stepper Actions */}
-        <div className="mt-8 mb-8">
-          <div className="flex flex-col md:flex-row md:items-center gap-4">
-            {/* Step 1: Book Summary */}
-            <div className="flex items-center gap-3">
-              <div className="flex flex-col items-center">
-                <div className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold">1</div>
-                <div className="h-8 w-1 bg-indigo-300/30 md:h-1 md:w-8 md:mx-2 md:my-0 my-2"></div>
-              </div>
-              <div>
-                <div className="font-semibold text-foreground">Book Summary</div>
-                <div className="text-xs text-muted-foreground">Describe your book&apos;s main idea and structure</div>
-                <Link href={`/dashboard/books/${bookId}/summary`}>
-                  <button className="mt-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-md">
-                    {book?.summary && book.summary.length >= 30 ? 'Edit Book Summary' : 'Start with Book Summary'}
-                  </button>
-                </Link>
-              </div>
-            </div>
-            {/* Step 2: TOC Generation */}
-            <div className="flex items-center gap-3">
-              <div className="flex flex-col items-center">
-                <div className={`w-8 h-8 rounded-full ${(book?.summary && book.summary.length >= 30) ? 'bg-indigo-600 text-white' : 'bg-muted text-muted-foreground border border-border'} flex items-center justify-center font-bold`}>2</div>
-                <div className="h-8 w-1 bg-indigo-300/30 md:h-1 md:w-8 md:mx-2 md:my-0 my-2"></div>
-              </div>
-              <div>
-                <div className="font-semibold text-foreground">Generate TOC</div>
-                <div className="text-xs text-muted-foreground">AI generates a Table of Contents from your summary</div>
-                {book?.summary && book.summary.length >= 30 ? (
-                  book.chapters && book.chapters.length > 0 ? (
-                    <Link href={`/dashboard/books/${bookId}/edit-toc`}>
-                      <button className="mt-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-md">
-                        Edit TOC
-                      </button>
-                    </Link>
-                  ) : (
-                    <Link href={`./generate-toc`}>
-                      <button className="mt-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-md">
-                        Generate TOC
-                      </button>
-                    </Link>
-                  )
-                ) : (
-                  <button className="mt-2 px-4 py-2 bg-muted text-muted-foreground font-medium rounded-md cursor-not-allowed" disabled>
-                    Complete Book Summary First
-                  </button>
-                )}
-              </div>
-            </div>
-            {/* Step 3: Write Content */}
-            <div className="flex items-center gap-3">
-              <div className="flex flex-col items-center">
-                <div className={`w-8 h-8 rounded-full ${(book?.summary && book.summary.length >= 30 && book.chapters && book.chapters.length > 0) ? 'bg-indigo-600 text-white' : 'bg-muted text-muted-foreground border border-border'} flex items-center justify-center font-bold`}>3</div>
-              </div>
-              <div>
-                <div className="font-semibold text-foreground">Write Content</div>
-                <div className="text-xs text-muted-foreground">Write and edit your chapter content</div>
-                {(book?.summary && book.summary.length >= 30 && book.chapters && book.chapters.length > 0) ? (
-                  <div className="mt-2 text-sm text-green-700 dark:text-green-400">
-                    ✓ Ready to write! Use the tabs below to start writing your chapters.
-                  </div>
-                ) : (
-                  <button className="mt-2 px-4 py-2 bg-muted text-muted-foreground font-medium rounded-md cursor-not-allowed" disabled>
-                    {book?.summary && book.summary.length >= 30 ? 'Generate TOC First' : 'Complete Book Summary First'}
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="flex-1"></div>
-          </div>
         </div>
+        <BookWizardSteps bookId={bookId} summary={book.summary} chapterCount={book.chapters.length} />
         {/* End Wizard/Stepper Actions */}
         {!editMode ? (
           <>
             {book.cover_image_url && (
               <div className="mt-4">
-                <Image src={book.cover_image_url} alt="Book cover" width={256} height={384} className="max-w-xs rounded shadow-sm border border-border" />
+                <Image src={uploadUrl(book.cover_image_url)!} alt="Book cover" width={256} height={384} unoptimized className="max-w-xs rounded shadow-sm border border-border" />
               </div>
             )}
             <div className="mt-2">
@@ -508,6 +430,11 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
           </>
         ) : (
           <>
+            <BookCoverUpload
+              bookId={book.id}
+              coverUrl={book.cover_image_url}
+              onUploaded={(urls) => setBook({ ...book, ...urls })}
+            />
             <BookMetadataForm
               book={{
                 title: book.title || '',
@@ -515,7 +442,6 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
                 description: book.description || '',
                 genre: book.genre || '',
                 target_audience: book.target_audience || '',
-                cover_image_url: book.cover_image_url || '',
               }}
               onUpdate={async (values) => {
                 setIsSaving(true);
@@ -547,76 +473,14 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
               bookId={book.id}
               className="h-full"
               initialActiveChapter={initialChapter || undefined}
+              onChaptersChange={setLiveChapters}
             />
           ) : (
             /* No chapters placeholder */
-            <div className="flex flex-col items-center justify-center h-64 text-center">
-              <div className="mb-4">
-                <svg className="h-16 w-16 text-muted-foreground mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                </svg>
-                <h3 className="text-xl font-medium text-foreground mb-2">No chapters yet</h3>
-                <p className="text-muted-foreground text-sm max-w-md">
-                  Complete your book summary and generate a Table of Contents to start writing chapters.
-                </p>
-              </div>
-              {book?.summary && book.summary.length >= 30 ? (
-                <Link href={`./generate-toc`}>
-                  <button className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-md">
-                    Generate Table of Contents
-                  </button>
-                </Link>
-              ) : (
-                <Link href={`./summary`}>
-                  <button className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-md">
-                    Complete Book Summary
-                  </button>
-                </Link>
-              )}
-            </div>
+            <NoChaptersPlaceholder hasSummary={!!book.summary && book.summary.length >= 30} />
           )}
         </div>
-        <div className="bg-card border border-border p-5 rounded-lg">
-          <h2 className="text-xl font-semibold text-foreground mb-4">Book Stats</h2>
-          <div className="space-y-3">
-            <div>
-              <div className="text-sm text-muted-foreground mb-1">Overall Progress</div>
-              <div className="flex items-center gap-2">
-                <div className="flex-1 bg-muted rounded-full h-2">
-                  <div
-                    className="bg-indigo-600 h-2 rounded-full"
-                    style={{ width: `${book.progress}%` }}
-                  ></div>
-                </div>
-                <span className="text-foreground">{book.progress}%</span>
-              </div>
-            </div>
-            <div className="pt-2">
-              <div className="text-sm text-muted-foreground mb-1">Chapters</div>
-              <div className="text-foreground font-medium">{book.chapters.length}</div>
-            </div>
-            <div className="pt-2">
-              <div className="text-sm text-muted-foreground mb-1">Total Word Count</div>
-              <div className="text-foreground font-medium">
-                {book.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0).toLocaleString()}
-              </div>
-            </div>
-            <div className="pt-2">
-              <div className="text-sm text-muted-foreground mb-1">Completed Chapters</div>
-              <div className="text-foreground font-medium">
-                {book.chapters.filter(ch => ch.completed).length} of {book.chapters.length}
-              </div>
-            </div>
-          </div>
-          <div className="mt-6 pt-4 border-t border-border">
-            <button
-              onClick={handleExportClick}
-              className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-md transition-all"
-            >
-              Export Book
-            </button>
-          </div>
-        </div>
+        <BookStatsPanel progress={statsProgress} chapters={statsChapters} onExport={handleExportClick} />
       </div>
 
       {/* Export Modals */}
@@ -634,6 +498,7 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
         progress={exportProgress}
         error={exportError}
         filename={exportFilename}
+        upgradeRequired={exportNeedsUpgrade}
         onCancel={handleRetryExport}
         onClose={handleCloseExportProgress}
       />

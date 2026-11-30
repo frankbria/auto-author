@@ -22,6 +22,7 @@ backend/.env
 backend/.env.*
 !backend/.env.example
 backend/.coverage
+backend/coverage.xml
 backend/htmlcov/
 backend/.pytest_cache/
 
@@ -106,13 +107,6 @@ hive-mind-prompt-*.txt
 # Deployment archives and documentation exports
 *.tar.gz
 repomix-output.xml
-
-# Beads DB
-.beads/
-!.beads/*.jsonl
-
-# PM2 ecosystem config (generated from template during deployment)
-ecosystem.config.js
 
 # Playwright generated test artifacts (regenerated each run)
 frontend/tests/e2e/artifacts/

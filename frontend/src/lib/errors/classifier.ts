@@ -11,7 +11,7 @@ import {
   ERROR_TYPE_TO_SEVERITY,
   DEFAULT_RETRY_CONFIG,
 } from './types';
-import { generateCorrelationId } from './utils';
+import { generateCorrelationId, requestIdOf } from './utils';
 
 /**
  * Classify an error and determine handling strategy
@@ -24,7 +24,9 @@ export function classifyError(
   error: unknown,
   context?: string
 ): ClassifiedError {
-  const correlationId = generateCorrelationId();
+  // The server's id for the request when there is one, so the Reference ID
+  // matches the server's logs (#810). A request that got no answer has none.
+  const correlationId = requestIdOf(error) ?? generateCorrelationId();
   const timestamp = new Date();
 
   // Handle API errors with status codes
@@ -117,14 +119,13 @@ export function classifyError(
   return {
     type: ErrorType.SYSTEM,
     severity: ErrorSeverity.CRITICAL,
-    message: 'Something went wrong. Our team has been notified.',
+    message: 'Something went wrong.',
     details: errorMessage,
     retryable: false,
     correlationId,
     timestamp,
     originalError: error instanceof Error ? error : undefined,
     suggestedActions: [
-      `Reference ID: ${correlationId}`,
       'Try refreshing the page',
       'Contact support if the problem persists',
     ],
@@ -235,7 +236,7 @@ function getUserFriendlyMessage(error: unknown, errorType: ErrorType): string {
     case 429:
       return 'Too many requests. Please wait a moment and try again.';
     case 500:
-      return 'A server error occurred. Our team has been notified.';
+      return 'A server error occurred.';
     case 502:
     case 503:
       return 'The service is temporarily unavailable. Please try again shortly.';

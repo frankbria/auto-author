@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { toast } from '@/lib/toast';
 import { bookClient } from '@/lib/api/bookClient';
+import { handleAIServiceError } from '@/lib/api/aiErrorHandler';
 import {
   Question,
   QuestionProgressResponse,
@@ -47,6 +48,8 @@ export default function QuestionContainer({
   const [manualLoading, setManualLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Whether trying again could help with `error`; a refusal says it cannot (#855).
+  const [canRetry, setCanRetry] = useState(true);
   const [errorType, setErrorType] = useState<ErrorType | null>(null);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [progress, setProgress] = useState<QuestionProgressResponse | null>(null);
@@ -122,10 +125,11 @@ export default function QuestionContainer({
     } else if (errType === ErrorType.AUTH) {
       errorMessage = 'Authentication error. Please sign in again.';
     } else if (errType === ErrorType.SERVER) {
-      errorMessage = 'Server error. Our team has been notified.';
+      errorMessage = 'Server error.';
     }
 
     setError(errorMessage);
+    setCanRetry(true);
 
     toast({
       title: 'Error Loading Questions',
@@ -208,13 +212,11 @@ export default function QuestionContainer({
       });
     } catch (err) {
       console.error('Error generating questions:', err);
-      setError('Failed to generate questions. Please try again.');
-
-      toast({
-        title: 'Error',
-        description: 'Failed to generate questions. Please try again.',
-        variant: 'destructive',
-      });
+      // Classified and announced once by the shared handler: an Upgrade link
+      // for a plan refusal, the allowance for a quota (#803).
+      const { error: message, canRetry } = await handleAIServiceError(err);
+      setError(message ?? 'Failed to generate questions. Please try again.');
+      setCanRetry(canRetry ?? true);
     } finally {
       setIsGenerating(false);
     }
@@ -253,15 +255,17 @@ export default function QuestionContainer({
       });
     } catch (error) {
       console.error('Failed to regenerate question:', error);
-      // Surface the per-question regeneration cap distinctly from generic failures.
-      const isLimit = (error as { statusCode?: number })?.statusCode === 429;
-      toast({
-        title: isLimit ? 'Regeneration limit reached' : 'Error',
-        description: isLimit
-          ? 'This question has been regenerated the maximum number of times.'
-          : 'Failed to regenerate question. Please try again.',
-        variant: 'destructive',
-      });
+      // The per-question cap is its own message; every other refusal (plan,
+      // allowance, rate limit, outage) goes through the shared handler (#1093).
+      if ((error as { errorCode?: string })?.errorCode === 'REGENERATION_LIMIT_REACHED') {
+        toast({
+          title: 'Regeneration limit reached',
+          description: 'This question has been regenerated the maximum number of times.',
+          variant: 'destructive',
+        });
+      } else {
+        await handleAIServiceError(error, () => handleRegenerateQuestion(questionId));
+      }
     } finally {
       setIsGenerating(false);
     }
@@ -295,11 +299,7 @@ export default function QuestionContainer({
       });
     } catch (err) {
       console.error('Error regenerating questions:', err);
-      toast({
-        title: 'Error',
-        description: 'Failed to regenerate questions. Please try again.',
-        variant: 'destructive',
-      });
+      await handleAIServiceError(err);
     } finally {
       setIsGenerating(false);
     }
@@ -378,6 +378,7 @@ export default function QuestionContainer({
           onGenerate={handleRetryOrGenerate}
           isGenerating={isGenerating || loading}
           error={error}
+          canRetry={canRetry}
         />
       </div>
     );

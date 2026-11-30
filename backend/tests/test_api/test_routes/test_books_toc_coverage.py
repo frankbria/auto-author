@@ -67,12 +67,12 @@ AI_PATCH_TARGET = (
 
 
 @pytest.fixture(autouse=True)
-def _rebind_toc_transactions(motor_reinit_db):
+def _rebind_toc_transactions(reinit_db):
     """Rebind the globals captured by app.db.toc_transactions at import time.
 
     The PUT /toc handler delegates to update_toc_with_transaction, which uses the
     module-level `_client` / `books_collection` it imported from app.db.base. The
-    conftest `motor_reinit_db` fixture creates a fresh Motor client per test and
+    conftest `reinit_db` fixture creates a fresh client per test and
     rebinds `base.*` plus the DAO modules, but NOT toc_transactions — leaving it
     pointed at a client whose event loop has been closed. Rebind it here so the
     transaction layer uses the same live, per-test client as everything else.
@@ -332,9 +332,7 @@ class TestGenerateToc:
         book_id = await _create_book(api)
         await _set_summary(api, book_id)
 
-        err = AIRateLimitError(
-            retry_after=90, cached_content_available=True, correlation_id="rl-1"
-        )
+        err = AIRateLimitError(retry_after=90, correlation_id="rl-1")
         with patch(AI_PATCH_TARGET, new=AsyncMock(side_effect=err)):
             resp = await api.post(
                 f"/api/v1/books/{book_id}/generate-toc",
@@ -344,7 +342,6 @@ class TestGenerateToc:
         detail = resp.json()["detail"]
         assert detail["error_code"] == "AI_RATE_LIMIT"
         assert detail["retry_after"] == 90
-        assert detail["cached_content_available"] is True
         assert detail["correlation_id"] == "rl-1"
 
     @pytest.mark.asyncio
@@ -451,7 +448,8 @@ class TestGetToc:
         body = resp.json()
         assert body["book_id"] == book_id
         assert body["status"] == "not_generated"
-        assert body["version"] == 0
+        # The version a first save expects: a TOC with no version counts as 1 (#871).
+        assert body["version"] == 1
         assert body["generated_at"] is None
         assert body["updated_at"] is None
         assert body["toc"]["chapters"] == []

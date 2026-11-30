@@ -1,6 +1,9 @@
+import * as Sentry from '@sentry/nextjs';
 import bookClient, { type ChapterSaveConflict } from '@/lib/api/bookClient';
+import { signOutCount, signOutUnderway } from '@/lib/sign-out';
 import {
   ChapterBackup,
+  getValidatedItem,
   setValidatedItem,
   validateChapterBackup,
 } from '@/lib/storage/dataValidator';
@@ -24,6 +27,9 @@ export type SeenChapters = Map<string, { lastModified?: string | null; content: 
 
 export const isChapterConflict = (err: unknown): err is ChapterSaveConflict =>
   (err as { statusCode?: unknown } | null)?.statusCode === 409;
+
+export const isChapterTooLarge = (err: unknown) =>
+  (err as { statusCode?: unknown } | null)?.statusCode === 413;
 
 /**
  * Saves an edit on the token last seen for its chapter, and records the token
@@ -55,6 +61,21 @@ export async function saveChapterEdit(
   return result;
 }
 
+/**
+ * Flushes an edit the page is leaving (pagehide, #875). The page may be gone
+ * before the keepalive request is sent, notably behind a save in flight, so the
+ * edit is backed up synchronously first; a save that lands clears the backup.
+ */
+export function flushChapterContentOnPageHide(
+  edit: PendingChapterEdit,
+  seen: SeenChapters,
+  inFlightSave: Promise<unknown> | null,
+  startedIn: number = signOutCount()
+): Promise<FlushOutcome> {
+  backupChapterContent(edit, new Error('Not saved yet: the page was closed'), startedIn);
+  return flushChapterContent(edit, seen, inFlightSave, startedIn);
+}
+
 export const chapterDroppedKey = (bookId: string, chapterId: string) =>
   `chapter-dropped-${bookId}-${chapterId}`;
 
@@ -73,17 +94,56 @@ export function keepDroppedChapterText({ bookId, chapterId, content }: PendingCh
   return setValidatedItem(chapterDroppedKey(bookId, chapterId), kept, validateChapterBackup);
 }
 
-/** Keeps content that failed to save in localStorage. Returns whether it was stored. */
+// When each kind of failure was last reported. Autosave retries every few
+// seconds while the server is away, and its backup with it, so a kind is
+// reported once and then again only after this long or after a save has worked.
+const REPORT_AGAIN_MS = 5 * 60 * 1000;
+const lastReported = new Map<string, number>();
+
+/**
+ * Report a chapter that could not be saved, backed up or restored (#813).
+ * These went to the console and nowhere else. The error and two tags are
+ * sent, never the chapter's text: a failed save's error is about the response.
+ */
+export function reportSaveFailure(
+  operation: 'auto-save' | 'manual-save' | 'leave-save' | 'backup' | 'restore' | 'load',
+  error: unknown
+): void {
+  const last = lastReported.get(operation);
+  if (last !== undefined && Date.now() - last < REPORT_AGAIN_MS) return;
+  lastReported.set(operation, Date.now());
+  Sentry.captureException(error, { tags: { feature: 'autosave', operation } });
+}
+
+/** A save worked, so the next failure is a new one and is reported. */
+export function saveSucceeded(): void {
+  lastReported.clear();
+}
+
+/**
+ * Keeps content that failed to save in localStorage. Returns whether it was stored.
+ *
+ * Not once the user has chosen to sign out (#1091): sign-out removes their writing
+ * from this browser, and a save that fails after it, however late, would write
+ * the text back. Edits waiting to save were saved, or backed up and warned
+ * about, before the sign-out began. `startedIn` is signOutCount() when the save,
+ * or the editor it belongs to, started.
+ */
 export function backupChapterContent(
   { bookId, chapterId, content }: PendingChapterEdit,
-  err: unknown
+  err: unknown,
+  startedIn: number = signOutCount()
 ): boolean {
+  if (signOutUnderway() || signOutCount() !== startedIn) return false;
   const backup: ChapterBackup = {
     content,
     timestamp: Date.now(),
     error: err instanceof Error ? err.message : 'Unknown error',
   };
-  return setValidatedItem(chapterBackupKey(bookId, chapterId), backup, validateChapterBackup);
+  const stored = setValidatedItem(chapterBackupKey(bookId, chapterId), backup, validateChapterBackup);
+  // The save failed and so did this: the text is now only in the editor.
+  if (!stored) reportSaveFailure('backup', new Error('Chapter backup could not be written'));
+  return stored;
 }
 
 /**
@@ -94,19 +154,51 @@ export function backupChapterContent(
  * A save still in flight goes first. Otherwise its older content could land
  * after this edit, and its success handler could clear this edit's backup. It
  * also moves the chapter's token, which this save then sends.
+ *
+ * An editor that outlived a sign-out (#1091) has nothing to save: the user
+ * already chose what happens to its text, and there is no session to save with.
  */
+/** Saved; not saved but backed up in this browser; or not saved and not kept anywhere. */
+export type FlushOutcome = 'saved' | 'kept' | 'lost';
+
 export async function flushChapterContent(
   edit: PendingChapterEdit,
   seen: SeenChapters,
-  inFlightSave: Promise<unknown> | null = null
-): Promise<void> {
+  inFlightSave: Promise<unknown> | null = null,
+  startedIn: number = signOutCount()
+): Promise<FlushOutcome> {
+  if (signOutCount() !== startedIn) return 'lost';
   await inFlightSave?.catch(() => {});
   try {
     // A conflict lands in the backup too: leaving never overwrites the other copy.
     await saveChapterEdit(edit, seen, { keepalive: true });
+    saveSucceeded();
     localStorage.removeItem(chapterBackupKey(edit.bookId, edit.chapterId));
+    return 'saved';
   } catch (err) {
     console.error('Failed to save chapter content on leaving it:', err);
-    backupChapterContent(edit, err);
+    // A conflict is an answer, not a failure: the other copy stands and this one is kept.
+    if (!isChapterConflict(err)) reportSaveFailure('leave-save', err);
+    return backupChapterContent(edit, err, startedIn) ? 'kept' : 'lost';
   }
+}
+
+// Whether a restorable backup exists for a chapter. Read on every render through
+// useSyncExternalStore, so it is keyed to the chapter on screen and always agrees
+// with storage (#584). Validation parses a whole chapter, so it only runs when the
+// stored string changes; an unchanged string reuses the last answer.
+const backupCache = new Map<string, { raw: string; valid: boolean }>();
+export function readHasBackup(key: string): boolean {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(key);
+  } catch {
+    return false;
+  }
+  if (raw === null) return false;
+  const cached = backupCache.get(key);
+  if (cached?.raw === raw) return cached.valid;
+  const valid = getValidatedItem<ChapterBackup>(key, validateChapterBackup) !== null;
+  backupCache.set(key, { raw, valid });
+  return valid;
 }

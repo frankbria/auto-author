@@ -136,6 +136,73 @@ describe('RetryQueue', () => {
     });
   });
 
+  describe('groups (#873)', () => {
+    // Resolves when the test says so, recording the order writes land in.
+    const deferred = () => {
+      let resolve!: () => void;
+      const promise = new Promise<void>(r => { resolve = r; });
+      return { promise, resolve };
+    };
+
+    it('drains one group in the order it was queued', async () => {
+      const landed: string[] = [];
+      const slow = deferred();
+      const first = jest.fn(async () => { await slow.promise; landed.push('draft'); });
+      const second = jest.fn(async () => { landed.push('completed'); });
+      queue.add('save-draft-q1', first, { group: 'q1' });
+      queue.add('complete-q1', second, { group: 'q1' });
+
+      const draining = queue.processQueue();
+      await Promise.resolve();
+      expect(second).not.toHaveBeenCalled();
+      slow.resolve();
+      await draining;
+
+      expect(landed).toEqual(['draft', 'completed']);
+      expect(queue.size()).toBe(0);
+    });
+
+    it('runs different groups in parallel', async () => {
+      const slow = deferred();
+      const a = jest.fn(() => slow.promise);
+      const b = jest.fn().mockResolvedValue(undefined);
+      queue.add('a', a, { group: 'q1' });
+      queue.add('b', b, { group: 'q2' });
+
+      const draining = queue.processQueue();
+      await Promise.resolve();
+      expect(b).toHaveBeenCalled();
+      slow.resolve();
+      await draining;
+    });
+
+    it('drains an operation queued while a drain is running', async () => {
+      const slow = deferred();
+      const late = jest.fn().mockResolvedValue(undefined);
+      queue.add('first', jest.fn(() => slow.promise), { group: 'q1' });
+
+      const draining = queue.processQueue();
+      queue.add('late', late, { group: 'q1' });
+      slow.resolve();
+      await draining;
+
+      expect(late).toHaveBeenCalled();
+      expect(queue.size()).toBe(0);
+    });
+
+    it('holds back the rest of a group while its head waits for a retry', async () => {
+      const head = jest.fn().mockRejectedValue(new Error('boom'));
+      const next = jest.fn().mockResolvedValue(undefined);
+      queue.add('head', head, { group: 'q1', maxRetries: 3 });
+      queue.add('next', next, { group: 'q1' });
+
+      await queue.processQueue();
+
+      expect(next).not.toHaveBeenCalled();
+      expect(queue.getQueuedOperations()).toEqual(['head', 'next']);
+    });
+  });
+
   describe('getQueuedOperations', () => {
     it('should return all queued operation IDs', () => {
       queue.add('test-1', jest.fn());
@@ -168,5 +235,79 @@ describe('RetryQueue', () => {
 
       expect(operation).toHaveBeenCalled();
     });
+  });
+});
+
+describe('RetryQueue timer retry (#1067)', () => {
+  const authError = Object.assign(new Error('nope'), { response: { status: 401 } });
+  let q: RetryQueue;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    q = new RetryQueue();
+  });
+  afterEach(() => {
+    q.clear();
+    jest.useRealTimers();
+  });
+
+  it('drains a group whose head failed once, with no online event, in order', async () => {
+    const order: string[] = [];
+    let fail = true;
+    const head = jest.fn(async () => {
+      if (fail) {
+        fail = false;
+        throw authError;
+      }
+      order.push('a');
+    });
+    q.add('a', head, { group: 'g' });
+    q.add('b', async () => void order.push('b'), { group: 'g' });
+    await q.processQueue();
+    expect(q.size()).toBe(2);
+    expect(order).toEqual([]);
+
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(order).toEqual(['a', 'b']);
+    expect(q.size()).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('backs off exponentially up to a cap', async () => {
+    const op = jest.fn().mockRejectedValue(authError);
+    q.add('a', op, { maxRetries: 100 });
+    await q.processQueue();
+    const calls = () => op.mock.calls.length;
+    expect(calls()).toBe(1);
+    await jest.advanceTimersByTimeAsync(999);
+    expect(calls()).toBe(1);
+    await jest.advanceTimersByTimeAsync(1); // 1s
+    expect(calls()).toBe(2);
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(calls()).toBe(3);
+    await jest.advanceTimersByTimeAsync(4000);
+    expect(calls()).toBe(4);
+    await jest.advanceTimersByTimeAsync(8000 + 16000);
+    expect(calls()).toBe(6);
+    await jest.advanceTimersByTimeAsync(30000); // capped
+    expect(calls()).toBe(7);
+    await jest.advanceTimersByTimeAsync(30000);
+    expect(calls()).toBe(8);
+  });
+
+  it('sets no timer while offline', async () => {
+    const spy = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    q.add('a', jest.fn().mockRejectedValue(authError));
+    await q.processQueue();
+    expect(jest.getTimerCount()).toBe(0);
+    spy.mockRestore();
+  });
+
+  it('clear() cancels the timer', async () => {
+    q.add('a', jest.fn().mockRejectedValue(authError));
+    await q.processQueue();
+    expect(jest.getTimerCount()).toBe(1);
+    q.clear();
+    expect(jest.getTimerCount()).toBe(0);
   });
 });

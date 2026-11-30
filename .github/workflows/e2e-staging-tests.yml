@@ -75,8 +75,20 @@ jobs:
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        contains(github.event.pull_request.labels.*.name, 'e2e-staging'))
+    # The dispatch input reaches every script as a variable, never as text
+    # GitHub pastes into the script (#816). Empty on every other event.
+    env:
+      STAGING_E2E_WORKERS: ${{ github.event.inputs.staging_e2e_workers || '1' }}
 
     steps:
+      # First (#816); scripts/test_workflow_inputs_not_in_run.py runs this script.
+      - name: Check the worker count
+        run: |
+          if [[ ! "$STAGING_E2E_WORKERS" =~ ^[1-9]$ ]]; then
+            echo "::error::staging_e2e_workers must be a single digit from 1 to 9"
+            exit 1
+          fi
+
       # After a deploy, test the commit that deploy ran from, so the specs match
       # the build. Empty on every other event, which keeps checkout's default.
       # ponytail: a rollback (older image_tag) still checks out the dispatch
@@ -88,7 +100,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -102,6 +114,23 @@ jobs:
         working-directory: frontend
         run: npx playwright install --with-deps chromium
 
+      # #1223: twice a post-deploy run spent ~15 min on 30 s `page.goto` timeouts
+      # while the staging box's nginx logged no request from the runner, and a
+      # plain rerun passed. Probe the public URL first so that state fails in
+      # ~2 min with the curl error (DNS, connect, TLS or timeout) in the log.
+      # The resolved address is deliberately not printed (public repo).
+      - name: Wait for the staging sign-in page
+        run: |
+          for i in $(seq 1 12); do
+            if out=$(curl -sS -o /dev/null --max-time 10 -w '%{http_code} in %{time_total}s' https://dev.autoauthor.app/auth/sign-in 2>&1) \
+              && [ "${out%% *}" = 200 ]; then
+              echo "sign-in page ready on attempt $i: $out"; exit 0
+            fi
+            echo "attempt $i/12: $out"; sleep 10
+          done
+          echo "::error::https://dev.autoauthor.app/auth/sign-in did not return 200 from this runner in 12 tries"
+          exit 1
+
       - name: Run E2E tests against staging
         working-directory: frontend
         env:
@@ -109,7 +138,6 @@ jobs:
           # env names the auth fixture reads first.
           STAGING_TEST_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
           STAGING_TEST_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
-          STAGING_E2E_WORKERS: ${{ github.event.inputs.staging_e2e_workers || '1' }}
         run: npm run test:e2e:staging
 
       - name: Write staging E2E summary
@@ -120,7 +148,7 @@ jobs:
             echo ""
             echo "- Environment: https://dev.autoauthor.app"
             echo "- Workflow result: ${{ job.status }}"
-            echo "- Workers: ${{ github.event.inputs.staging_e2e_workers || '1' }}"
+            echo "- Workers: $STAGING_E2E_WORKERS"
             echo "- Visual smoke screenshots and failure video: see the staging test-results artifact"
             echo "- No trace, HTML report or results JSON is published (#599) — reproduce a failure by running the suite locally, where traces are on"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -144,7 +172,7 @@ jobs:
       # which uploaded the identical two trees under a second artifact name.
       - name: Upload staging test results and visual smoke screenshots
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: staging-test-results
           path: |
@@ -206,9 +234,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The uv the image build pins in backend/Dockerfile, as in tests.yml (#819).
+      - name: Read the pinned uv version
+        id: uv
+        run: |
+          version=$(sed -n 's|^FROM astral/uv:\([0-9][0-9.]*\)@sha256:.*|\1|p' backend/Dockerfile)
+          [ -n "$version" ] || { echo "::error::backend/Dockerfile pins no uv version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Setup uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          version: ${{ steps.uv.outputs.version }}
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
           # v9 flipped the `prune-cache` default to false to ease load on PyPI
@@ -254,7 +291,7 @@ jobs:
 
       - name: Upload load smoke report
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: staging-load-smoke
           path: |

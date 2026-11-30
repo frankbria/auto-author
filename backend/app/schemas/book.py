@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
-from typing import Optional, List, Dict, Any
+from typing import Annotated, Optional, List, Dict, Any
 from pydantic import BaseModel, Field, field_validator, model_validator, ConfigDict
 from enum import Enum
+
+from app.schemas.ai_input import MAX_ANSWER_CHARS
 
 
 class ChapterStatus(str, Enum):
@@ -123,6 +125,8 @@ class QuestionResponseCreate(QuestionResponseBase):
     """Schema for creating a new question response"""
 
     question_id: Optional[str] = None  # Made optional since it can come from URL path
+    # Capped on the way in only (#800): an answer saved before the cap must still read back.
+    response_text: str = Field(..., min_length=1, max_length=MAX_ANSWER_CHARS)
 
 
 class QuestionResponse(QuestionResponseBase):
@@ -138,10 +142,11 @@ class QuestionResponse(QuestionResponseBase):
 
 
 class QuestionRating(BaseModel):
-    """Schema for rating a question's relevance/quality"""
+    """Schema for rating a question's relevance/quality.
 
-    question_id: str
-    user_id: str
+    The question comes from the route and the user from the session (#1117).
+    """
+
     rating: int = Field(..., ge=1, le=5)  # 1-5 star rating
     feedback: Optional[str] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -155,7 +160,9 @@ class BookBase(BaseModel):
     description: Optional[str] = Field(None, max_length=5000)
     genre: Optional[str] = Field(None, max_length=100)
     target_audience: Optional[str] = Field(None, max_length=100)
-    cover_image_url: Optional[str] = Field(None, max_length=2083)
+    # cover_image_url is deliberately absent here and in BookUpdate (#797): the
+    # stored value is what storage is asked to delete, so only the cover upload
+    # route writes it. A client that still sends it is ignored.
     metadata: Dict[str, Any] = {}
 
 
@@ -170,7 +177,6 @@ class BookCreate(BookBase):
                 "description": "This book explores the creative writing process",
                 "genre": "Non-fiction",
                 "target_audience": "Writers and aspiring authors",
-                "cover_image_url": "https://example.com/cover.jpg",
                 "metadata": {"draft_version": "1.0"},
             }
         }
@@ -178,16 +184,18 @@ class BookCreate(BookBase):
 
 
 class BookUpdate(BaseModel):
-    """Schema for updating an existing book"""
+    """Schema for updating an existing book. PATCH is partial (#848): a field
+    left out is unchanged and null clears it, except title, metadata and
+    published, which a book always has: their None default is never validated,
+    so leaving them out passes and an explicit null is refused."""
 
-    title: Optional[str] = Field(..., min_length=1, max_length=100)
+    title: str = Field(None, min_length=1, max_length=100)
     subtitle: Optional[str] = Field(None, max_length=255)
     description: Optional[str] = Field(None, max_length=5000)
     genre: Optional[str] = Field(None, max_length=100)
     target_audience: Optional[str] = Field(None, max_length=100)
-    cover_image_url: Optional[str] = Field(None, max_length=2083)
-    metadata: Optional[Dict[str, Any]] = None
-    published: Optional[bool] = None
+    metadata: Dict[str, Any] = None
+    published: bool = None
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -237,6 +245,8 @@ class BookResponse(BookBase):
     created_at: datetime
     updated_at: datetime
     owner_id: str
+    cover_image_url: Optional[str] = None
+    cover_thumbnail_url: Optional[str] = None
     toc_items: List[TocItemSchema] = []
     published: bool = False
     collaborators: List[Dict[str, Any]] = []
@@ -245,6 +255,19 @@ class BookResponse(BookBase):
         from_attributes=True,
         populate_by_name=True
     )
+
+    @model_validator(mode="after")
+    def _only_server_written_covers(self):
+        """A cover URL the server did not write (typed in before #797) is not
+        returned, so it is never rendered (#941)."""
+        # Lazy: importing the service module builds the upload service.
+        from app.services.file_upload_service import is_own_cover_url
+
+        if not is_own_cover_url(self.cover_image_url, self.id):
+            self.cover_image_url = None
+        if not is_own_cover_url(self.cover_thumbnail_url, self.id):
+            self.cover_thumbnail_url = None
+        return self
 
 
 class BookDetailResponse(BookResponse):
@@ -279,6 +302,13 @@ class ChapterMetadataResponse(BaseModel):
     last_active_chapter: Optional[str] = None
 
 
+# A book is one MongoDB document, chapters and their bodies included, and a
+# document may not pass sixteen megabytes: beyond that every save of the book
+# fails, however small (#828). Counted in UTF-8 bytes, as the database counts.
+MAX_CHAPTER_CONTENT_BYTES = 500_000  # one chapter; about seventy thousand words of HTML
+MAX_TOC_BODY_BYTES = 1_000_000  # one PUT /toc
+
+
 class ChapterContentUpdate(BaseModel):
     content: str
     auto_update_metadata: bool = True
@@ -295,6 +325,10 @@ class TabStateRequest(BaseModel):
     active_chapter_id: str
     open_tab_ids: List[str] = Field(max_length=20)  # Limit open tabs
     tab_order: List[str]
+    # Chapters the writer closed: hidden until reopened (#1043). Absent in old states.
+    closed_tab_ids: List[Annotated[str, Field(max_length=64)]] = Field(
+        default_factory=list, max_length=500
+    )
 
     @field_validator("tab_order")
     @classmethod
@@ -322,6 +356,9 @@ class TabStateRequest(BaseModel):
         if len(self.open_tab_ids) != len(open_tabs_set):
             raise ValueError("open_tab_ids contains duplicate entries")
 
+        if len(self.closed_tab_ids) != len(set(self.closed_tab_ids)):
+            raise ValueError("closed_tab_ids contains duplicate entries")
+
         return self
 
 
@@ -331,6 +368,7 @@ class TabStateResponse(BaseModel):
     active_chapter_id: str
     open_tab_ids: List[str]
     tab_order: List[str]
+    closed_tab_ids: List[str] = []
     last_updated: datetime
 
 

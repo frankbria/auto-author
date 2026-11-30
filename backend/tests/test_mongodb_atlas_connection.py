@@ -5,9 +5,10 @@ This test verifies that the certifi-based SSL/TLS configuration
 works correctly for MongoDB Atlas connections.
 """
 import pytest
-from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import AsyncMongoClient
 import certifi
 import os
+import ssl
 
 
 @pytest.mark.asyncio
@@ -17,7 +18,7 @@ async def test_mongodb_atlas_connection_with_ssl():
 
     This test validates:
     1. certifi package provides valid CA certificates
-    2. Motor client can connect with TLS settings
+    2. The async client can connect with TLS settings
     3. Basic database operations work over SSL
     """
     # Get connection URL from environment
@@ -28,7 +29,7 @@ async def test_mongodb_atlas_connection_with_ssl():
         pytest.skip("Skipping Atlas test - not using mongodb+srv:// connection")
 
     # Create client with SSL/TLS configuration (same as base.py)
-    client = AsyncIOMotorClient(
+    client = AsyncMongoClient(
         database_url,
         tlsCAFile=certifi.where(),
         tls=True,
@@ -49,7 +50,7 @@ async def test_mongodb_atlas_connection_with_ssl():
         assert isinstance(collections, list), "Failed to list collections"
 
     finally:
-        client.close()
+        await client.close()
 
 
 @pytest.mark.asyncio
@@ -59,12 +60,12 @@ async def test_certifi_ca_bundle_exists():
     assert os.path.exists(ca_bundle_path), f"CA bundle not found at {ca_bundle_path}"
     assert os.path.isfile(ca_bundle_path), f"CA bundle is not a file: {ca_bundle_path}"
 
-    # Verify file is readable and contains certificates
-    # (file may start with comments, so read more content)
-    with open(ca_bundle_path, 'r') as f:
-        content = f.read(500)
-        assert "BEGIN CERTIFICATE" in content or "Entrust" in content, \
-            "CA bundle doesn't appear to be valid"
+    # The bundle is one TLS will actually accept, with a plausible number of
+    # roots in it. This used to look for "BEGIN CERTIFICATE" in the file's first
+    # 500 characters, which stopped being true when certifi 2026 put a root with
+    # a longer comment block first (#821), though the bundle was as valid as ever.
+    context = ssl.create_default_context(cafile=ca_bundle_path)
+    assert len(context.get_ca_certs()) > 50, "CA bundle loaded almost no roots"
 
 
 def test_ssl_configuration_parameters():
@@ -75,5 +76,4 @@ def test_ssl_configuration_parameters():
     assert _client is not None, "MongoDB client not initialized"
 
     # Verify client has proper timeout settings
-    # Note: Motor wraps PyMongo, so we check the underlying client options
     assert _client.options.server_selection_timeout == 30.0, "Server selection timeout incorrect"

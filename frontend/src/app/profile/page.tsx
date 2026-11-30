@@ -1,12 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { authClient, useSession } from '@/lib/auth-client';
-import useProfileApi, { type UserPreferences } from '@/hooks/useProfileApi';
+import { useSession } from '@/lib/auth-client';
+import { signOutOrNotify } from '@/lib/sign-out';
+import { browser } from '@/lib/api/unauthorized';
+import { clearLocalWriting } from '@/lib/storage/localWriting';
+import useProfileApi, { downloadAccountData, type UserPreferences } from '@/hooks/useProfileApi';
 import { invalidateUserPreferencesCache } from '@/hooks/useUserPreferences';
 import { FormField } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -24,6 +27,7 @@ import {
 import { toast } from '@/lib/toast';
 import ProfilePictureUpload from '@/components/profile/ProfilePictureUpload';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/constants/contact';
 
 const BIO_MAX = 1000;
 
@@ -39,7 +43,6 @@ const profileSchema = z.object({
 type ProfileFormValues = z.infer<typeof profileSchema>;
 
 export default function UserProfile() {
-  const router = useRouter();
   const { data: session } = useSession();
   const user = session?.user;
   const { getUserProfile, updateUserProfile, deleteUserAccount } = useProfileApi();
@@ -47,6 +50,7 @@ export default function UserProfile() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user?.image ?? null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   // Session email is the confirmation phrase; the hydrated profile email is
   // the fallback for sessions without one (e.g. route-mocked E2E).
@@ -180,14 +184,19 @@ export default function UserProfile() {
     setDeleting(true);
     try {
       await deleteUserAccount();
-      toast.success({ title: 'Account deleted' });
+      // No editor is open on this page, so nothing writes a backup after this (#855).
+      clearLocalWriting();
+      toast.success({ title: 'Account deactivated' });
       // The server already revoked every session (#763); this clears the
       // cookies and the client session cache. The account is gone either way,
       // so a sign-out failure must not surface as "Delete failed".
-      await authClient
-        .signOut()
-        .catch((err) => console.error('Sign out after delete failed:', err));
-      router?.push?.('/');
+      if (!(await signOutOrNotify({ quiet: true, leavePage: true }))) {
+        console.error('Sign out after delete failed');
+      }
+      // A full load, not router.push: a slow client navigation (a cold dev
+      // compile of `/`) outlasts any guard timer, and ProtectedRoute then sends
+      // the still-mounted /profile to sign-in (#1177).
+      browser.go('/');
     } catch (err) {
       toast.error({
         title: 'Delete failed',
@@ -343,13 +352,25 @@ export default function UserProfile() {
             </p>
           )}
 
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Button
               type="button"
               variant="destructive"
               onClick={() => handleDeleteOpenChange(true)}
             >
               Delete Account
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              busy={exporting}
+              onClick={async () => {
+                setExporting(true);
+                await downloadAccountData();
+                setExporting(false);
+              }}
+            >
+              Download my data
             </Button>
             <Button type="submit" disabled={loadState !== 'loaded'} busy={loadState === 'loading'}>
               {loadState === 'loading' ? 'Loading…' : 'Save Changes'}
@@ -365,8 +386,18 @@ export default function UserProfile() {
             <DialogHeader>
               <DialogTitle>Delete account</DialogTitle>
               <DialogDescription>
-                This permanently deletes your account and all your books. This cannot be undone.
-                Any paid subscription is cancelled immediately, so you won&apos;t be billed again.
+                Your account is deactivated and all your books are deleted now. The books cannot
+                be recovered. Any paid subscription is cancelled immediately, so you won&apos;t be
+                billed again. We keep your account and billing record for 18 months to handle
+                complaints and payment disputes, then erase it. Our{' '}
+                <Link href="/privacy" className="text-primary underline-offset-4 hover:underline">
+                  Privacy Policy
+                </Link>{' '}
+                says what the record holds. To have it erased sooner, email{' '}
+                <a href={SUPPORT_MAILTO} className="text-primary underline-offset-4 hover:underline">
+                  {SUPPORT_EMAIL}
+                </a>
+                .
               </DialogDescription>
             </DialogHeader>
             {/* Form wrapper so Enter submits once the confirmation matches
@@ -428,7 +459,7 @@ export default function UserProfile() {
                   disabled={!deleteConfirmed || deleting}
                   busy={deleting}
                 >
-                  {deleting ? 'Deleting…' : 'Delete account permanently'}
+                  {deleting ? 'Deactivating…' : 'Deactivate account and delete books'}
                 </Button>
               </DialogFooter>
             </form>

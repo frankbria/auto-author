@@ -62,6 +62,12 @@ describe('buildCsp — production', () => {
     expect(directive(ciCsp, 'connect-src')).toContain('http://localhost:8000');
   });
 
+  it('img-src carries the API origin, so an http API (local, CI) can serve uploads (#941)', () => {
+    expect(directive(csp, 'img-src')).toContain('https://api.dev.autoauthor.app');
+    const ciCsp = buildCsp(NONCE, { isDev: false, apiUrl: 'http://localhost:8000/api/v1' });
+    expect(directive(ciCsp, 'img-src')).toContain('http://localhost:8000');
+  });
+
   it('falls back to connect-src self only when the API URL is unparseable', () => {
     const broken = buildCsp(NONCE, { isDev: false, apiUrl: 'not a url' });
     expect(directive(broken, 'connect-src')).toBe("connect-src 'self'");
@@ -106,6 +112,24 @@ describe('buildCsp — Sentry connect-src (#334)', () => {
   it('ignores an unparseable DSN (no origin added, no throw)', () => {
     const csp = buildCsp(NONCE, { ...PROD, sentryDsn: 'not a dsn' });
     expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://api.dev.autoauthor.app");
+  });
+});
+
+describe('buildCsp — analytics connect-src', () => {
+  it('adds the GoatCounter origin to connect-src, and nowhere else, when analytics is on', () => {
+    const csp = buildCsp(NONCE, { ...PROD, analyticsOrigin: 'https://stats.autoauthor.app' });
+    expect(directive(csp, 'connect-src')).toBe(
+      "connect-src 'self' https://api.dev.autoauthor.app https://stats.autoauthor.app"
+    );
+    // The script loads under the nonce (strict-dynamic ignores host lists).
+    expect(directive(csp, 'script-src')).not.toContain('stats.autoauthor.app');
+  });
+
+  it('adds nothing when analytics is off', () => {
+    for (const analyticsOrigin of [undefined, null]) {
+      const csp = buildCsp(NONCE, { ...PROD, analyticsOrigin });
+      expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://api.dev.autoauthor.app");
+    }
   });
 });
 

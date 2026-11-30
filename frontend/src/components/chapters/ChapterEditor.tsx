@@ -1,13 +1,7 @@
 'use client';
 
-import { logger } from '@/lib/logger';
-
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useEditor, EditorContent } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
-import Placeholder from '@tiptap/extension-placeholder';
-import CharacterCount from '@tiptap/extension-character-count';
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useEditorState, EditorContent } from '@tiptap/react';
 import './editor.css';
 
 // Required types declaration to avoid TypeScript errors
@@ -29,16 +23,12 @@ declare module '@tiptap/react' {
 }
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import bookClient, { type ChapterSaveConflict } from '@/lib/api/bookClient';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   CheckmarkCircle01Icon,
   AlertCircleIcon,
   Loading03Icon
 } from '@hugeicons/core-free-icons';
-import { usePerformanceTracking } from '@/hooks/usePerformanceTracking';
-import { useUserPreferences } from '@/hooks/useUserPreferences';
-import { AUTO_SAVE_DEFAULT_SECONDS, isValidAutoSaveInterval } from '@/lib/constants/auto-save';
 import { EditorToolbar } from './EditorToolbar';
 import { DraftGenerator } from './DraftGenerator';
 import { StyleTransformer } from './StyleTransformer';
@@ -46,28 +36,9 @@ import { ContentEnhancer } from './ContentEnhancer';
 import { VoiceEnhancer } from './VoiceEnhancer';
 import QuestionContainer from './questions/QuestionContainer';
 import { useRouter } from 'next/navigation';
-import {
-  validateChapterBackup,
-  getValidatedItem,
-  ChapterBackup,
-} from '@/lib/storage/dataValidator';
-import {
-  backupChapterContent,
-  chapterBackupKey,
-  chapterDroppedKey,
-  flushChapterContent,
-  isChapterConflict,
-  keepDroppedChapterText,
-  PendingChapterEdit,
-  saveChapterEdit,
-  SeenChapters,
-} from './chapterContentSave';
+import { subscribeToNothing, useChapterContent } from './useChapterContent';
 
 type ChapterView = 'questions' | 'editor';
-
-// sessionStorage raises no event for writes in the same tab, and the only writer
-// is this component's own handler, which re-renders anyway.
-const subscribeToNothing = () => () => {};
 
 function readSavedView(key: string): ChapterView {
   try {
@@ -76,26 +47,6 @@ function readSavedView(key: string): ChapterView {
     // Storage can be unavailable (privacy modes); the writing view is the default.
     return 'editor';
   }
-}
-
-// Whether a restorable backup exists for a chapter. Read on every render through
-// useSyncExternalStore, so it is keyed to the chapter on screen and always agrees
-// with storage (#584). Validation parses a whole chapter, so it only runs when the
-// stored string changes; an unchanged string reuses the last answer.
-const backupCache = new Map<string, { raw: string; valid: boolean }>();
-function readHasBackup(key: string): boolean {
-  let raw: string | null;
-  try {
-    raw = localStorage.getItem(key);
-  } catch {
-    return false;
-  }
-  if (raw === null) return false;
-  const cached = backupCache.get(key);
-  if (cached?.raw === raw) return cached.valid;
-  const valid = getValidatedItem<ChapterBackup>(key, validateChapterBackup) !== null;
-  backupCache.set(key, { raw, valid });
-  return valid;
 }
 
 interface ChapterEditorProps {
@@ -115,52 +66,27 @@ export function ChapterEditor({
   onSave,
   onContentChange
 }: ChapterEditorProps) {
-  const { trackOperation } = usePerformanceTracking();
-  // Auto-save frequency honors the user's stored preference (#64); anything
-  // missing/out-of-range falls back to the shipped 3s default.
-  const userPreferences = useUserPreferences();
-  const preferredAutoSaveInterval = userPreferences?.auto_save_interval;
-  const autoSaveDelayMs =
-    (isValidAutoSaveInterval(preferredAutoSaveInterval)
-      ? preferredAutoSaveInterval
-      : AUTO_SAVE_DEFAULT_SECONDS) * 1000;
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // A chapter that failed to load is read-only and never saved: the editor does
-  // not hold its text, so any save would overwrite it (#757). Retry bumps the attempt.
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  // The latest edit the server does not have yet, flushed if the editor goes away.
-  const unsavedRef = useRef<PendingChapterEdit | null>(null);
-  // The save request in flight, which a flush waits for so it cannot land last.
-  const inFlightSaveRef = useRef<Promise<unknown> | null>(null);
-  // Save tokens (#760), from GET content and each save, never chapter metadata.
-  const seenRef = useRef<SeenChapters>(new Map());
-  // A save the server rejected because the chapter changed elsewhere. Saving
-  // stops until the writer reloads the server copy or overwrites it.
-  const [conflict, setConflict] = useState<ChapterSaveConflict | null>(null);
-  const [lastSaved, setLastSaved] = useState<Date | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-  const [autoSavePending, setAutoSavePending] = useState(false);
-  const [lastAutoSavedContent, setLastAutoSavedContent] = useState(initialContent);
-  const backupKey = chapterBackupKey(bookId, chapterId);
-  const droppedKey = chapterDroppedKey(bookId, chapterId);
-  // The backup Restore offers: a failed save's first, then text dropped on Reload (#760).
-  const restoreKey = useSyncExternalStore(
-    subscribeToNothing,
-    () => (readHasBackup(backupKey) ? backupKey : readHasBackup(droppedKey) ? droppedKey : null),
-    () => null
-  );
-  const hasBackup = restoreKey !== null;
-  // The chapter on screen, for saves that come back after the editor moved on.
-  const shownChapterRef = useRef(backupKey);
-  useEffect(() => {
-    shownChapterRef.current = backupKey;
-  }, [backupKey]);
-  // Storage raises no event in the tab that wrote it; bumping this re-reads it.
-  const [, setBackupWrites] = useState(0);
-  const noteBackupWrite = () => setBackupWrites((n) => n + 1);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const {
+    editor,
+    isLoading,
+    error,
+    loadFailed,
+    retryLoad,
+    conflict,
+    resolveConflict,
+    lastSaved,
+    isSaving,
+    handleSave,
+    hasBackup,
+    olderBackup,
+    keepSavedText,
+    handleRecoverBackup,
+    handleDismissBackup,
+    handleDraftGenerated,
+    lastAutoSavedContent,
+    setAutoSavePending,
+    setHasUnsavedChanges,
+  } = useChapterContent({ bookId, chapterId, initialContent, onSave, onContentChange });
   // Snapshot of content before a style transform, for single-level revert (#58).
   const [preTransformContent, setPreTransformContent] = useState<string | null>(null);
   // Snapshot + target range before a content enhancement, for single-level revert (#57).
@@ -207,282 +133,12 @@ export function ChapterEditor({
 
   const router = useRouter();
 
-  const editor = useEditor({
-    extensions: [
-      // trailingNode is new in StarterKit v3 and ON by default: it keeps an
-      // empty paragraph at the end of the document so there is always somewhere
-      // to click below the last block. Disabled deliberately — the editor's HTML
-      // is what gets persisted and exported, so leaving it on would append a
-      // <p></p> to every chapter a user saves. That is a content change, and a
-      // dependency upgrade is the wrong place to make one; enabling it is a
-      // product decision with a migration behind it (#385).
-      StarterKit.configure({ trailingNode: false }),
-      Underline,
-      Placeholder.configure({
-        placeholder: 'Start writing your chapter content...',
-      }),
-      CharacterCount,
-    ],
-    content: initialContent,
-    onUpdate: ({ editor }) => {
-      const html = editor.getHTML();
-      if (onContentChange) {
-        onContentChange(html);
-      }
-      if (loadFailed) return;
-      // Tagged with its chapter now, so a flush can never send it to the next one.
-      unsavedRef.current = html !== lastAutoSavedContent ? { bookId, chapterId, content: html } : null;
-      if (html !== lastAutoSavedContent) {
-        setAutoSavePending(true);
-        setHasUnsavedChanges(true);
-      }
-    },
-    editorProps: {
-      attributes: {
-        class: 'focus:outline-hidden text-black',
-      },
-    },
-    // Set this to false to avoid SSR hydration issues
-    immediatelyRender: false,
+  // useEditor does not re-render on transactions, so a count read straight off
+  // the editor in render froze at the first keystroke (#855).
+  const characters = useEditorState({
+    editor,
+    selector: ({ editor: current }) => current?.storage.characterCount.characters() ?? 0,
   });
-
-  // Warn user before leaving page with unsaved changes
-  useEffect(() => {
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (hasUnsavedChanges && autoSavePending) {
-        e.preventDefault();
-        e.returnValue = 'You have unsaved changes. Are you sure you want to leave?';
-        return e.returnValue;
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [hasUnsavedChanges, autoSavePending]);
-
-  // Load chapter content if no initial content provided
-  useEffect(() => {
-    // A response for a chapter that is no longer this effect's chapter must not
-    // land: it would become the content the next save writes under the new id (#756).
-    let ignore = false;
-    const loadChapterContent = async () => {
-      setIsLoading(true);
-      setError(null);
-      // A conflict belongs to the chapter it was raised on.
-      setConflict(null);
-      try {
-        const contentData = await bookClient.getChapterContent(bookId, chapterId);
-        if (ignore) return;
-        if (editor) {
-          editor.commands.setContent(contentData.content || '');
-          seenRef.current.set(chapterBackupKey(bookId, chapterId), {
-            lastModified: contentData.last_modified,
-            content: contentData.content || '',
-          });
-          // Loading is not an edit.
-          unsavedRef.current = null;
-          setLastAutoSavedContent(contentData.content || '');
-          setLoadFailed(false);
-          editor.setEditable(true, false);
-        }
-      } catch (err) {
-        if (ignore) return;
-        console.error('Failed to load chapter content:', err);
-        setError('Failed to load chapter content');
-        setLoadFailed(true);
-        editor?.setEditable(false, false);
-      } finally {
-        // The superseding load owns the spinner.
-        if (!ignore) setIsLoading(false);
-      }
-    };
-    if (!initialContent && bookId && chapterId) {
-      loadChapterContent();
-    }
-    return () => {
-      ignore = true;
-    };
-  }, [bookId, chapterId, initialContent, editor, loadAttempt]);
-
-  // Leaving a chapter, by unmount (TabContent keys the editor per chapter) or a
-  // caller swapping chapterId, must not drop an edit still inside the autosave
-  // debounce or typed during an in-flight save (#757).
-  useEffect(
-    () => () => {
-      const edit = unsavedRef.current;
-      unsavedRef.current = null;
-      if (edit) void flushChapterContent(edit, seenRef.current, inFlightSaveRef.current);
-    },
-    [bookId, chapterId]
-  );
-
-  // Update content if initialContent changes
-  useEffect(() => {
-    if (editor && initialContent && editor.getHTML() !== initialContent) {
-      editor.commands.setContent(initialContent);
-      unsavedRef.current = null;
-      // Synchronising an external system (#584): the TipTap editor is imperative,
-      // and whether it needs new content is only knowable by reading it. The saved
-      // marker must move with the content pushed into it, or the next update reads
-      // as an unsaved change; deriving it during render would change which content
-      // counts as saved.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setLastAutoSavedContent(initialContent);
-    }
-  }, [initialContent, editor]);
-
-  // A save clears the pending state only if the editor still holds what was
-  // sent. An edit typed while the request was in flight stays pending, and the
-  // autosave effect re-arms for it because lastAutoSavedContent changed (#757).
-  const markSaved = (content: string) => {
-    setLastAutoSavedContent(content);
-    if (editor?.getHTML() !== content) return;
-    unsavedRef.current = null;
-    setAutoSavePending(false);
-    setHasUnsavedChanges(false);
-  };
-
-  // The local text stays in the editor and in a backup; nothing else saves
-  // until the writer picks a version, and neither choice is ever made for them.
-  const handleConflict = (content: string, err: ChapterSaveConflict) => {
-    const backedUp = backupChapterContent({ bookId, chapterId, content }, err);
-    noteBackupWrite();
-    // A save that comes back after the editor moved to another chapter is
-    // backed up under its own chapter; the choice belongs to that chapter.
-    if (shownChapterRef.current !== chapterBackupKey(bookId, chapterId)) return;
-    setConflict(err);
-    setError(
-      backedUp
-        ? 'This chapter was changed somewhere else since you opened it. Your text is still here and backed up on this device. Which version do you want to keep?'
-        : 'This chapter was changed somewhere else since you opened it. Your text is still here, but it could not be backed up on this device. Copy anything you want to keep before choosing.'
-    );
-  };
-
-  const resolveConflict = (keep: 'mine' | 'theirs') => {
-    if (!conflict || !editor) return;
-    // The dropped text, including edits made since the conflict, stays
-    // restorable. If it cannot be stored, it stays in the editor instead.
-    if (keep === 'theirs' && !keepDroppedChapterText({ bookId, chapterId, content: editor.getHTML() })) {
-      setError(
-        'Could not back up your text on this device, so it was not replaced. Copy anything you want to keep, then choose again.'
-      );
-      return;
-    }
-    seenRef.current.set(backupKey, {
-      lastModified: conflict.currentLastModified,
-      content: conflict.currentContent,
-    });
-    setConflict(null);
-    setError(null);
-    if (keep === 'mine') {
-      void handleSave(false);
-      return;
-    }
-    // The conflict-time backup is older text the dropped copy already holds.
-    localStorage.removeItem(backupKey);
-    noteBackupWrite();
-    editor.commands.setContent(conflict.currentContent);
-    unsavedRef.current = null;
-    setLastAutoSavedContent(conflict.currentContent);
-    setAutoSavePending(false);
-    setHasUnsavedChanges(false);
-  };
-
-  // Auto-save functionality with localStorage backup
-  useEffect(() => {
-    if (!autoSavePending || !editor || isSaving || loadFailed || conflict) return;
-
-    const timer = setTimeout(async () => {
-      const content = editor.getHTML();
-      if (content === lastAutoSavedContent) {
-        // Nothing to save, but the pending flag must drop: typing only re-arms
-        // this timer by flipping it false -> true. Loading a chapter raises an
-        // update that sets it with no edit made, so leaving it set here killed
-        // autosave for anyone who read for a few seconds before typing (#756).
-        setAutoSavePending(false);
-        setHasUnsavedChanges(false);
-        return;
-      }
-
-      setIsSaving(true);
-      setError(null);
-      try {
-        await (inFlightSaveRef.current = trackOperation('auto-save', async () => {
-          return await saveChapterEdit({ bookId, chapterId, content }, seenRef.current);
-        }, { bookId, chapterId, contentLength: content.length }));
-        setLastSaved(new Date());
-        markSaved(content);
-
-        // Clear backup after successful save
-        localStorage.removeItem(chapterBackupKey(bookId, chapterId));
-        noteBackupWrite();
-      } catch (err) {
-        console.error('Failed to auto-save chapter:', err);
-
-        if (isChapterConflict(err)) {
-          handleConflict(content, err);
-        } else if (backupChapterContent({ bookId, chapterId, content }, err)) {
-          noteBackupWrite();
-          setError('Failed to auto-save. Content backed up locally.');
-        } else {
-          setError('Failed to auto-save and backup chapter content');
-        }
-      } finally {
-        setIsSaving(false);
-      }
-    }, autoSaveDelayMs);
-
-    return () => clearTimeout(timer);
-  }, [autoSavePending, autoSaveDelayMs, bookId, chapterId, conflict, editor, isSaving, lastAutoSavedContent, loadFailed]);
-
-  const handleSave = async (isAutoSave: boolean = false) => {
-    if (isSaving || !editor || loadFailed) return;
-
-    const content = editor.getHTML();
-    setIsSaving(true);
-    setError(null);
-
-    try {
-      await (inFlightSaveRef.current = trackOperation('manual-save', async () => {
-        return await saveChapterEdit({ bookId, chapterId, content }, seenRef.current);
-      }, { bookId, chapterId, contentLength: content.length }));
-      setLastSaved(new Date());
-      markSaved(content);
-
-      // Clear backup after successful save
-      localStorage.removeItem(chapterBackupKey(bookId, chapterId));
-      noteBackupWrite();
-
-      if (onSave) {
-        onSave(content);
-      }
-      if (!isAutoSave) {
-        logger.debug('Chapter content saved successfully');
-      }
-    } catch (err) {
-      console.error('Failed to save chapter:', err);
-      if (isChapterConflict(err)) {
-        handleConflict(content, err);
-        return;
-      }
-      setError('Failed to save chapter content');
-
-      // Backup to localStorage on manual save failure too
-      backupChapterContent({ bookId, chapterId, content }, err);
-      noteBackupWrite();
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleDraftGenerated = (draft: string) => {
-    if (editor) {
-      // Insert the draft at the current cursor position
-      editor.chain().focus().insertContent(draft).run();
-      // Trigger auto-save
-      setAutoSavePending(true);
-    }
-  };
 
   // Apply a style transform: snapshot the current content, then replace it (#58).
   const handleApplyStyleTransform = (transformed: string) => {
@@ -552,27 +208,6 @@ export function ChapterEditor({
     }
   };
 
-  const handleRecoverBackup = () => {
-    if (!restoreKey) return;
-    const backup = getValidatedItem<ChapterBackup>(restoreKey, validateChapterBackup);
-    if (backup && editor) {
-      try {
-        editor.commands.setContent(backup.content);
-        setAutoSavePending(true); // Trigger auto-save of recovered content
-        setHasUnsavedChanges(true);
-        noteBackupWrite();
-        localStorage.removeItem(restoreKey);
-      } catch (err) {
-        console.error('Failed to recover backup:', err);
-        setError('Failed to recover backed up content');
-      }
-    }
-  };
-
-  const handleDismissBackup = () => {
-    if (restoreKey) localStorage.removeItem(restoreKey);
-    noteBackupWrite();
-  };
 
   if (isLoading) {
     return (
@@ -591,25 +226,44 @@ export function ChapterEditor({
           an editor that can never save it (#757), so those controls wait for Retry. */}
       {hasBackup && !loadFailed && !conflict && (
         <div className="bg-yellow-500/10 border border-yellow-500/20 text-yellow-700 dark:text-yellow-400 px-4 py-2 text-sm flex items-center justify-between">
-          <span>A local backup of your content is available. Would you like to restore it?</span>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleRecoverBackup}
-              className="text-xs"
-            >
-              Restore Backup
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={handleDismissBackup}
-              className="text-xs"
-            >
-              Dismiss
-            </Button>
-          </div>
+          {olderBackup ? (
+            <>
+              <span role="alert">
+                This backup is from {new Date(olderBackup.backedUp).toLocaleString()}, older than the saved chapter (
+                {new Date(olderBackup.saved).toLocaleString()}). Restoring it replaces the newer text.
+              </span>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => handleRecoverBackup(true)} className="text-xs">
+                  Restore the older backup
+                </Button>
+                <Button size="sm" variant="ghost" onClick={keepSavedText} className="text-xs">
+                  Keep the saved text
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <span>A local backup of your content is available. Would you like to restore it?</span>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleRecoverBackup()}
+                  className="text-xs"
+                >
+                  Restore Backup
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleDismissBackup}
+                  className="text-xs"
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       )}
       {/* role="alert": a failed autosave means the user's writing may exist only
@@ -622,7 +276,7 @@ export function ChapterEditor({
         >
           <span>{error}</span>
           {loadFailed && (
-            <Button size="sm" variant="outline" onClick={() => setLoadAttempt((n) => n + 1)}>
+            <Button size="sm" variant="outline" onClick={retryLoad}>
               Retry
             </Button>
           )}
@@ -760,7 +414,7 @@ export function ChapterEditor({
       <div className="border-t border-border p-4 flex justify-between items-center bg-muted/20">
         <div className="flex items-center gap-4">
           <span className="text-sm text-foreground">
-            {editor?.storage.characterCount.characters() ?? 0} characters
+            {characters ?? 0} characters
           </span>
           {/* Autosave result is otherwise a purely visual cue. Polite so it
               never interrupts typing — which is precisely what the user is

@@ -8,6 +8,8 @@
    the same class names (`animate-in`, `fade-in-0`, `zoom-in-95`, …). */
 @import 'tw-animate-css';
 @plugin '@tailwindcss/typography';
+/* The public pages' warm palette and their always-light wrapper. */
+@import './marketing.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -80,6 +82,7 @@
      renders the way every existing one was designed against. */
   --default-ring-width: 3px;
   --default-ring-color: rgb(59 130 246 / 0.5);
+
 }
 
 @theme inline {

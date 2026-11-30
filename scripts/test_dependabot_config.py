@@ -8,6 +8,7 @@ that entry, and an exclude-paths glob is relative to its entry's `directory`, so
 repo-relative path silently matches nothing while the config still looks correct.
 """
 
+import re
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -223,3 +224,81 @@ def test_better_auth_is_never_grouped(directory, name, group):
         f"26-package diff, that locked out every existing account on deploy. Add "
         f'`exclude-patterns: ["{_MUST_ARRIVE_ALONE}"]` to this group.'
     )
+
+
+# Base images (#818). `python:3.13-slim` and `node:24-alpine` floated: each build
+# took whatever the tag pointed at that day, unseen and unscanned. The
+# Dockerfiles now name a digest, and these entries are how a rebuilt base image
+# reaches them: as a pull request, on which build-images.yml scans the result.
+DOCKERFILES = {"/backend": "python", "/frontend": "node"}
+_FROM = re.compile(r"^FROM\s+(\S+)", re.M)
+
+
+def _external_bases(directory):
+    """The images a Dockerfile starts from, leaving out its own earlier stages."""
+    text = (REPO / directory.lstrip("/") / "Dockerfile").read_text()
+    stages = set(re.findall(r"^FROM\s+\S+\s+AS\s+(\S+)", text, re.M))
+    return [ref for ref in _FROM.findall(text) if ref not in stages]
+
+
+@pytest.mark.parametrize("directory", DOCKERFILES)
+def test_each_image_has_a_docker_entry(directory):
+    entries = [e for e in UPDATES if e["package-ecosystem"] == "docker" and e["directory"] == directory]
+
+    assert len(entries) == 1, f"expected one docker entry for {directory}, found {len(entries)}"
+
+
+@pytest.mark.parametrize(("directory", "image"), DOCKERFILES.items())
+def test_each_base_image_is_one_dependabot_can_read_and_is_pinned_to_a_digest(directory, image):
+    bases = _external_bases(directory)
+
+    assert any(ref.startswith(f"{image}:") for ref in bases), f"{directory}/Dockerfile does not start from {image}"
+    for ref in bases:
+        # Measured (#818): the docker updater finds no dependency at all in
+        # `FROM python:${PYTHON_VERSION}`, so an entry pointed at it updates nothing.
+        assert "$" not in ref, f"{ref}: Dependabot does not resolve a build argument in FROM"
+        assert re.fullmatch(r"[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}", ref), f"{ref}: name a tag and a digest"
+        assert ":latest" not in ref, f"{ref}: `latest` is not a version"
+
+
+@pytest.mark.parametrize("directory", DOCKERFILES)
+def test_nothing_is_copied_out_of_an_image_the_dockerfile_does_not_pin(directory):
+    """#819: the backend copied the uv binary `--from=ghcr.io/astral-sh/uv:latest`, whatever
+    that was on the day. An image has to be named in a FROM line, where the guard above
+    and Dependabot both see it; `--from=` may only name one of the Dockerfile's own stages."""
+    text = (REPO / directory.lstrip("/") / "Dockerfile").read_text()
+    stages = set(re.findall(r"^FROM\s+\S+\s+AS\s+(\S+)", text, re.M))
+    sources = re.findall(r"--from=(\S+)", text)
+
+    assert sources, f"{directory}/Dockerfile copies from no stage; this guard is vacuous"
+    assert not [s for s in sources if s not in stages], f"copied from outside the Dockerfile's stages: {sources}"
+
+
+def test_uv_is_pinned_and_waits_out_the_cooldown_like_every_other_tool():
+    """uv is a third party's release, unlike the base images' own rebuilds, so a new one waits
+    the fourteen days this file gives every ecosystem that has no semver-specific keys."""
+    # Docker Hub's copy on purpose. Measured with the real updater (#819): for the same image
+    # on ghcr.io it logs "Cooldown was not applied", because that registry reports no
+    # publication dates, and the stanza below would be decoration.
+    assert any(ref.startswith("astral/uv:") for ref in _external_bases("/backend"))
+    entry = next(e for e in UPDATES if e["package-ecosystem"] == "docker" and e["directory"] == "/backend")
+    cooldown = entry.get("cooldown") or {}
+
+    assert cooldown.get("default-days") == 14
+    assert "astral/uv" in (cooldown.get("include") or []), cooldown
+    assert not any("python" in name for name in cooldown.get("include") or []), "a base image refresh does not wait"
+
+
+@pytest.mark.parametrize(("directory", "image"), DOCKERFILES.items())
+def test_the_language_version_is_not_moved_by_a_base_image_update(directory, image):
+    """Python 3.13 and Node 24 are also named in pyproject.toml, package.json and CI. Only the
+    digest and the patch level may arrive from here."""
+    entry = next(e for e in UPDATES if e["package-ecosystem"] == "docker" and e["directory"] == directory)
+    ignored = {
+        update
+        for rule in entry.get("ignore") or []
+        if rule.get("dependency-name") == image
+        for update in rule.get("update-types") or []
+    }
+
+    assert {"version-update:semver-major", "version-update:semver-minor"} <= ignored, ignored

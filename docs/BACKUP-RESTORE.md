@@ -1,0 +1,200 @@
+# Backup and restore
+
+How Auto Author's data is backed up, how to restore it whole or one book at a
+time, and the record of restore drills (#822). Staging is the only environment
+today; a production box follows the same procedure with its own buckets.
+
+## What is backed up, and where
+
+| Data | Where it lives | Backup | RPO |
+|------|----------------|--------|-----|
+| App database (users, books, questions, answers, billing state) | MongoDB Atlas (`MONGODB_URI`, `DATABASE_NAME` in the box `.env`) | Nightly `mongodump` to the private **backups bucket** | about 24 h |
+| Uploads (book covers, avatars) | The **uploads bucket** (`AWS_S3_BUCKET` in the box `.env`) | S3 versioning on the bucket itself | 0 (every overwrite and delete keeps the old version for 30 days) |
+| Box configuration (`/opt/auto-author/.env`) | The box | Not backed up here: the workflows that write it keep five `.env.bak.*` copies; values are re-creatable from their providers | n/a |
+
+**Atlas tier and PITR.** The cluster's tier is not recorded in this repo and the
+backup does not depend on it (decision on #822, 2026-11-09). Atlas Cloud Backup
+and continuous point-in-time restore exist only on dedicated tiers (M10 and up);
+shared and flex tiers have no PITR. Whatever the tier, the nightly dump below is
+the restore path, and it is the one the drills test. If the cluster moves to a
+dedicated tier, PITR becomes a second, finer-grained option; record it here.
+
+## The two buckets
+
+Both are in the region in the box's `AWS_REGION` / `BACKUP_AWS_REGION`, with
+versioning on and default SSE-S3 encryption.
+
+**Uploads bucket.** The backend writes `cover_images/` and `profile_pictures/`
+and returns plain `https://<bucket>.s3.<region>.amazonaws.com/<key>` URLs, so
+those two prefixes are publicly readable through a bucket policy (ACLs stay
+blocked). Nothing else in the bucket is public. Lifecycle: noncurrent versions
+expire after 30 days; incomplete multipart uploads are aborted after 1 day.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "PublicReadUploads",
+    "Effect": "Allow",
+    "Principal": "*",
+    "Action": "s3:GetObject",
+    "Resource": [
+      "arn:aws:s3:::UPLOADS_BUCKET/cover_images/*",
+      "arn:aws:s3:::UPLOADS_BUCKET/profile_pictures/*"
+    ]
+  }]
+}
+```
+
+Public access block on it: `BlockPublicAcls`, `IgnorePublicAcls` on;
+`BlockPublicPolicy`, `RestrictPublicBuckets` off (the policy above needs them off).
+
+**Backups bucket.** Fully private (all four public access blocks on). Lifecycle
+on `mongo/`: current objects expire after 35 days, noncurrent versions after 7
+days; incomplete multipart uploads are aborted after 1 day.
+
+## IAM users
+
+Two users, one per job, each with an inline policy and one access key.
+
+`auto-author-<env>-app` (keys in the box `.env` as `AWS_ACCESS_KEY_ID` /
+`AWS_SECRET_ACCESS_KEY`; the backend uses them):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+     "Resource": "arn:aws:s3:::UPLOADS_BUCKET/*"},
+    {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::UPLOADS_BUCKET"}
+  ]
+}
+```
+
+`auto-author-<env>-backup` (keys in `/opt/auto-author/backup.env`, root-only;
+the cron job uses them). It can write and read dumps but **cannot delete**, so a
+compromised box cannot erase the history; an overwrite only adds a version.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject"],
+     "Resource": "arn:aws:s3:::BACKUPS_BUCKET/mongo/*"},
+    {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::BACKUPS_BUCKET",
+     "Condition": {"StringLike": {"s3:prefix": ["mongo/*"]}}}
+  ]
+}
+```
+
+The backup keys are deliberately **not** in the app `.env`: the backend gets
+that file wholesale (`env_file:`), and it has no reason to hold a key to the
+backups.
+
+## The nightly backup
+
+`scripts/backup/mongo_backup.sh`, installed on the box as:
+
+```bash
+install -d -m 700 /opt/auto-author/backup
+install -m 700 scripts/backup/mongo_backup.sh scripts/backup/restore_drill.sh /opt/auto-author/backup/
+install -m 600 scripts/backup/lib.sh scripts/backup/s3_object.py scripts/backup/book_bundle.py /opt/auto-author/backup/
+install -m 644 scripts/backup/auto-author-backup.cron /etc/cron.d/auto-author-backup
+```
+
+`/opt/auto-author/backup.env` (mode 600, root):
+
+```
+BACKUP_S3_BUCKET=<backups bucket>
+BACKUP_AWS_REGION=<region>
+BACKUP_AWS_ACCESS_KEY_ID=<backup user key id>
+BACKUP_AWS_SECRET_ACCESS_KEY=<backup user secret>
+# optional: BACKUP_PREFIX=mongo/   BACKUP_LOCAL_KEEP=3
+```
+
+Every night at 09:30 UTC (02:30 Phoenix) it:
+
+1. reads `MONGODB_URI` and `DATABASE_NAME` from the app `.env` without
+   evaluating it, and writes the URI to a root-only mongo tools `--config` file
+   so it never appears in a process's arguments;
+2. runs `mongodump --archive --gzip` in a throwaway `mongo:8.0` container;
+3. uploads the archive to `s3://<backups>/mongo/<db>/<yyyy>/<mm>/<dd>/<db>-<stamp>.archive.gz`
+   with boto3 from the image the backend is running, and checks the stored size;
+4. writes `/var/backups/auto-author/last-success` (`<stamp> <key> <bytes>`) and
+   keeps the three newest archives on disk.
+
+Log: `/var/log/auto-author-backup.log`. A run by hand:
+`/opt/auto-author/backup/mongo_backup.sh`. Health check:
+`cat /var/backups/auto-author/last-success` should show today's (UTC) date.
+
+Nothing alerts on a failed night yet; the date in `last-success` is the signal.
+
+## Full restore into a scratch database (the drill)
+
+```bash
+/opt/auto-author/backup/restore_drill.sh            # newest dump
+/opt/auto-author/backup/restore_drill.sh <s3-key>   # a given one
+```
+
+It downloads the dump, restores it into a scratch `mongod` container on its own
+Docker network (no published port), compares per-collection counts with the live
+database (read-only; live keeps moving, so small drift is expected, and a
+collection with data live but nothing restored fails the drill), pulls the most
+recently edited book back out as a bundle, prints the timings, and removes the
+container, network and every downloaded file. It never writes to the live
+database.
+
+To restore the whole database for real, run the same steps by hand and point
+`mongorestore` at the target cluster instead of the scratch container. **Stop the
+backend and the frontend first** (`docker compose ... stop backend frontend`):
+the frontend's better-auth writes sign-ups, password changes and sessions straight
+to MongoDB, so either one left running races the restore. Restore into an empty
+database or with `--drop`, which replaces each collection, then start both again
+(`docker compose ... up -d`, with `IMAGE_TAG` and `ENVIRONMENT` exported as in
+docs/STAGING-DEPLOYMENT.md).
+
+## Single-book or single-user restore
+
+A book's data is its `books` document, the `questions` with its `book_id`, and the
+`question_responses` and `question_ratings` of those questions.
+`scripts/backup/book_bundle.py` extracts exactly that from a restored scratch
+database and can upsert it back into live by `_id`, leaving every other document
+alone:
+
+1. Run the drill steps up to the restore (or keep the scratch container by
+   commenting out the cleanup trap).
+2. `python book_bundle.py extract <book_id> /drill/book.json` with `SCRATCH_URI`,
+   `LIVE_URI` and `DATABASE_NAME` set, in the backend image on the scratch
+   network (see `pyrun` in `restore_drill.sh`).
+3. Check the printed counts, then `python book_bundle.py apply /drill/book.json`.
+   If a question was regenerated and answered again after the backup, `apply`
+   stops before writing anything and counts the newer live answers that would
+   collide (responses and ratings allow one per question and user). Rerun with
+   `--replace-conflicts` to replace them with the backed-up ones.
+
+For one user, restore their `users` document, their better-auth sign-in
+records, and each of their books the same way (`books.owner_id` is the user's
+auth id). Deleting a user (`delete_better_auth_identity` in
+`backend/app/db/user.py`) also removes their `account` rows (the credential
+account holds the password hash; OAuth links live there too) and their
+`twoFactor` row, so without those the restored user cannot sign in. Upsert, by
+`_id`, every `account` and `twoFactor` document whose `userId` is the user's id
+(better-auth stores it as an ObjectId; match the string form too). Leave
+`session` and `verification` alone: the user signs in fresh.
+
+## Restoring an upload
+
+Uploads are versioned, so a deleted or overwritten cover or avatar comes back by
+copying the previous version over the current one:
+
+```bash
+aws s3api list-object-versions --bucket <uploads> --prefix cover_images/<file>
+aws s3api copy-object --bucket <uploads> --key cover_images/<file> \
+  --copy-source "<uploads>/cover_images/<file>?versionId=<version>"
+```
+
+## Drill log
+
+| Date (UTC) | Environment | Dump | Download | Restore | RTO | Result |
+|------------|-------------|------|----------|---------|-----|--------|
+| 2026-11-30 | staging (`sha-cdc6bf4`) | `auto_author-staging-20261130T073422Z.archive.gz`, 49,145 B | 4 s | 5 s | 9 s | Pass: all 14 collections match live, one-book extract restored, scratch container, network and volumes removed |

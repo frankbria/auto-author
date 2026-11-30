@@ -1,7 +1,7 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import field_validator, Field, ValidationInfo
 from dotenv import dotenv_values
-from typing import List, Union
+from typing import ClassVar, List, Union
 import hashlib
 import logging
 import os
@@ -66,6 +66,11 @@ def is_published_secret(value: str) -> bool:
 
 
 class Settings(BaseSettings):
+    # Every field that holds a credential, or an address that can carry one, is
+    # declared with repr=False: the model's repr prints field values, and a
+    # failure that rendered `settings` printed live keys (#930).
+    # tests/test_core/test_settings_repr.py enforces it by field name.
+
     # Required, but defaulted to None and validated: a plain required field's
     # "missing" error prints every other setting (Mongo URI, API keys) as its
     # input_value into the startup log.
@@ -89,8 +94,8 @@ class Settings(BaseSettings):
         return v.lower()
 
     # MongoDB connection - MONGODB_URI takes precedence over DATABASE_URL
-    MONGODB_URI: str = ""  # Standard env var name (e.g., for Atlas)
-    DATABASE_URL: str = "mongodb://localhost:27017"  # Fallback/legacy
+    MONGODB_URI: str = Field("", repr=False)  # Standard env var name (e.g., for Atlas)
+    DATABASE_URL: str = Field("mongodb://localhost:27017", repr=False)  # Fallback/legacy
     DATABASE_NAME: str = "auto_author_test"
 
     @property
@@ -100,8 +105,8 @@ class Settings(BaseSettings):
     # OpenAI key. OPENAI_API_KEY is the canonical/standard name (matches the
     # GitHub env secret); OPENAI_AUTOAUTHOR_API_KEY is the legacy app-specific
     # name kept for backward compatibility. Use `settings.openai_api_key`.
-    OPENAI_API_KEY: str = ""
-    OPENAI_AUTOAUTHOR_API_KEY: str = "test-key"  # Default for testing
+    OPENAI_API_KEY: str = Field("", repr=False)
+    OPENAI_AUTOAUTHOR_API_KEY: str = Field("test-key", repr=False)  # Default for testing
 
     @property
     def openai_api_key(self) -> str:
@@ -120,12 +125,19 @@ class Settings(BaseSettings):
     # LONG_OUTPUT (drafts, TOC). The token caps clamp each class's requests so
     # a model with a smaller output limit isn't sent a max_tokens it rejects.
     # The defaults reproduce the pre-#917 requests exactly.
-    AI_BASE_URL: str = ""
-    AI_API_KEY: str = ""
-    AI_MODEL_DEFAULT: str = "gpt-4"
+    # The privacy policy names OpenAI as the AI subprocessor and describes its
+    # API terms on training and retention (#788). Pointing AI_BASE_URL at another
+    # provider means updating subprocessors.ts and section 4 of /privacy; no test
+    # can see a deploy-time value.
+    AI_BASE_URL: str = Field("", repr=False)
+    AI_API_KEY: str = Field("", repr=False)
+    AI_MODEL_DEFAULT: str = "gpt-4o"  # gpt-4 is retired: OpenAI answers 404 model_not_found (#1205)
     AI_MODEL_LONG_OUTPUT: str = "gpt-4o"
     AI_MAX_OUTPUT_TOKENS_DEFAULT: int = Field(default=4000, ge=1)
     AI_MAX_OUTPUT_TOKENS_LONG: int = Field(default=8000, ge=1)
+    # Reasoning models spend part of max_tokens on hidden reasoning. This is
+    # added to every flow's budget before the caps above clamp it (#925).
+    AI_REASONING_HEADROOM_TOKENS: int = Field(default=0, ge=0)
 
     # Better Auth Settings
     # CRITICAL: BETTER_AUTH_SECRET must be set in .env file
@@ -134,11 +146,10 @@ class Settings(BaseSettings):
     BETTER_AUTH_SECRET: str = Field(
         default="test-secret-for-ci-minimum-32-characters-long-safe-for-testing",
         min_length=32,
-        description="JWT signing secret - MUST be strong random value, minimum 32 characters"
+        repr=False,
+        description="better-auth session-cookie signing secret - MUST be strong random value, minimum 32 characters"
     )
-    BETTER_AUTH_URL: str = "http://localhost:3000"  # Base URL of the application
-    BETTER_AUTH_ISSUER: str = "better-auth"  # Issuer identifier for JWT tokens
-    JWT_ALGORITHM: str = "HS256"  # Changed from RS256 (Clerk) to HS256 (better-auth)
+    BETTER_AUTH_URL: str = Field("http://localhost:3000", repr=False)  # Base URL of the application
 
     # API Settings
     API_V1_PREFIX: str = "/api/v1"
@@ -162,7 +173,7 @@ class Settings(BaseSettings):
     # (#173) throttled it into perpetual red. These accounts skip the limiter /
     # quota / entitlement gate — FENCED to non-production so it can never loosen
     # limits on the real product (see _is_exempt_e2e_user in dependencies.py).
-    E2E_EXEMPT_EMAILS: str = ""
+    E2E_EXEMPT_EMAILS: str = Field("", repr=False)
 
     # ge=1: range(max_retries) with 0 or a negative value never enters the loop,
     # so _retry_with_backoff returns None implicitly and the caller AttributeErrors
@@ -170,6 +181,10 @@ class Settings(BaseSettings):
     # fail loudly — it just holds the request open past any sane client timeout
     # while occupying a worker. Both ends fail at config load instead (#352).
     AI_MAX_RETRIES: int = Field(default=3, ge=1, le=10)
+    # Per attempt, in seconds. The SDK's own default is 600, and the call
+    # holds a thread on the shared executor for as long as it waits (#799).
+    # 120 leaves room for a long draft; the retries multiply it.
+    AI_REQUEST_TIMEOUT_SECONDS: float = Field(default=120, gt=0, le=600)
 
     # Max times a single question may be regenerated (per-question abuse cap,
     # complementing the endpoint rate limit)
@@ -180,8 +195,15 @@ class Settings(BaseSettings):
     # endpoint returns 429. A limit <= 0 disables that window. `restricted` (and
     # any unknown plan) gets no allowance at all — see entitlements.ai_quota_for_plan.
     AI_QUOTA_ENABLED: bool = True
-    AI_QUOTA_FREE_DAILY: int = 10
-    AI_QUOTA_FREE_MONTHLY: int = 100
+    # Free is a trial (owner decision 2026-10-28): AI_QUOTA_FREE_TOTAL
+    # generations for the life of the account, never reset, and an AI draft for
+    # AI_QUOTA_FREE_DRAFT_CHAPTERS chapters. Enough for a summary, a TOC and one
+    # chapter's interview and draft; not enough for a book. Its daily and
+    # monthly windows are off, so a trial user can try it all in one sitting.
+    AI_QUOTA_FREE_TOTAL: int = 30
+    AI_QUOTA_FREE_DRAFT_CHAPTERS: int = 1
+    AI_QUOTA_FREE_DAILY: int = 0
+    AI_QUOTA_FREE_MONTHLY: int = 0
     AI_QUOTA_PRO_DAILY: int = 50
     AI_QUOTA_PRO_MONTHLY: int = 500
 
@@ -203,15 +225,53 @@ class Settings(BaseSettings):
     EXPORT_MAX_WORKERS: int = 2
 
     # AWS Settings (Optional - for transcription and storage)
-    AWS_ACCESS_KEY_ID: str = ""
-    AWS_SECRET_ACCESS_KEY: str = ""
+    AWS_ACCESS_KEY_ID: str = Field("", repr=False)
+    AWS_SECRET_ACCESS_KEY: str = Field("", repr=False)
     AWS_REGION: str = "us-east-1"
     AWS_S3_BUCKET: str = ""
 
     # Cloudinary Settings (Optional - for image storage)
     CLOUDINARY_CLOUD_NAME: str = ""
-    CLOUDINARY_API_KEY: str = ""
-    CLOUDINARY_API_SECRET: str = ""
+    CLOUDINARY_API_KEY: str = Field("", repr=False)
+    CLOUDINARY_API_SECRET: str = Field("", repr=False)
+
+    # What each storage provider needs. Cloudinary first: it is the better fit for images.
+    _STORAGE_FIELDS: ClassVar[dict] = {
+        "cloudinary": ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"),
+        "s3": ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_S3_BUCKET"),
+    }
+
+    @property
+    def storage_provider(self) -> str:
+        """Where uploads go: "cloudinary", "s3" or "local" (#806).
+
+        The one place this is decided; the upload service and the static mount
+        both ask here. A provider counts only with every one of its fields set,
+        so half a configuration is local disk, and ``storage_fields_missing``
+        says which half is absent.
+        """
+        for provider, fields in self._STORAGE_FIELDS.items():
+            if all(getattr(self, field) for field in fields):
+                return provider
+        return "local"
+
+    @property
+    def storage_setup_help(self) -> str:
+        """What to set to get off local disk, for an error an operator will read."""
+        providers = " or ".join(", ".join(fields) for fields in self._STORAGE_FIELDS.values())
+        missing = self.storage_fields_missing
+        return f"Set {providers}." + (f" Not set: {', '.join(missing)}." if missing else "")
+
+    @property
+    def storage_fields_missing(self) -> List[str]:
+        """The unset fields of any provider that has some of its fields set."""
+        return [
+            field
+            for fields in self._STORAGE_FIELDS.values()
+            if any(getattr(self, f) for f in fields)
+            for field in fields
+            if not getattr(self, field)
+        ]
 
     # Stripe billing (issues #220/#221). STRIPE_WEBHOOK_SECRET verifies webhook
     # payloads (raw-body HMAC); unset => POST /webhooks/stripe fails closed
@@ -219,18 +279,32 @@ class Settings(BaseSettings):
     # (app.core.entitlements.resolve_plan_for_price). STRIPE_SECRET_KEY is the
     # API key (dashboard -> Developers -> API keys) used by checkout (#221);
     # unset => POST /billing/checkout fails closed with 503.
-    STRIPE_WEBHOOK_SECRET: str = ""
+    # False says this deployment sells nothing, on purpose. /health then reports
+    # billing as "disabled" instead of failing production for missing Stripe
+    # values (#807). It does not switch the billing routes off.
+    BILLING_ENABLED: bool = True
+    STRIPE_WEBHOOK_SECRET: str = Field("", repr=False)
     STRIPE_PRICE_ID_PRO: str = ""
-    STRIPE_SECRET_KEY: str = ""
+    STRIPE_SECRET_KEY: str = Field("", repr=False)
     # Stripe Tax on checkout (#783). Off by default: Stripe rejects every
     # checkout with automatic_tax on an account where Stripe Tax isn't activated,
     # so the operator turns this on after registering tax settings in Stripe.
     STRIPE_AUTOMATIC_TAX: bool = False
+    # Stripe Managed Payments, Stripe (as Link) selling as merchant of record
+    # (#1234). Sent as managed_payments.enabled on every checkout either way, so
+    # the account's Dashboard default never decides it: that default broke
+    # checkout once. On, it supersedes STRIPE_AUTOMATIC_TAX (Stripe handles the
+    # tax). Turn it on only once Managed Payments is activated in the Dashboard
+    # and the product carries an eligible tax code, or Stripe rejects checkout.
+    STRIPE_MANAGED_PAYMENTS: bool = False
 
     # Error tracking (issue #334). Unset => Sentry is inert (no events sent), so
     # CI/local/tests get no new behavior. Set the DSN secret in staging/prod to
     # route unhandled 500s (and frontend errors) to Sentry instead of PM2 stdout.
-    SENTRY_DSN: str = ""
+    SENTRY_DSN: str = Field("", repr=False)
+    # The commit the image was built from, baked in by the image build, and the
+    # Sentry release (#808). Not something an operator sets.
+    GIT_SHA: str = ""
 
     @field_validator(
         "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_ID_PRO", "STRIPE_SECRET_KEY", mode="before"
@@ -239,6 +313,17 @@ class Settings(BaseSettings):
     def strip_stripe_values(cls, v):
         # A trailing newline from `.env`/`$(cat secret)` would make every
         # webhook fail signature verification with no obvious cause.
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator(
+        "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET",
+        "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_S3_BUCKET",
+        mode="before",
+    )
+    @classmethod
+    def strip_storage_values(cls, v):
+        """A quoted space or a trailing newline is not a value (#806): it would
+        count as a configured provider and get past the production check."""
         return v.strip() if isinstance(v, str) else v
 
     @field_validator("SENTRY_DSN", mode="before")

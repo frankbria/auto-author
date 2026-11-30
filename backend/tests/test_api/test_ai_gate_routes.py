@@ -23,9 +23,12 @@ The denial tests use a nonexistent book id on purpose: both gates are route-leve
 dependencies, so they fire before the handler ever looks the book up.
 """
 
+from datetime import datetime, timezone
+
 import pytest
 
 from app.core.config import settings
+from app.db.usage import increment_usage
 from app.schemas.errors import ErrorCode
 from tests.route_introspection import route_dependency_calls, shared_dependency_call
 
@@ -78,6 +81,14 @@ AI_GATED_ROUTES = [
 ]
 
 assert len(AI_GATED_ROUTES) == 10
+
+# Plan-gated routes that make no AI call, so carry the entitlement gate but not
+# the quota: book export is Pro (the free trial can't produce a book, owner
+# decision 2026-10-28). Their 402 is covered in test_free_trial_limits.py.
+PLAN_GATED_NON_AI_ROUTES = {
+    ("GET", f"/api/v1/books/{{book_id}}/export/{fmt}")
+    for fmt in ("pdf", "docx", "epub", "markdown")
+}
 
 # (method, path) view, for the route-keyed lookups and the denial parametrize.
 AI_ROUTE_KEYS = [(method, path) for method, path, _ in AI_GATED_ROUTES]
@@ -197,7 +208,7 @@ class TestAIGateWiringCompleteness:
             if quota in calls
             or any(getattr(c, "__name__", "") == ENTITLEMENT_DEP_NAME for c in calls)
         }
-        unexpected = gated - set(AI_ROUTE_KEYS)
+        unexpected = gated - set(AI_ROUTE_KEYS) - PLAN_GATED_NON_AI_ROUTES
         assert not unexpected, (
             "Found AI-gated routes not accounted for in AI_GATED_ROUTES: "
             f"{sorted(unexpected)}. Add them (and their denial coverage) if "
@@ -264,20 +275,22 @@ class TestQuotaExhaustionPerRoute:
         arm_real_ai_quota(limit=1)
 
         # `plan: free` clears the entitlement gate so the quota is what trips.
-        client = await auth_client_factory(overrides={"plan": "free"})
+        client = await auth_client_factory(
+            overrides={"plan": "free", "auth_id": "quota-per-route"}
+        )
         url = _url(path)
 
-        # The book doesn't exist, so this 404s out of the handler long before any
-        # AI call — yet it still consumes the quota. That is the "metered BEFORE
-        # the spend" guarantee (`dependencies.py::get_ai_usage_quota`) proven by
-        # construction: if the counter only incremented after a successful
-        # generation, this request would leave it at 0 and the next one could
-        # never 429.
+        # A request for a book that does not exist reaches the handler and
+        # costs nothing (#798): it never got near the model.
         first = await client.request(method, url, json={})
         assert first.status_code == 404, (
             f"{method} {path} did not reach the handler on the first call "
             f"(expected 404 for the nonexistent book, got {first.status_code})."
         )
+
+        # Spend today's allowance of one, as a generation would have.
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        assert await increment_usage("quota-per-route", f"day:{today}", 3600) == 1
 
         second = await client.request(method, url, json={})
         assert second.status_code == 429, (

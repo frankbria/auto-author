@@ -9,16 +9,25 @@ endpoints with consistent formatting and detailed debugging information.
 from typing import Optional, List, Dict, Any
 from fastapi import HTTPException, status
 from app.schemas.errors import ErrorCode, ErrorDetail, create_error_response
-from app.services.ai_errors import AIServiceError, AIServiceUnavailableError
+from app.services.ai_errors import (
+    AIInvalidRequestError,
+    AINetworkError,
+    AIRateLimitError,
+    AIServiceError,
+    AIServiceUnavailableError,
+)
 import logging
 import uuid
+
+from app.core.request_context import NO_REQUEST, request_id_var
 
 logger = logging.getLogger(__name__)
 
 
 def generate_request_id() -> str:
-    """Generate a unique request ID for error tracking"""
-    return f"req_{uuid.uuid4().hex[:12]}"
+    """The id of the request being handled (#810), or a new one outside a request."""
+    current = request_id_var.get()
+    return current if current != NO_REQUEST else f"req_{uuid.uuid4().hex[:12]}"
 
 
 def handle_book_not_found(
@@ -158,6 +167,35 @@ def handle_validation_error(
     )
 
 
+def ai_error_http_exception(error: AIServiceError) -> HTTPException:
+    """The response for a failed AI call, the same on every AI route (#802).
+
+    The status follows the kind of failure. The message is the service's own
+    fixed text, never the provider's, which is in the log under the same
+    correlation id. A failure that knows when to come back says so in
+    ``Retry-After`` as well as in the body.
+    """
+    if isinstance(error, AIRateLimitError):
+        status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    elif isinstance(error, (AIServiceUnavailableError, AINetworkError)):
+        status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    elif isinstance(error, AIInvalidRequestError):
+        status_code = status.HTTP_400_BAD_REQUEST
+    else:
+        status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+    return HTTPException(
+        status_code=status_code,
+        detail={
+            "message": error.message,
+            "error_code": error.error_code,
+            "retry_after": error.retry_after,
+            "retryable": error.retryable,
+            "correlation_id": error.correlation_id,
+        },
+        headers={"Retry-After": str(error.retry_after)} if error.retry_after else None,
+    )
+
+
 def handle_question_generation_error(
     error: Exception,
     book_id: str,
@@ -211,7 +249,7 @@ def handle_question_generation_error(
             details=[
                 ErrorDetail(
                     field="book_id",
-                    message=f"Error during question generation: {str(error)}",
+                    message="Error during question generation",
                     value=book_id
                 ),
                 ErrorDetail(
@@ -365,7 +403,7 @@ def handle_response_save_error(
         details=[
             ErrorDetail(
                 field="question_id",
-                message=f"Error saving response: {str(error)}",
+                message="Error saving response",
                 value=question_id
             )
         ],
@@ -421,7 +459,7 @@ def handle_rating_save_error(
         details=[
             ErrorDetail(
                 field="question_id",
-                message=f"Error saving rating: {str(error)}",
+                message="Error saving rating",
                 value=question_id
             )
         ],
@@ -443,6 +481,7 @@ def handle_entitlement_denied(
     feature: str,
     plan: str,
     request_id: Optional[str] = None,
+    message: Optional[str] = None,
 ) -> HTTPException:
     """Create HTTPException for an entitlement denial (issue #174, P0.2).
 
@@ -454,6 +493,8 @@ def handle_entitlement_denied(
         feature: The AI feature that was requested (e.g. "generate_toc")
         plan: The caller's current plan (e.g. "free", "restricted")
         request_id: Optional request correlation ID
+        message: What to tell the user, when there is more to say than the
+            generic denial (the free trial's limits)
 
     Returns:
         HTTPException with standardized 402 error response
@@ -462,7 +503,7 @@ def handle_entitlement_denied(
 
     error_response = create_error_response(
         error_code=ErrorCode.ENTITLEMENT_REQUIRED,
-        message="Your plan does not include this feature.",
+        message=message or "Your plan does not include this feature.",
         status_code=status.HTTP_402_PAYMENT_REQUIRED,
         details=[
             ErrorDetail(
@@ -508,7 +549,7 @@ def handle_generic_error(
 
     details = [
         ErrorDetail(
-            message=f"Operation failed: {str(error)}",
+            message="Operation failed",
             code=ErrorCode.OPERATION_FAILED.value
         )
     ]

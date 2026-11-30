@@ -34,18 +34,24 @@ if (hasWindow) Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
-// Add a fetch polyfill for tests
-global.fetch = jest.fn().mockImplementation(() =>
-  Promise.resolve({
-    ok: true,
-    json: () => Promise.resolve({}),
-    text: () => Promise.resolve(''),
-    status: 200,
-    statusText: 'OK',
-    headers: new Headers(),
-    clone: function() { return this; }
-  })
-);
+// A request no test asked for is a failure, not a 200 with an empty body (#844).
+// The old default answered `200 {}` to any URL, so a component that fetched the
+// wrong thing, or a test that forgot to stand in for a call, passed on nothing.
+// The call is refused, and the test that made it fails afterwards even if the
+// component swallowed the refusal. A test that expects a request stands in for
+// fetch itself, which replaces this default for that test file.
+const unexpectedFetches: string[] = [];
+global.fetch = jest.fn().mockImplementation((input: RequestInfo | URL) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  unexpectedFetches.push(url);
+  return Promise.reject(new Error(`A test made a request nothing stands in for: ${url}`));
+});
+afterEach(() => {
+  const made = unexpectedFetches.splice(0);
+  if (made.length) {
+    throw new Error(`Requests nothing stands in for (#844): ${made.join(', ')}`);
+  }
+});
 
 // Mock Speech Recognition API
 class MockSpeechRecognition {
@@ -109,12 +115,6 @@ jest.mock('web-vitals', () => ({
   onFCP: jest.fn(),
   onLCP: jest.fn(),
   onTTFB: jest.fn(),
-}), { virtual: true });
-
-// Mock date-fns for DataRecoveryModal tests
-jest.mock('date-fns', () => ({
-  formatDistanceToNow: jest.fn(() => '5 minutes ago'),
-  format: jest.fn((date) => new Date(date).toISOString()),
 }), { virtual: true });
 
 // Mock pointer-capture + scrollIntoView for Radix UI Select components
@@ -271,9 +271,19 @@ jest.mock('@tiptap/react', () => {
   const createMockEditor = (config: any) => {
     let content = config?.content || '';
     const updateHandler = config?.onUpdate;
+    // EditorContent reads the text through this, so the textbox follows every change (#1045).
+    const listeners = new Set<() => void>();
+    const changeContent = (next: string) => {
+      content = next;
+      listeners.forEach((l) => l());
+    };
 
     const mockEditor = {
       // Core properties
+      subscribeToContent: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
       isDestroyed: false,
       isFocused: false,
       isEditable: true,
@@ -322,17 +332,18 @@ jest.mock('@tiptap/react', () => {
           setHorizontalRule: jest.fn(() => ({ run: jest.fn(() => true) })),
           insertContent: jest.fn((newContent: string) => ({
             run: jest.fn(() => {
-              content += newContent;
+              changeContent(content + newContent);
               if (updateHandler) {
                 updateHandler({ editor: mockEditor });
               }
               return true;
             }),
           })),
-          setContent: jest.fn((newContent: string) => ({
+          setContent: jest.fn((newContent: string, options?: { emitUpdate?: boolean }) => ({
             run: jest.fn(() => {
-              content = newContent;
-              if (updateHandler) {
+              changeContent(newContent);
+              // As the real command: an update is emitted unless asked not to (#831).
+              if (updateHandler && options?.emitUpdate !== false) {
                 updateHandler({ editor: mockEditor });
               }
               return true;
@@ -346,15 +357,15 @@ jest.mock('@tiptap/react', () => {
 
       // Direct command access
       commands: {
-        setContent: jest.fn((newContent: string) => {
-          content = newContent;
-          if (updateHandler) {
+        setContent: jest.fn((newContent: string, options?: { emitUpdate?: boolean }) => {
+          changeContent(newContent);
+          if (updateHandler && options?.emitUpdate !== false) {
             updateHandler({ editor: mockEditor });
           }
           return true;
         }),
         insertContent: jest.fn((newContent: string) => {
-          content += newContent;
+          changeContent(content + newContent);
           if (updateHandler) {
             updateHandler({ editor: mockEditor });
           }
@@ -363,7 +374,7 @@ jest.mock('@tiptap/react', () => {
         focus: jest.fn(() => true),
         blur: jest.fn(() => true),
         clearContent: jest.fn(() => {
-          content = '';
+          changeContent('');
           if (updateHandler) {
             updateHandler({ editor: mockEditor });
           }
@@ -423,8 +434,8 @@ jest.mock('@tiptap/react', () => {
       if (originalOnUpdate && editor) {
         // Override the setContent command to also force re-render
         const originalSetContent = editor.commands.setContent;
-        editor.commands.setContent = jest.fn((newContent: string) => {
-          const result = originalSetContent(newContent);
+        editor.commands.setContent = jest.fn((newContent: string, options?: { emitUpdate?: boolean }) => {
+          const result = originalSetContent(newContent, options);
           // Force parent component to re-render after content change
           forceUpdate();
           return result;
@@ -432,12 +443,10 @@ jest.mock('@tiptap/react', () => {
       }
     }, [editor, config?.onUpdate, forceUpdate]);
 
-    // Update content when initialContent changes
-    React.useEffect(() => {
-      if (config?.content && editor.getHTML() !== config.content) {
-        editor.commands.setContent(config.content);
-      }
-    }, [config?.content, editor]);
+    // The real useEditor does not put a changed `content` option into the editor:
+    // a component that wants that calls setContent itself, as ChapterEditor does.
+    // The stand-in used to do it here, with an update event, which made any
+    // component look as if its text had been edited (#831).
 
     return editor;
   });
@@ -445,22 +454,16 @@ jest.mock('@tiptap/react', () => {
   // Mock EditorContent component - render a simple textarea with role="textbox"
   // CRITICAL: This component must trigger onUpdate when user types
   const EditorContent = React.forwardRef(({ editor, className, ...props }: any, ref: any) => {
-    const [value, setValue] = React.useState(editor?.getHTML() || '');
-
-    React.useEffect(() => {
-      if (editor) {
-        setValue(editor.getHTML());
-      }
-    }, [editor]);
+    // The textbox shows the editor's own content, whoever changed it.
+    const value: string = React.useSyncExternalStore(
+      (listener: () => void) => editor?.subscribeToContent?.(listener) ?? (() => {}),
+      () => editor?.getHTML() ?? '',
+      () => '',
+    );
 
     const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-      const newValue = e.target.value;
-      setValue(newValue);
-
-      // CRITICAL FIX: Call setContent which triggers onUpdate callback
-      if (editor?.commands?.setContent) {
-        editor.commands.setContent(newValue);
-      }
+      // Setting the content emits onUpdate, as typing does.
+      editor?.commands?.setContent?.(e.target.value);
     };
 
     return React.createElement('div', {
@@ -543,10 +546,6 @@ jest.mock('@tiptap/starter-kit', () => {
   const starterKit: Record<string, unknown> = jest.fn(() => ({ name: 'starterKit' }));
   starterKit.configure = jest.fn(() => ({ name: 'starterKit' }));
   return starterKit;
-});
-
-jest.mock('@tiptap/extension-underline', () => {
-  return jest.fn(() => ({ name: 'underline' }));
 });
 
 jest.mock('@tiptap/extension-placeholder', () => {

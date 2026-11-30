@@ -138,7 +138,9 @@ def test_parse_npm_audit_filters_below_threshold():
         },
     )
 
-    assert {f.id for f in parse_npm_audit(report)} == {"GHSA-bad"}
+    # The default floor is moderate since #820; it was high, which hid GHSA-mid.
+    assert {f.id for f in parse_npm_audit(report)} == {"GHSA-mid", "GHSA-bad"}
+    assert {f.id for f in parse_npm_audit(report, min_severity="high")} == {"GHSA-bad"}
     assert {f.id for f in parse_npm_audit(report, min_severity="low")} == {
         "GHSA-low",
         "GHSA-mid",
@@ -343,7 +345,9 @@ def test_main_fails_on_a_new_advisory(audit_files, capsys):
     assert "PYSEC-1" not in out.split("New advisories")[1]
 
 
-def test_main_resolved_entries_do_not_fail_the_build(audit_files, capsys):
+def test_main_a_resolved_entry_fails_the_build_until_it_is_pruned(audit_files, capsys):
+    """#821. It used to be reported and passed. An entry for an advisory that is gone stays an
+    exemption for that id: the day a downgrade brings the advisory back, the gate says nothing."""
     pip, npm, baseline = audit_files
     baseline.write_text(
         json.dumps(
@@ -353,8 +357,44 @@ def test_main_resolved_entries_do_not_fail_the_build(audit_files, capsys):
 
     rc = main(["--pip-audit", str(pip), "--npm-audit", str(npm), "--baseline", str(baseline)])
 
-    assert rc == 0
-    assert "GHSA-gone" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "GHSA-gone" in out and "prune" in out.lower()
+    assert "PASS" not in out
+
+
+def test_main_an_entry_for_an_ecosystem_that_was_not_scanned_is_not_called_resolved(audit_files, capsys):
+    pip, _, baseline = audit_files
+    baseline.write_text(json.dumps({"pypi": {"PYSEC-1": "why"}, "npm": {"GHSA-1": "why"}}))
+
+    rc = main(["--pip-audit", str(pip), "--baseline", str(baseline)])
+
+    assert rc == 0, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("reason", ["", "   ", None, 7, ["a list is not a reason"]])
+def test_main_an_entry_without_a_reason_fails_the_build(audit_files, capsys, reason):
+    """#821. An id with nothing beside it is an ignore-list. The reason is what lets the next
+    reader decide whether the entry still holds."""
+    pip, npm, baseline = audit_files
+    baseline.write_text(json.dumps({"pypi": {"PYSEC-1": "why"}, "npm": {"GHSA-1": reason}}))
+
+    rc = main(["--pip-audit", str(pip), "--npm-audit", str(npm), "--baseline", str(baseline)])
+
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "GHSA-1" in out and "reason" in out.lower()
+    assert "PASS" not in out
+
+
+def test_main_a_reason_is_required_even_for_an_ecosystem_that_was_not_scanned(audit_files, capsys):
+    pip, _, baseline = audit_files
+    baseline.write_text(json.dumps({"pypi": {"PYSEC-1": "why"}, "npm": {"GHSA-1": ""}}))
+
+    rc = main(["--pip-audit", str(pip), "--baseline", str(baseline)])
+
+    assert rc == 1
+    assert "GHSA-1" in capsys.readouterr().out
 
 
 def test_main_runs_with_only_one_ecosystem(tmp_path, capsys):
@@ -423,3 +463,116 @@ def test_main_write_baseline_emits_current_findings(audit_files, tmp_path):
     written = json.loads(baseline.read_text())
     assert "PYSEC-1" in written["pypi"]
     assert "GHSA-1" in written["npm"]
+
+
+def test_writing_the_baseline_keeps_the_reasons_already_written_and_invents_none(audit_files, capsys):
+    """#821. It used to overwrite every entry with "<package>; fix: …": the reasons someone had
+    written were lost, and what replaced them was not a reason. A new entry is written with no
+    reason, which the gate then refuses until a person supplies one."""
+    pip, npm, baseline = audit_files
+    baseline.write_text(json.dumps({"_comment": "the ledger", "pypi": {"PYSEC-1": "test-only, see #1"}, "npm": {}}))
+    args = ["--pip-audit", str(pip), "--npm-audit", str(npm), "--baseline", str(baseline)]
+
+    assert main(args + ["--write-baseline"]) == 0
+
+    written = json.loads(baseline.read_text())
+    assert written["_comment"] == "the ledger"
+    assert written["pypi"] == {"PYSEC-1": "test-only, see #1"}
+    assert written["npm"] == {"GHSA-1": ""}
+    capsys.readouterr()
+    assert main(args) == 1
+    assert "GHSA-1" in capsys.readouterr().out
+
+
+# --- the severity floor (#820) -----------------------------------------------
+#
+# The floor was `high`, so a moderate advisory in the frontend's tree was never
+# reported: not baselined with a reason, not a failure, simply unseen. dompurify's
+# DOM XSS (low) and fast-uri (moderate) both sat below it until Dependabot moved
+# them. The gate now starts at `moderate`.
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def _npm_file(tmp_path, **severity_by_id):
+    """An `npm audit --json` document with one advisory per keyword: GHSA_x="moderate"."""
+    npm = tmp_path / "npm.json"
+    npm.write_text(
+        json.dumps(
+            _npm_report(
+                **{
+                    f"package-{ghsa}": {
+                        "name": f"package-{ghsa}",
+                        "severity": severity,
+                        "via": [{"url": f"https://github.com/advisories/{ghsa}", "severity": severity}],
+                    }
+                    for ghsa, severity in severity_by_id.items()
+                }
+            )
+        )
+    )
+    return npm
+
+
+def test_a_moderate_advisory_fails_the_gate_without_any_flag(tmp_path, capsys):
+    npm = _npm_file(tmp_path, GHSA_moderate="moderate")
+    baseline = tmp_path / "baseline.json"
+
+    rc = main(["--npm-audit", str(npm), "--baseline", str(baseline)])
+
+    assert rc == 1
+    assert "GHSA_moderate" in capsys.readouterr().out
+
+
+def test_a_low_advisory_is_still_below_the_floor(tmp_path, capsys):
+    npm = _npm_file(tmp_path, GHSA_low="low", GHSA_info="info")
+    baseline = tmp_path / "baseline.json"
+
+    rc = main(["--npm-audit", str(npm), "--baseline", str(baseline)])
+
+    assert rc == 0
+    assert "GHSA_low" not in capsys.readouterr().out
+
+
+def test_writing_the_baseline_keeps_its_moderate_entries(tmp_path):
+    """The file's own header says to regenerate it with --write-baseline. Written at a floor
+    above the one CI checks at, it would drop every moderate entry and CI would fail on them."""
+    npm = _npm_file(tmp_path, GHSA_moderate="moderate", GHSA_high="high")
+    baseline = tmp_path / "baseline.json"
+
+    main(["--npm-audit", str(npm), "--baseline", str(baseline), "--write-baseline"])
+
+    assert set(json.loads(baseline.read_text())["npm"]) == {"GHSA_moderate", "GHSA_high"}
+
+
+def _gate_command_in_ci():
+    import yaml
+
+    workflow = yaml.safe_load((REPO / ".github" / "workflows" / "tests.yml").read_text())
+    scripts = [
+        step["run"]
+        for job in workflow["jobs"].values()
+        for step in job.get("steps") or []
+        if "audit_gate.py" in str(step.get("run", "")) and "--npm-audit" in str(step.get("run", ""))
+    ]
+    assert len(scripts) == 1, f"expected one step that runs the gate on npm's report, found {len(scripts)}"
+    return scripts[0]
+
+
+def test_ci_runs_the_gate_at_the_moderate_floor():
+    import re
+
+    floors = re.findall(r"--min-severity[ =](\S+)", _gate_command_in_ci())
+
+    assert floors == ["moderate"], f"the gate in tests.yml runs with floors {floors}"
+
+
+def test_every_entry_in_the_real_baseline_says_why():
+    """An id with no reason is an ignore-list. The reason is what lets the next reader prune it."""
+    baseline = json.loads((REPO / "security-baseline.json").read_text())
+    entries = {**baseline.get("pypi", {}), **baseline.get("npm", {})}
+
+    # An empty baseline is the goal (reached 2026-10-23), so prove instead that this read the real file
+    assert {"pypi", "npm"} <= baseline.keys(), "this guard is not reading the real baseline"
+    for advisory, reason in entries.items():
+        assert isinstance(reason, str) and len(reason) > 40, f"{advisory}: {reason!r}"

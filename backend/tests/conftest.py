@@ -13,12 +13,59 @@ import pymongo
 # staging/production would otherwise flip the guards the suite asserts on.
 os.environ["ENVIRONMENT"] = "test"
 
+# Uploads in tests go to local disk, whatever a developer's backend/.env sets
+# (#806): the storage provider is decided from settings now, and settings read
+# that file. The process environment wins over it, so empty values here do too.
+for _storage_field in (
+    "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET",
+    "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_S3_BUCKET",
+):
+    os.environ[_storage_field] = ""
+
+# AI tests assert the documented model defaults, whatever a developer's
+# backend/.env sets (#926). The module-level ai_service singleton is built at
+# import and reads these, so reset them before any app module imports it.
+from app.core.legal import TERMS_VERSION
+from app.core.config import Settings, settings as _settings
+
+# Every AI_* field, so a setting added later is reset without editing this list.
+AI_SETTINGS = tuple(name for name in Settings.model_fields if name.startswith("AI_"))
+for _name in AI_SETTINGS:
+    setattr(_settings, _name, Settings.model_fields[_name].default)
+
+
+@pytest.fixture(autouse=True)
+def unset_ai_settings(monkeypatch):
+    """Every AI_* setting at its declared default, whatever the local .env says."""
+    for name in AI_SETTINGS:
+        monkeypatch.setattr(_settings, name, Settings.model_fields[name].default)
+
+
+_AI_SERVICE_ATTRS = ("client", "model", "long_output_model", "max_retries")
+
+
+@pytest.fixture(autouse=True)
+def ai_service_unchanged():
+    """Fail a test that leaves the shared ai_service changed for later tests (#1061).
+
+    Compares identity, so a swapped client fails even when its fields look alike.
+    """
+    from app.services.ai_service import ai_service
+
+    before = {name: getattr(ai_service, name) for name in _AI_SERVICE_ATTRS}
+    yield
+    changed = [n for n in _AI_SERVICE_ATTRS if getattr(ai_service, n) is not before[n]]
+    for name in changed:  # restore first so one leak is one failure, not a cascade
+        setattr(ai_service, name, before[name])
+    assert not changed, f"test leaked ai_service.{', ai_service.'.join(changed)}; use patch.object/monkeypatch"
+
 
 import app.api.dependencies as deps
-from fastapi import Request
-import motor.motor_asyncio
+from fastapi import HTTPException, Request
+from pymongo import AsyncMongoClient
 import app.db.user as users_dao
 import app.db.book as books_dao
+import app.db.book_delete as book_delete_dao
 import app.db.audit_log as audit_log_dao
 import app.db.toc_transactions as toc_transactions
 from app.db import base
@@ -44,7 +91,8 @@ _sync_db = _sync_client.get_default_database()
 _sync_users = _sync_db.get_collection("users")
 _sync_books = _sync_db.get_collection("books")
 _sync_logs = _sync_db.get_collection("audit_logs")
-_sync_sessions = _sync_db.get_collection("sessions")
+# better-auth's own name for it. It was "sessions", a collection nothing writes (#838).
+_sync_sessions = _sync_db.get_collection("session")
 
 async def noop_rate_limiter(request: Request):
     """Shared no-op limiter dependency. Deliberately ONE module-level function
@@ -119,8 +167,13 @@ from datetime import datetime, timezone
 from app.core.security import get_current_user_from_session
 from app.api.endpoints import users as users_endpoint
 from app.api.endpoints import books as books_endpoint
+from app.api.endpoints import book_cover as book_cover_endpoint
+from app.api.endpoints import chapter_questions as chapter_questions_endpoint
+from app.api.endpoints import chapter_ai as chapter_ai_endpoint
 from bson import ObjectId
 from unittest.mock import patch as _mock_patch
+from app.db.user import as_app_user
+from tests.user_docs import user_doc
 
 pytest_plugins = ["pytest_asyncio"]
 
@@ -168,7 +221,7 @@ def arm_real_ai_quota():
     Depends(get_ai_usage_quota()), the override never fires and the test's
     expected 429 fails RED — the same test-trust guarantee #199 gave the limiter.
 
-    The monthly window is disabled so the daily cap alone drives the 429 and the
+    The monthly and trial windows are disabled so the daily cap alone drives the 429 and the
     asserted X-AI-Quota-Period header is deterministic. E2E_EXEMPT_EMAILS is
     forced empty so an exemption configured in the ambient env can't silently
     un-meter the test user (`_is_exempt_e2e_user`).
@@ -183,6 +236,8 @@ def arm_real_ai_quota():
         _mock_patch.object(deps.settings, "AI_QUOTA_ENABLED", True),
         _mock_patch.object(deps.settings, "AI_QUOTA_FREE_MONTHLY", 0),
         _mock_patch.object(deps.settings, "AI_QUOTA_PRO_MONTHLY", 0),
+        # The free trial's lifetime window too: the daily cap alone drives it.
+        _mock_patch.object(deps.settings, "AI_QUOTA_FREE_TOTAL", 0),
         _mock_patch.object(deps.settings, "E2E_EXEMPT_EMAILS", ""),
     ]
     for p in patches:
@@ -221,33 +276,21 @@ def arm_real_ai_quota():
     for key in armed_keys:
         app.dependency_overrides.pop(key, None)
 
-@pytest_asyncio.fixture(scope="function")
-def event_loop():
+@pytest_asyncio.fixture(autouse=False)  # Not autouse - tests must explicitly request this fixture
+async def reinit_db():
     """
-    Create a new event loop for each test function.
-    This ensures Motor async clients have a proper event loop context.
-    """
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    yield loop
-    loop.close()
-
-
-@pytest.fixture(autouse=False)  # Not autouse - tests must explicitly request this fixture
-def motor_reinit_db():
-    """
-    Every test gets its own Motor client bound to a fresh database.
+    Every test gets its own client bound to a fresh database.
     Drops the test DB before & after so you start with a clean slate.
 
-    Note: This is a SYNC fixture (not async) because autouse=True fixtures
-    need to work with both sync and async tests. Using async autouse fixtures
-    with sync tests causes pytest-asyncio to hang.
+    Async so that teardown closes the client on the event loop the test used:
+    an AsyncMongoClient is bound to its first loop and cannot be closed from
+    another one.
     """
     # Drop database before test using sync client
     _sync_client.drop_database(_TEST_DB_NAME)
 
-    # Create async Motor client for test use
-    base._client = motor.motor_asyncio.AsyncIOMotorClient(TEST_MONGO_URI)
+    # Create the async client for test use
+    base._client = AsyncMongoClient(TEST_MONGO_URI)
     base._db = base._client.get_default_database()
 
     # Set up collections
@@ -256,7 +299,11 @@ def motor_reinit_db():
     base.audit_logs_collection = base._db.get_collection("audit_logs")
 
     books_dao.books_collection = base.books_collection
+    book_delete_dao.books_collection = base.books_collection
+    book_delete_dao.users_collection = base.users_collection
     books_dao.users_collection = base.users_collection
+    # delete_book opens its transaction on this client; left as imported it belongs to another event loop (#839).
+    book_delete_dao._client = base._client
     users_dao.users_collection = base.users_collection
     audit_log_dao.audit_logs_collection = base.audit_logs_collection
 
@@ -271,7 +318,7 @@ def motor_reinit_db():
 
     # Drop database after test using sync client
     _sync_client.drop_database(_TEST_DB_NAME)
-    base._client.close()
+    await base._client.close()
 
 
 @pytest.fixture(scope="function")
@@ -296,6 +343,7 @@ def test_user():
         "bio": "I am a test user",
         "role": "user",
         "plan": "free",
+        "terms_version": TERMS_VERSION,  # #1316: the book routers need it
         "created_at": datetime.now(timezone.utc),
         "updated_at": datetime.now(timezone.utc),
         "books": [],
@@ -321,6 +369,7 @@ def fake_user():
         "bio": "I am a fake user",
         "role": "user",
         "plan": "free",
+        "terms_version": TERMS_VERSION,  # #1316: the book routers need it
         "created_at": datetime.now(timezone.utc),
         "updated_at": datetime.now(timezone.utc),
         "books": [],
@@ -332,8 +381,38 @@ def fake_user():
     }
 
 
+def _store_user(user: dict) -> dict:
+    """``user`` stored as better-auth stores it, keyed by its auth_id (#1263),
+    and returned as the app reads it. A second client for the same auth_id is
+    the same account, so its overrides replace the first's."""
+    fields = {k: v for k, v in user.items() if k not in ("_id", "id", "auth_id")}
+    doc = user_doc(user["auth_id"], **fields)
+    _sync_users.replace_one({"_id": doc["_id"]}, doc, upsert=True)
+    return as_app_user(doc)
+
+
+def _signed_in_as(user_map: dict):
+    """The stand-in both client factories put in place of the sign-in check (#838).
+
+    It is as strict as the real one. The cookie must be one a client was given:
+    a missing or unknown cookie is refused, where it used to be signed in as the
+    first user any client was made for. And the user is read from the database
+    on every request, as the real check reads it, so a test that changes or
+    removes the user sees that on its next request.
+    """
+
+    async def _get_user_from_session(request: Request):
+        seeded = user_map.get(request.cookies.get("better-auth.session_token"))
+        user = _sync_users.find_one({"_id": seeded["_id"]}) if seeded else None
+        if not user:
+            raise HTTPException(status_code=401, detail="Not authenticated. Please sign in.")
+        return as_app_user(user)
+
+    return _get_user_from_session
+
+
 @pytest_asyncio.fixture(scope="function")
-async def auth_client_factory(motor_reinit_db, monkeypatch, test_user):
+async def auth_client_factory(reinit_db, monkeypatch, test_user):
     """
     Returns an async function `make_client(overrides: dict = None)`
     that gives you an AsyncClient whose get_current_user_from_session
@@ -347,21 +426,11 @@ async def auth_client_factory(motor_reinit_db, monkeypatch, test_user):
     """
     created_clients = []
     user_map = {}  # Map from session_token to user
-    override_installed = False
 
-    def _seed_user(overrides: dict = None):
-        user = test_user.copy()
-        user["_id"] = ObjectId()  # brand new each time
-        user["id"] = str(user["_id"])
-        if overrides:
-            user.update(overrides)
-        _sync_users.insert_one(user)
-        return user
+    def _seed_user(overrides: dict | None = None):
+        return _store_user({**test_user, **(overrides or {})})
 
     async def make_client(*, overrides: dict = None, auth: bool = True):
-        nonlocal override_installed
-        from fastapi import Request as FastAPIRequest
-
         user = _seed_user(overrides)
 
         async def _noop_audit_request(
@@ -374,8 +443,11 @@ async def auth_client_factory(motor_reinit_db, monkeypatch, test_user):
         ):
             return None
 
-        monkeypatch.setattr(users_endpoint, "audit_request", _noop_audit_request)
-        monkeypatch.setattr(books_endpoint, "audit_request", _noop_audit_request)
+        monkeypatch.setattr(users_endpoint, "audit_after_commit", _noop_audit_request)
+        monkeypatch.setattr(books_endpoint, "audit_after_commit", _noop_audit_request)
+        monkeypatch.setattr(book_cover_endpoint, "audit_after_commit", _noop_audit_request)
+        monkeypatch.setattr(chapter_questions_endpoint, "audit_after_commit", _noop_audit_request)
+        monkeypatch.setattr(chapter_ai_endpoint, "audit_after_commit", _noop_audit_request)
 
         cookies = {}
         if auth:
@@ -385,29 +457,7 @@ async def auth_client_factory(motor_reinit_db, monkeypatch, test_user):
             # Store user in map keyed by session token for multi-user tests
             user_map[session_token] = user
 
-            # Only install the dependency override once
-            # The override reads the session cookie to determine which user to return
-            if not override_installed:
-                async def _get_user_from_session(request: FastAPIRequest = None):
-                    """Return test user based on session cookie (simulating cookie-based auth)."""
-                    if request is None:
-                        # If no request, return the first user in the map
-                        if user_map:
-                            return next(iter(user_map.values()))
-                        return None
-
-                    # Get session token from cookies
-                    session_token = request.cookies.get("better-auth.session_token")
-                    if session_token and session_token in user_map:
-                        return user_map[session_token]
-
-                    # Fallback: return first user (for backward compatibility)
-                    if user_map:
-                        return next(iter(user_map.values()))
-                    return None
-
-                app.dependency_overrides[get_current_user_from_session] = _get_user_from_session
-                override_installed = True
+            app.dependency_overrides[get_current_user_from_session] = _signed_in_as(user_map)
 
             monkeypatch.setattr(
                 users_dao, "get_user_by_auth_id", lambda auth_id: next(
@@ -465,7 +515,7 @@ def test_book(test_user):
 
 
 @pytest_asyncio.fixture(scope="function")
-async def async_client_factory(motor_reinit_db, monkeypatch, test_user):
+async def async_client_factory(reinit_db, monkeypatch, test_user):
     """
     Returns an async function make_client(overrides: dict = None, auth: bool = True)
     that yields an AsyncClient whose get_current_user_from_session always returns test_user
@@ -479,26 +529,21 @@ async def async_client_factory(motor_reinit_db, monkeypatch, test_user):
     """
     created_clients = []
     user_map = {}  # Map from session_token to user
-    override_installed = False
 
-    def _seed_user(overrides: dict | None):
-        user = test_user.copy()
-        user["_id"] = ObjectId()
-        user["id"] = str(user["_id"])
-        if overrides:
-            user.update(overrides)
-        _sync_users.insert_one(user)
-        return user
+    def _seed_user(overrides: dict | None = None):
+        return _store_user({**test_user, **(overrides or {})})
 
     async def make_client(*, overrides: dict | None = None, auth: bool = True):
-        nonlocal override_installed
         user = _seed_user(overrides)
 
         async def _noop_audit(*args, **kwargs):
             return None
 
-        monkeypatch.setattr(users_endpoint, "audit_request", _noop_audit)
-        monkeypatch.setattr(books_endpoint, "audit_request", _noop_audit)
+        monkeypatch.setattr(users_endpoint, "audit_after_commit", _noop_audit)
+        monkeypatch.setattr(books_endpoint, "audit_after_commit", _noop_audit)
+        monkeypatch.setattr(book_cover_endpoint, "audit_after_commit", _noop_audit)
+        monkeypatch.setattr(chapter_questions_endpoint, "audit_after_commit", _noop_audit)
+        monkeypatch.setattr(chapter_ai_endpoint, "audit_after_commit", _noop_audit)
 
         cookies = {}
         if auth:
@@ -510,28 +555,7 @@ async def async_client_factory(motor_reinit_db, monkeypatch, test_user):
             # Store user in map keyed by session token for multi-user tests
             user_map[session_token] = user
 
-            # Only install the dependency override once
-            # The override reads the session cookie to determine which user to return
-            if not override_installed:
-                async def _get_user_from_session(request=None):
-                    """Return test user based on session cookie."""
-                    if request is None:
-                        if user_map:
-                            return next(iter(user_map.values()))
-                        return None
-
-                    # Get session token from cookies
-                    session_token = request.cookies.get("better-auth.session_token")
-                    if session_token and session_token in user_map:
-                        return user_map[session_token]
-
-                    # Fallback: return first user
-                    if user_map:
-                        return next(iter(user_map.values()))
-                    return None
-
-                app.dependency_overrides[get_current_user_from_session] = _get_user_from_session
-                override_installed = True
+            app.dependency_overrides[get_current_user_from_session] = _signed_in_as(user_map)
 
             monkeypatch.setattr(
                 users_dao, "get_user_by_auth_id", lambda auth_id: next(
@@ -564,6 +588,6 @@ async def async_client_factory(motor_reinit_db, monkeypatch, test_user):
     app.dependency_overrides.clear()
 
 
-# REMOVED: clean_db fixture was redundant and conflicting with motor_reinit_db
-# The motor_reinit_db fixture (line 67) already handles database cleanup before/after each test
+# REMOVED: clean_db fixture was redundant and conflicting with reinit_db
+# The reinit_db fixture (line 67) already handles database cleanup before/after each test
 # Having both autouse fixtures caused race conditions and test hangs

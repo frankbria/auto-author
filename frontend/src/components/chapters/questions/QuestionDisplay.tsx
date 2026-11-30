@@ -66,12 +66,16 @@ export default function QuestionDisplay({
   const lastSavedTextRef = useRef('');
   // State for response completion
   const [isCompleted, setIsCompleted] = useState(false);
+  // A completion waiting in the offline queue locks the answer as a completed
+  // one does, so no later draft can follow it and undo it (#873).
+  const [completionQueued, setCompletionQueued] = useState(false);
   // State for word count
   // Derived during render (#584). A pure function of `responseText`, so the
   // effect that mirrored it into state bought an extra render per keystroke
   // and a frame of staleness.
   // State for rating
   const [rating, setRating] = useState(0);
+  const latestRatingRequest = useRef(0);
   // State for retry attempts
   const [retryCount, setRetryCount] = useState(0);
   // State to track last attempted action for proper retry behavior
@@ -104,6 +108,8 @@ export default function QuestionDisplay({
 
     if (question.id) {
       fetchResponse();
+      // Coming back to a question whose completion is still queued (#873).
+      setCompletionQueued(retryQueue.hasPrefix(`complete-${question.id}-`));
     }
 
     // Reset states when question changes
@@ -111,6 +117,7 @@ export default function QuestionDisplay({
       lastSavedTextRef.current = '';
       setResponseText('');
       setIsCompleted(false);
+      setCompletionQueued(false);
       setSaveStatus('idle');
       setSaveError('');
       setRating(0);
@@ -255,6 +262,7 @@ export default function QuestionDisplay({
           queueId,
           () => saveOperation(ResponseStatus.DRAFT),
           {
+            group: question.id,
             onSuccess: () => {
               setSaveStatus('saved');
               setSaveError('');
@@ -306,7 +314,7 @@ export default function QuestionDisplay({
       } else if (errorType === ErrorType.AUTH) {
         errorMessage = 'Authentication error. Please sign in again.';
       } else if (errorType === ErrorType.SERVER) {
-        errorMessage = 'Server error. Our team has been notified. Please try again.';
+        errorMessage = 'Server error. Please try again.';
       } else if (errorType === ErrorType.VALIDATION) {
         errorMessage = 'Invalid response format. Please check your input.';
       }
@@ -372,12 +380,15 @@ export default function QuestionDisplay({
         // Queue the save operation
         const queueId = `complete-${question.id}-${Date.now()}`;
         lastSavedTextRef.current = responseText;
+        setCompletionQueued(true);
         retryQueue.add(
           queueId,
           () => saveOperation(ResponseStatus.COMPLETED),
           {
+            group: question.id,
             onSuccess: () => {
               setIsCompleted(true);
+              setCompletionQueued(false);
               setSaveStatus('saved');
               setSaveError('');
               setLastAction(null); // Clear last action on queued success
@@ -385,6 +396,7 @@ export default function QuestionDisplay({
               setTimeout(() => setSaveStatus(prev => (prev === 'saved' ? 'idle' : prev)), 3000);
             },
             onError: (error) => {
+              setCompletionQueued(false);
               setSaveStatus('error');
               const errorType = classifyError(error);
               const errorMessage = errorType === ErrorType.NETWORK
@@ -428,7 +440,7 @@ export default function QuestionDisplay({
       } else if (errorType === ErrorType.AUTH) {
         errorMessage = 'Authentication error. Please sign in again.';
       } else if (errorType === ErrorType.SERVER) {
-        errorMessage = 'Server error. Our team has been notified. Please try again.';
+        errorMessage = 'Server error. Please try again.';
       }
 
       setSaveError(errorMessage);
@@ -438,20 +450,19 @@ export default function QuestionDisplay({
   };
 
   // Handle rating the question
-  const handleRateQuestion = async (rating: number) => {
-    setRating(rating);
+  const handleRateQuestion = async (newRating: number) => {
+    const previousRating = rating;
+    const request = ++latestRatingRequest.current;
+    setRating(newRating);
 
     try {
-      await bookClient.rateQuestion(
-        bookId,
-        chapterId,
-        question.id,
-        {
-          rating
-        }
-      );
+      await bookClient.rateQuestion(bookId, chapterId, question.id, { rating: newRating });
     } catch (error) {
       console.error('Error rating question:', error);
+      // A newer click owns the rating now; this failure no longer describes it.
+      if (request !== latestRatingRequest.current) return;
+      setRating(previousRating);
+      toast.error({ title: 'Rating not saved', description: 'Please try again.' });
     }
   };
 
@@ -475,7 +486,7 @@ export default function QuestionDisplay({
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-2">
             {getQuestionTypeIcon(question.question_type)}
-            <h2 className="text-xl" id="question-heading">{question.question_type} Question</h2>
+            <h2 className="text-xl capitalize" id="question-heading">{question.question_type} Question</h2>
           </div>
 
           <div className="flex items-center space-x-2">
@@ -534,7 +545,7 @@ export default function QuestionDisplay({
             onChange={handleResponseChange}
             placeholder="Type your response here or use voice input..."
             className="min-h-[200px] min-w-[44px]"
-            disabled={isSaving || isCompleted}
+            disabled={isSaving || isCompleted || completionQueued}
             aria-label="Your response to the question"
           />
 
@@ -635,7 +646,7 @@ export default function QuestionDisplay({
                   variant="outline"
                   size="sm"
                   onClick={handleSaveDraft}
-                  disabled={isSaving || !responseText.trim()}
+                  disabled={isSaving || completionQueued || !responseText.trim()}
                   className="min-h-[44px] min-w-[44px]"
                 >
                   Save Draft
@@ -645,7 +656,7 @@ export default function QuestionDisplay({
                   variant="default"
                   size="sm"
                   onClick={handleMarkCompleted}
-                  disabled={isSaving || !responseText.trim()}
+                  disabled={isSaving || completionQueued || !responseText.trim()}
                   className="min-h-[44px] min-w-[44px]"
                 >
                   Complete Response

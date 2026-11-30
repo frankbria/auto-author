@@ -22,13 +22,11 @@ import pytest
 import time
 from datetime import datetime, timezone
 from typing import Dict, List, Any
-import os
 
 import httpx
 
 
 # Test configuration
-TEST_TIMEOUT = 300  # 5 minutes for full E2E test
 AI_TIMEOUT = 60  # 1 minute for individual AI calls
 
 # Test data
@@ -179,7 +177,7 @@ class SystemE2ETest:
         """Step 5: Get chapters from the book (created with TOC)"""
         self.log_step("Getting chapters from book...")
 
-        response = await self.client.get(f"/api/v1/books/{self.book_id}/chapters?flat=true")
+        response = await self.client.get(f"/api/v1/books/{self.book_id}/chapters/metadata")
         response.raise_for_status()
 
         data = response.json()
@@ -307,9 +305,9 @@ class SystemE2ETest:
         book = book_response.json()
 
         # Verify chapters
-        chapters_response = await self.client.get(f"/api/v1/books/{self.book_id}/chapters")
+        chapters_response = await self.client.get(f"/api/v1/books/{self.book_id}/chapters/metadata")
         chapters_response.raise_for_status()
-        chapters = chapters_response.json()
+        chapters = chapters_response.json()["chapters"]
 
         # Verify content - use the dedicated content endpoint
         content_response = await self.client.get(f"/api/v1/books/{self.book_id}/chapters/{self.chapter_id}/content")
@@ -380,8 +378,16 @@ class SystemE2ETest:
 @pytest.fixture
 def mock_ai_service(monkeypatch):
     """Mock the AI service to return predictable responses"""
-    from app.services.ai_service import AIService
-    from app.api.endpoints import books as books_endpoint
+    from app.services.ai_service import AIService, ai_service
+    from app.api.endpoints import chapter_questions as chapter_questions_endpoint
+    from tests.test_services.openai_autospec import autospec_openai_client
+
+    # Whatever is not stood in for below reaches this provider, never a real one: drafting a
+    # chapter was not, and called whatever key the environment had (#841).
+    monkeypatch.setattr(ai_service, "client", autospec_openai_client(content=(
+        "<p>A habit holds when the first step is small enough to take on a bad day. "
+        "The chapter follows three managers who tried a large change, and one who tried a small one.</p>"
+    )))
 
     # Mock question generation
     async def mock_generate_clarifying_questions(self, *args, **kwargs):
@@ -588,16 +594,11 @@ The key to habit change isn't massive transformation but small, consistent adjus
         }
 
     # Mock the endpoint
-    monkeypatch.setattr(books_endpoint, "generate_chapter_questions", mock_generate_chapter_questions_endpoint)
+    monkeypatch.setattr(chapter_questions_endpoint, "generate_chapter_questions", mock_generate_chapter_questions_endpoint)
 
 
 # Pytest test cases
 @pytest.mark.asyncio
-@pytest.mark.timeout(TEST_TIMEOUT)
-@pytest.mark.skipif(
-    not os.getenv("OPENAI_API_KEY"),
-    reason="Requires OpenAI API key - skipping in CI/CD without key"
-)
 async def test_complete_system_workflow(auth_client_factory, mock_ai_service):
     """Test the complete authoring workflow from book creation to chapter draft"""
     client = await auth_client_factory()

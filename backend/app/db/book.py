@@ -2,12 +2,14 @@
 
 import logging
 
-from .base import books_collection, users_collection, _client, get_collection
+from .base import books_collection, users_collection
+from .user import user_key, was_deleted
+from bson.errors import InvalidId
 from bson.objectid import ObjectId
 from datetime import datetime, timezone
 from typing import Optional, List, Dict
-from motor.motor_asyncio import AsyncIOMotorClientSession
-from .audit_log import create_audit_log
+from .audit_log import audit_after_write
+from .book_delete import delete_all_user_books, delete_book  # noqa: F401  (re-exported, #1144)
 from app.models.book import BookDB
 
 logger = logging.getLogger(__name__)
@@ -33,19 +35,30 @@ async def create_book(book_data: Dict, user_auth_id: str) -> Dict:
         book_obj.id = result.inserted_id
 
         # Associate the book with the user
-        await users_collection.update_one(
-            # Never onto a tombstone (deleted account, #784).
-            {"auth_id": user_auth_id, "deleted_at": {"$exists": False}},
+        attached = await users_collection.update_one(
+            # Never onto an account being deleted (#784).
+            {**user_key(user_auth_id), "deleted_at": {"$exists": False}},
             {"$push": {"book_ids": str(book_obj.id)}},
         )
+        # An insert that lands after delete_user's second cascade (#945) finds
+        # the account marked deleted, or its deleted_users record once the
+        # document is gone: the book has no children or cover yet. Not "no
+        # document": the BYPASS_AUTH test user has none.
+        if not attached.matched_count and (
+            await users_collection.count_documents(
+                {**user_key(user_auth_id), "deleted_at": {"$exists": True}}, limit=1
+            )
+            or await was_deleted(user_auth_id)
+        ):
+            await books_collection.delete_one({"_id": result.inserted_id})
+            raise ValueError("The account was deleted")
 
         # Create audit log entry
-        await create_audit_log(
+        await audit_after_write(
             action="book_create",
             actor_id=user_auth_id,
             target_id=str(book_obj.id),
             resource_type="book",
-            details={"title": book_obj.title},
         )
         return payload
     except Exception:
@@ -60,6 +73,9 @@ async def create_book(book_data: Dict, user_auth_id: str) -> Dict:
 CONTENT_EXCLUDING_PROJECTION = {
     "table_of_contents.chapters.content": 0,
     "table_of_contents.chapters.subchapters.content": 0,
+    # The other two unbounded fields (#1041). No route that walks the chapter list reads them.
+    "summary_history": 0,
+    "question_responses": 0,
 }
 
 
@@ -73,7 +89,7 @@ async def get_book_by_id(book_id: str) -> Optional[Dict]:
     try:
         book = await books_collection.find_one({"_id": ObjectId(book_id)})
         return book
-    except Exception:
+    except (InvalidId, TypeError):  # a malformed id names no book; a DB error is not that (#849)
         return None
 
 
@@ -90,7 +106,55 @@ async def get_book_owner_id(book_id: str) -> Optional[str]:
             {"_id": ObjectId(book_id)}, {"owner_id": 1}
         )
         return book.get("owner_id") if book else None
-    except Exception:
+    except (InvalidId, TypeError):  # a malformed id names no book; a DB error is not that (#849)
+        return None
+
+
+async def get_book_fields(book_id: str, *fields: str) -> Optional[Dict]:
+    """Get a book's ``_id`` and the top-level fields named, and nothing else (#829).
+
+    For a handler that uses the owner and one or two other fields. Naming
+    ``table_of_contents`` brings every chapter's body with it: that is for the
+    routes that return a body. ``None`` for a missing book and for a malformed
+    id, like the lookups above.
+    """
+    try:
+        return await books_collection.find_one(
+            {"_id": ObjectId(book_id)}, {field: 1 for field in fields}
+        )
+    except (InvalidId, TypeError):  # a malformed id names no book; a DB error is not that (#849)
+        return None
+
+
+async def get_book_owner_and_chapter(book_id: str, chapter_id: str) -> Optional[Dict]:
+    """The book's ``_id`` and ``owner_id`` plus ``chapter``: the one chapter named, or ``None`` (#1041).
+
+    The chapter is picked inside the database, so only its own body comes back.
+    Bodies are written at two levels (a chapter, or a subchapter of one: see
+    :func:`apply_chapter_content_update`), so two levels are searched. The found
+    chapter's own subchapters are cut to their ids: the caller counts them and
+    never reads their bodies. ``None`` for a missing book and for a malformed id.
+    """
+    top = "$table_of_contents.chapters"
+    sub = {"$reduce": {"input": {"$ifNull": [top, []]}, "initialValue": [],
+                       "in": {"$concatArrays": ["$$value", {"$cond": [{"$isArray": "$$this.subchapters"}, "$$this.subchapters", []]}]}}}
+    both = {"$concatArrays": [{"$cond": [{"$isArray": top}, top, []]}, sub]}
+    found = {"$filter": {"input": both, "as": "c", "cond": {"$eq": ["$$c.id", chapter_id]}}}
+    try:
+        cursor = await books_collection.aggregate([
+            {"$match": {"_id": ObjectId(book_id)}},
+            {"$project": {"owner_id": 1, "chapter": {"$first": found}}},
+            {"$set": {"chapter.subchapters": {"$cond": [
+                {"$isArray": "$chapter.subchapters"},
+                {"$map": {"input": "$chapter.subchapters", "as": "s", "in": {"id": "$$s.id"}}},
+                "$$REMOVE",
+            ]}}},
+        ])
+        book = next(iter(await cursor.to_list(1)), None)
+        if book and not book.get("chapter"):
+            book["chapter"] = None  # the $set above leaves {} where no chapter matched
+        return book
+    except (InvalidId, TypeError):  # a malformed id names no book; a DB error is not that (#849)
         return None
 
 
@@ -105,7 +169,7 @@ async def get_book_metadata_by_id(book_id: str) -> Optional[Dict]:
             {"_id": ObjectId(book_id)}, CONTENT_EXCLUDING_PROJECTION
         )
         return book
-    except Exception:
+    except (InvalidId, TypeError):  # a malformed id names no book; a DB error is not that (#849)
         return None
 
 
@@ -145,9 +209,10 @@ async def get_books_by_user(
 
 
 async def update_book(
-    book_id: str, book_data: Dict, user_auth_id: str
+    book_id: str, book_data: Dict, user_auth_id: str, return_document: bool = True
 ) -> Optional[Dict]:
-    """Update an existing book"""
+    """Update an existing book. ``return_document`` is pymongo's: pass
+    ``ReturnDocument.BEFORE`` for the document the update replaced."""
     # Add updated_at timestamp
     book_data["updated_at"] = datetime.now(timezone.utc)
 
@@ -155,12 +220,12 @@ async def update_book(
     updated_book = await books_collection.find_one_and_update(
         {"_id": ObjectId(book_id), "owner_id": user_auth_id},  # Only owner can update
         {"$set": book_data},
-        return_document=True,
+        return_document=return_document,
     )
 
     # Create audit log entry if book was found and updated
     if updated_book:
-        await create_audit_log(
+        await audit_after_write(
             action="book_update",
             actor_id=user_auth_id,
             target_id=book_id,
@@ -304,7 +369,7 @@ async def update_book_summary_atomic(
     )
 
     if updated_book:
-        await create_audit_log(
+        await audit_after_write(
             action="book_update",
             actor_id=user_auth_id,
             target_id=book_id,
@@ -313,161 +378,3 @@ async def update_book_summary_atomic(
         )
 
     return updated_book
-
-
-async def delete_book(book_id: str, user_auth_id: str) -> bool:
-    """Delete a book and cascade-delete all of its related data.
-
-    Removes (atomically when MongoDB supports transactions via a replica set,
-    and with a safe children-first ordering otherwise):
-    - chapter access logs, questions, question responses, question ratings
-    - the book document
-    - the book association on the user
-
-    Mirrors the conditional-transaction pattern in ``toc_transactions``. On a
-    non-transactional deployment a mid-cascade failure leaves the book document
-    (deleted last) intact, so it stays discoverable rather than orphaned.
-    """
-    # First check if user owns the book
-    book = await books_collection.find_one(
-        {"_id": ObjectId(book_id), "owner_id": user_auth_id}
-    )
-    if not book:
-        return False
-
-    # Detect replica-set support; multi-document transactions require one.
-    use_transaction = True
-    try:
-        async with await _client.start_session():
-            info = await _client.admin.command("isMaster")
-            use_transaction = info.get("setName") is not None
-    except Exception:
-        use_transaction = False
-
-    try:
-        if use_transaction:
-            async with await _client.start_session() as session:
-                async with session.start_transaction():
-                    counts = await _delete_book_internal(book_id, user_auth_id, session)
-        else:
-            counts = await _delete_book_internal(book_id, user_auth_id, None)
-    except Exception:
-        # Transactional path rolls back; non-transactional path is contained by
-        # children-first ordering (the book document is deleted last).
-        logger.error("Cascade delete failed for book %s", book_id, exc_info=True)
-        raise
-
-    # The book vanished between the ownership check and the delete.
-    if counts is None:
-        return False
-
-    # Only once the delete has committed: a removed file cannot roll back (#785).
-    cover_url = book.get("cover_image_url")
-    thumbnail_url = book.get("cover_thumbnail_url")
-    if cover_url or thumbnail_url:
-        try:
-            from app.services.file_upload_service import FileUploadService
-
-            await FileUploadService().delete_cover_image(cover_url, thumbnail_url)
-        except Exception:
-            logger.error(
-                "Failed to delete cover files for book %s", book_id, exc_info=True
-            )
-
-    # Create audit log entry
-    await create_audit_log(
-        action="book_delete",
-        actor_id=user_auth_id,
-        target_id=book_id,
-        resource_type="book",
-        details={"title": book.get("title", "Untitled"), "cascade_deleted": counts},
-    )
-    return True
-
-
-async def delete_all_user_books(user_auth_id: str) -> int:
-    """Cascade-delete every book the user owns (account deletion, issue #179).
-
-    Reuses ``delete_book`` per book, so each book's questions, responses,
-    ratings and access logs go with it — atomically per book on a replica set.
-    A failure propagates so the caller can abort before touching the user
-    record (children first, parent last). Returns the number of books deleted.
-
-    ponytail: the id list is a snapshot — a book created mid-cascade survives.
-    Benign here (the owner is being deactivated); don't "fix" it with a
-    multi-book transaction, which standalone Mongo doesn't support.
-    """
-    ids = [
-        str(doc["_id"])
-        async for doc in books_collection.find(
-            {"owner_id": user_auth_id}, {"_id": 1}
-        )
-    ]
-    deleted = 0
-    for book_id in ids:
-        if await delete_book(book_id, user_auth_id):
-            deleted += 1
-    return deleted
-
-
-async def _delete_book_internal(
-    book_id: str,
-    user_auth_id: str,
-    session: Optional[AsyncIOMotorClientSession],
-) -> Optional[Dict[str, int]]:
-    """Run the cascade deletes, optionally inside a transaction ``session``.
-
-    Children are deleted first and the book document + user association last, so
-    a non-transactional partial failure leaves the book discoverable. Returns
-    per-collection delete counts, or ``None`` if the book document was already
-    gone (deleted between the ownership check and here).
-    """
-    chapter_access_logs = await get_collection("chapter_access_logs")
-    questions_collection = await get_collection("questions")
-    responses_collection = await get_collection("question_responses")
-    ratings_collection = await get_collection("question_ratings")
-
-    access_logs_result = await chapter_access_logs.delete_many(
-        {"book_id": book_id}, session=session
-    )
-
-    questions = await questions_collection.find(
-        {"book_id": book_id, "user_id": user_auth_id}, session=session
-    ).to_list(length=None)
-    question_ids = [str(q["_id"]) for q in questions]
-
-    responses_deleted = 0
-    ratings_deleted = 0
-    if question_ids:
-        responses_deleted = (
-            await responses_collection.delete_many(
-                {"question_id": {"$in": question_ids}}, session=session
-            )
-        ).deleted_count
-        ratings_deleted = (
-            await ratings_collection.delete_many(
-                {"question_id": {"$in": question_ids}}, session=session
-            )
-        ).deleted_count
-
-    questions_result = await questions_collection.delete_many(
-        {"book_id": book_id, "user_id": user_auth_id}, session=session
-    )
-
-    # Parent last: book document, then the user's book_ids association.
-    result = await books_collection.delete_one(
-        {"_id": ObjectId(book_id)}, session=session
-    )
-    if result.deleted_count == 0:
-        return None
-
-    await users_collection.update_one(
-        {"auth_id": user_auth_id}, {"$pull": {"book_ids": book_id}}, session=session
-    )
-
-    return {
-        "chapter_access_logs": access_logs_result.deleted_count,
-        "questions": questions_result.deleted_count,
-        "question_responses": responses_deleted,
-        "question_ratings": ratings_deleted,
-    }

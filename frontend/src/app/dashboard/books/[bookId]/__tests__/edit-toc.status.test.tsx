@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import EditTOCPage from '../edit-toc/page';
 import { useSession } from '@/lib/auth-client';
 import bookClient from '@/lib/api/bookClient';
@@ -27,6 +27,16 @@ const tocWith = (chapters: unknown[], version?: number) =>
 const chapter = (id: string, title: string, order: number, status: string) => ({
   id, title, description: '', level: 1, order, status, word_count: 10, subchapters: [],
 });
+
+// Deleting is async since #906: a chapter with writing or answers asks first.
+async function deleteChapterAt(index: number, { confirm = false } = {}) {
+  const rows = screen.getAllByTitle('Delete Chapter').length;
+  fireEvent.click(screen.getAllByTitle('Delete Chapter')[index]);
+  if (confirm) {
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete chapter' }));
+  }
+  await waitFor(() => expect(screen.getAllByTitle('Delete Chapter').length).toBeLessThan(rows));
+}
 
 function renderPage() {
   return render(
@@ -88,7 +98,7 @@ describe('Edit TOC page: editing a TOC that has in-progress chapters (#861)', ()
     });
     fireEvent.click(screen.getAllByTitle('Add Subchapter')[0]);
     fireEvent.click(screen.getByRole('button', { name: /add chapter/i }));
-    fireEvent.click(screen.getAllByTitle('Delete Chapter')[2]); // One, its new subchapter, then Two
+    await deleteChapterAt(2, { confirm: true }); // One, its new subchapter, then Two
     expect(screen.getByDisplayValue('New Chapter')).toBeInTheDocument();
     expect(screen.queryByDisplayValue('Two')).not.toBeInTheDocument();
     expect(screen.getByText('In Progress')).toBeInTheDocument();
@@ -108,11 +118,11 @@ describe('Edit TOC page: editing a TOC that has in-progress chapters (#861)', ()
     );
     renderPage();
     await screen.findByDisplayValue('Two');
-    fireEvent.click(screen.getAllByTitle('Delete Chapter')[1]); // Two
+    await deleteChapterAt(1, { confirm: true }); // Two
     fireEvent.click(screen.getByRole('button', { name: /add chapter/i }));
     fireEvent.click(screen.getAllByTitle('Add Subchapter')[0]);
     fireEvent.click(screen.getAllByTitle('Add Subchapter')[0]);
-    fireEvent.click(screen.getAllByTitle('Delete Chapter')[1]); // One's first subchapter
+    await deleteChapterAt(1); // One's first subchapter: added here, empty
     fireEvent.click(screen.getAllByTitle('Add Subchapter')[0]);
 
     fireEvent.click(screen.getByRole('button', { name: /save & continue/i }));
@@ -150,6 +160,18 @@ describe('Edit TOC page: editing a TOC that has in-progress chapters (#861)', ()
     expect(await screen.findByText(/failed to save the table of contents/i)).toBeInTheDocument();
   });
 
+  it('says what to do when the server refuses duplicate chapter ids (#885)', async () => {
+    mockBookClient.updateToc.mockRejectedValue(
+      Object.assign(new Error('Chapter ids must be unique across the table of contents'), { statusCode: 400 })
+    );
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    renderPage();
+    await screen.findByDisplayValue('One');
+    fireEvent.click(screen.getByRole('button', { name: /save & continue/i }));
+    expect(await screen.findByText(/two chapters share an id/i)).toBeInTheDocument();
+    expect(screen.queryByText(/failed to save the table of contents/i)).not.toBeInTheDocument();
+  });
+
   it('shows the empty state for a book with no TOC', async () => {
     mockBookClient.getToc.mockResolvedValue({ toc: null } as never);
     renderPage();
@@ -173,13 +195,13 @@ describe('Edit TOC page: optimistic lock (#750)', () => {
     expect(mockBookClient.updateToc.mock.calls[0][1]).toEqual(expect.objectContaining({ expected_version: 4 }));
   });
 
-  it('omits expected_version when no TOC exists yet (version 0)', async () => {
-    mockBookClient.getToc.mockResolvedValue(tocWith([chapter('c1', 'One', 1, 'draft')], 0));
+  it('sends expected_version on a first save too: a book with no TOC yet is version 1 (#871)', async () => {
+    mockBookClient.getToc.mockResolvedValue(tocWith([chapter('c1', 'One', 1, 'draft')], 1));
     renderPage();
     await screen.findByDisplayValue('One');
     fireEvent.click(screen.getByRole('button', { name: /save & continue/i }));
     await waitFor(() => expect(mockBookClient.updateToc).toHaveBeenCalled());
-    expect(mockBookClient.updateToc.mock.calls[0][1]).not.toHaveProperty('expected_version');
+    expect(mockBookClient.updateToc.mock.calls[0][1]).toEqual(expect.objectContaining({ expected_version: 1 }));
   });
 
   it('on a 409 says the TOC changed elsewhere and Reload refetches the new version', async () => {
@@ -215,5 +237,20 @@ describe('Edit TOC page: optimistic lock (#750)', () => {
     fireEvent.click(screen.getByRole('button', { name: /save & continue/i }));
     expect(await screen.findByText(/failed to save the table of contents/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /reload/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('Edit TOC page: a table of contents too large to save (#1038)', () => {
+  it('shows the server message instead of the generic failure', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    (useSession as jest.Mock).mockReturnValue({ data: { user: { id: 'u1' } } });
+    mockBookClient.getToc.mockResolvedValue(tocWith([chapter('c1', 'One', 1, 'draft')], 4));
+    const detail = 'The table of contents is too large to save: the limit is 262,144 bytes.';
+    mockBookClient.updateToc.mockRejectedValue(Object.assign(new Error(detail), { statusCode: 413 }));
+    renderPage();
+    await screen.findByDisplayValue('One');
+    fireEvent.click(screen.getByRole('button', { name: /save & continue/i }));
+    expect(await screen.findByText(detail)).toBeInTheDocument();
+    expect(screen.queryByText(/failed to save the table of contents/i)).not.toBeInTheDocument();
   });
 });

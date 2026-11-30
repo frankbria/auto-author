@@ -1,42 +1,38 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request, UploadFile, File, Query
-from fastapi.security import HTTPBearer
 from typing import List, Dict
 from datetime import datetime, timezone
 
-from app.api.endpoints.billing import cancel_subscription_for_deletion
+from pymongo import ReturnDocument
+
+from app.api.endpoints.billing_stripe import cancel_subscription_for_deletion
 from app.core.security import get_current_user_from_session, SessionRoleChecker
 from app.schemas.user import UserUpdate, UserResponse
+from app.db.user import as_app_user
 from app.db.database import (
-    get_user_by_auth_id,
     update_user,
     delete_user,
+    erase_deactivated_user,
     delete_all_user_books,
-    get_collection,  # Added missing import
+    get_collection,
 )
 from app.api.dependencies import (
-    audit_request,
+    audit_after_commit,
     sanitize_input,
     get_rate_limiter,
 )
 
 router = APIRouter()
-security = HTTPBearer()
 
 logger = logging.getLogger(__name__)
 
 # Role-based access controls
 allow_admins = SessionRoleChecker(["admin"])
-allow_users_and_admins = SessionRoleChecker(["user", "admin"])
 
 
 def sanitize_string_fields(data: Dict) -> Dict:
-    """Sanitize every string value in an update payload (#265).
-
-    Shared by PATCH /me and PUT /{auth_id} so both endpoints store profile
-    strings with the same sanitization.
-    """
+    """Sanitize every string value in an update payload (#265)."""
     return {
         k: sanitize_input(v) if isinstance(v, str) else v for k, v in data.items()
     }
@@ -50,15 +46,6 @@ async def read_users_me(
 ):
     """Get the current authenticated user's information"""
     try:
-        # Log the profile view as an audit event
-        await audit_request(
-            request=request,
-            current_user=current_user,
-            action="profile_view",
-            resource_type="user",
-            target_id=current_user.get("auth_id", "unknown"),  # Use get() with default
-        )
-
         # Extract preferences or use defaults
         preferences = current_user.get("preferences", {})
         if not preferences:
@@ -152,7 +139,7 @@ async def update_profile(
         )
 
     # Log the profile update
-    await audit_request(
+    await audit_after_commit(
         request=request,
         current_user=current_user,
         action="profile_update",
@@ -172,10 +159,10 @@ async def delete_profile(
     """Delete the current user's account.
 
     Cascades the user's books (and their questions/responses/ratings/access
-    logs, via the atomic per-book delete) BEFORE erasing the user record,
-    so a mid-cascade failure leaves the account active and retryable (#179).
-    Only a tombstone of auth_id and deleted_at is retained (#784). The Stripe
-    subscription is cancelled before any of that (#764).
+    logs, one bulk delete per collection, #786) BEFORE deleting the user, so a
+    mid-cascade failure leaves the account active and retryable (#179). The
+    account and billing record is kept in deleted_users for 18 months, then
+    erased (#954). The Stripe subscription is cancelled before any of that (#764).
     """
     await cancel_subscription_for_deletion(current_user["auth_id"])
     try:
@@ -196,7 +183,6 @@ async def delete_profile(
         deleted_books,
     )
 
-    # Erase the user to a tombstone
     success = await delete_user(
         auth_id=current_user["auth_id"], actor_id=current_user["auth_id"]
     )
@@ -208,7 +194,7 @@ async def delete_profile(
         )
 
     # Log the account deletion
-    await audit_request(
+    await audit_after_commit(
         request=request,
         current_user=current_user,
         action="account_delete",
@@ -216,7 +202,7 @@ async def delete_profile(
         target_id=current_user["auth_id"],
     )
 
-    return {"message": "Account successfully deleted"}
+    return {"message": "Account deactivated"}
 
 
 @router.post("/me/avatar", status_code=status.HTTP_200_OK)
@@ -241,37 +227,46 @@ async def upload_profile_picture(
 
         # Persist first; only remove the previous avatar once the new URL is
         # safely stored. If persistence fails, clean up the just-saved file so
-        # we don't leak an orphan or point the record at a deleted image.
+        # we don't leak an orphan or point the record at a deleted image. The
+        # previous avatar is the write's own pre-image, not the session's: an
+        # overlapping upload may have replaced it since (#1143).
         try:
-            updated_user = await update_user(
+            replaced = await update_user(
                 auth_id=current_user["auth_id"],
                 user_data={
                     "avatar_url": avatar_url,
                     "updated_at": datetime.now(timezone.utc),
                 },
                 actor_id=current_user["auth_id"],
+                return_document=ReturnDocument.BEFORE,
             )
         except Exception:
-            await upload_service.delete_profile_picture(avatar_url)
+            await upload_service.delete_profile_picture(
+                current_user["auth_id"], avatar_url
+            )
             raise
-        if not updated_user:
-            await upload_service.delete_profile_picture(avatar_url)
+        if not replaced:
+            await upload_service.delete_profile_picture(
+                current_user["auth_id"], avatar_url
+            )
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
             )
 
-        old_avatar = current_user.get("avatar_url")
+        old_avatar = replaced.get("avatar_url")
         if old_avatar and old_avatar != avatar_url:
-            await upload_service.delete_profile_picture(old_avatar)
+            await upload_service.delete_profile_picture(
+                current_user["auth_id"], old_avatar
+            )
 
         if request:
-            await audit_request(
+            await audit_after_commit(
                 request=request,
                 current_user=current_user,
                 action="avatar_upload",
                 resource_type="user",
                 target_id=current_user["auth_id"],
-                metadata={"filename": file.filename, "avatar_url": avatar_url},
+                metadata={"avatar_url": avatar_url},
             )
 
         return {"message": "Profile picture updated", "avatar_url": avatar_url}
@@ -283,66 +278,6 @@ async def upload_profile_picture(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to upload profile picture",
-        )
-
-
-@router.put("/{auth_id}", response_model=UserResponse)
-async def update_user_data(
-    auth_id: str,
-    user_update: UserUpdate,
-    current_user: Dict = Depends(get_current_user_from_session),
-):
-    """Update a user's information
-
-    Regular users can only update their own information
-    Admin users can update any user's information
-    """
-    # Check permissions - users can only update their own data unless they're admins
-    if current_user["auth_id"] != auth_id and current_user["role"] != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not enough permissions to update this user",
-        )
-
-    # Check if user exists
-    try:
-        existing_user = await get_user_by_auth_id(auth_id)
-    except Exception:
-        logger.error("Database operation timed out while fetching user", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail="Database operation timed out",
-        )
-    if not existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-        )
-
-    # Update with current timestamp (sanitized like PATCH /me — #265)
-    update_data = sanitize_string_fields(
-        {
-            k: v
-            for k, v in user_update.model_dump(exclude_unset=True).items()
-            if v is not None
-        }
-    )
-    update_data["updated_at"] = datetime.now(timezone.utc)
-
-    try:
-        updated_user = await update_user(auth_id, update_data)
-        if not updated_user:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-            )
-
-        return updated_user
-    except HTTPException:
-        raise
-    except Exception:
-        logger.error("Error updating user", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Error updating user",
         )
 
 
@@ -370,17 +305,20 @@ async def get_all_users(
         .limit(limit)
         .to_list(length=limit)
     )
-    return users
+    return [as_app_user(user) for user in users]
 
 
 @router.delete("/{auth_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user_account(
     auth_id: str, current_user: Dict = Depends(get_current_user_from_session)
 ):
-    """Delete a user account
+    """Delete a user account, or erase a deleted one's kept record
 
     Regular users can only delete their own account
-    Admin users can delete any user account
+    Admin users can delete any user account, and erase a deleted one's record
+    before its purge date when its owner asks support to (#954). If a deletion
+    stopped part way, the first call only finishes it and keeps the record; the
+    next one erases (#956).
     """
     # Check permissions - users can only delete their own account unless they're admins
     if current_user["auth_id"] != auth_id and current_user["role"] != "admin":
@@ -393,7 +331,10 @@ async def delete_user_account(
     await cancel_subscription_for_deletion(auth_id)
     try:
         await delete_all_user_books(auth_id)
-        result = await delete_user(auth_id)
+        actor_id = current_user["auth_id"]
+        result = await delete_user(auth_id, actor_id=actor_id)
+        if not result and current_user["role"] == "admin":
+            result = await erase_deactivated_user(auth_id, actor_id=actor_id)
         if not result:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="User not found"

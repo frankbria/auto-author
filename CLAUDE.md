@@ -4,13 +4,11 @@ AI-assisted long-form non-fiction writing. Next.js frontend + FastAPI backend, M
 
 - `frontend/` — Next.js app
 - `backend/` — FastAPI app (uv-managed)
-- `docs/` — project docs; `docs/references/` = on-demand deep dives (table below)
-- `claudedocs/` — analysis reports and detailed plans
-- `archive/` — historical planning docs (read-only)
+- `docs/` — all documentation (index: `docs/README.md`); `docs/references/` = on-demand deep dives (table below)
 
 Detailed per-issue changelog: [`docs/CHANGELOG.md`](docs/CHANGELOG.md). Append new entries **there**, not here.
 
-**Latest state (2026-07-27):** P0/P1 launch-review items through #341 complete (ToS/Privacy pages, Sentry, real `/health` dependency checks, chapter-question status filter before pagination, TOC optimistic lock, `sameSite="lax"` CSRF fix, hollow-test cleanup). First P2 fast-follow (#342) re-aims Dependabot at `/frontend` and adds a **baselined** supply-chain audit gate: `scripts/audit_gate.py` fails CI only on advisories absent from `security-baseline.json`, which ledgers the 91 pre-existing ones. Adding a dependency with a new advisory means either fixing it or adding it to that file with a reason. CI gates green and enforced.
+**Latest state (2026-10-10):** The 2026-10-01 SaaS launch review is the working backlog. Its issues carry a `[PX.Y]` title prefix and are worked lowest first. Every P0 is closed except two that wait on the operator: #773 (the support mailbox needs an MX record) and #782 (production deploy path, parked as draft PR #911). On that date 72 P1 and 20 P2 issues were open. **Staging is the only environment**: there is no production host, and nothing on `main` may depend on one. The supply-chain audit gate is baselined: `scripts/audit_gate.py` fails CI only on advisories absent from `security-baseline.json`. Adding a dependency with a new advisory means either fixing it or adding it to that file with a reason. CI gates green and enforced.
 
 ---
 
@@ -18,13 +16,12 @@ Detailed per-issue changelog: [`docs/CHANGELOG.md`](docs/CHANGELOG.md). Append n
 
 | When | File |
 |------|------|
-| Creating/checking tasks (bd is the source of truth) | `docs/references/beads-workflow.md` |
-| Creating or reorganizing documentation | `docs/references/documentation-management.md` |
+| Creating or reorganizing documentation | `docs/README.md` (layout and where new docs go) |
 | Using LoadingStateManager, ProgressIndicator, DeleteBookModal | `docs/references/component-documentation.md` |
 | Completing a feature / opening a PR | `docs/references/quality-standards.md` |
 | Perf-sensitive work (TOC 3000ms, Export 5000ms budgets) | `docs/references/performance-monitoring.md` |
 | Writing or fixing tests | `docs/references/testing-infrastructure.md` |
-| Current test status | `docs/POST_DEPLOYMENT_TEST_REPORT.md`, `backend/TEST_COVERAGE_REPORT.md`, `frontend/docs/TEST_FAILURE_ANALYSIS.md` |
+| Current test status | CI on `main` (`gh run list --branch main`); coverage floors are enforced there |
 
 ---
 
@@ -33,9 +30,8 @@ Detailed per-issue changelog: [`docs/CHANGELOG.md`](docs/CHANGELOG.md). Append n
 Root `package.json` has only `npm test` (→ `scripts/test-all.sh`). Everything else runs inside `frontend/` or `backend/`.
 
 ```bash
-# Tasks
-bd ready                                   # unblocked work
-bd close <id> --reason "Completed in PR #123"
+# Tasks: GitHub issues, [PX.Y] title prefix, worked lowest first
+gh issue list --state open
 
 # Frontend
 cd frontend && npm run lint && npm run typecheck && npm test
@@ -48,6 +44,7 @@ uv run pytest --cov=app tests/ --cov-report=term-missing
 # E2E
 cd frontend && npx playwright test --ui
 BYPASS_AUTH=true npx playwright test       # Playwright's webServer sets E2E_ALLOW_BYPASS=1
+npx playwright test --config=playwright.real-auth.config.ts   # real auth, no bypass (#843); starts its own servers on 3001/8001
 ```
 
 ### Staging E2E (real auth against https://dev.autoauthor.app)
@@ -58,7 +55,7 @@ cp tests/e2e/staging/.env.test.example tests/e2e/staging/.env.test   # set STAGI
 npm run test:e2e:staging
 ```
 
-Specs: `tests/e2e/staging/complete-user-journey.spec.ts`, `regressions.spec.ts` (#83 session/401, ObjectId, #54 answer persistence). CI: `.github/workflows/e2e-staging-tests.yml` — after each successful "Deploy Staging (Containers)" run (on the deployed commit), manual dispatch, or PRs labeled `e2e-staging`; no schedule (#916), `staging-health.yml` probes `/api/v1/health` + frontend every 6h instead; needs GitHub Secrets `TEST_USER_EMAIL` / `TEST_USER_PASSWORD`. See `tests/e2e/staging/README.md`.
+Specs: `tests/e2e/staging/complete-user-journey.spec.ts`, `regressions.spec.ts` (#83 session/401, ObjectId, #54 answer persistence), `email-verification.spec.ts` (#971: a throwaway mail.tm sign-up receives the verification email and its link signs in). CI: `.github/workflows/e2e-staging-tests.yml` — after each successful "Deploy Staging (Containers)" run (on the deployed commit), manual dispatch, or PRs labeled `e2e-staging`; no schedule (#916), `staging-health.yml` probes `/api/v1/health` + frontend every 15 minutes instead (#811); needs GitHub Secrets `TEST_USER_EMAIL` / `TEST_USER_PASSWORD`. See `tests/e2e/staging/README.md`.
 
 ---
 
@@ -88,10 +85,10 @@ Files under 500 lines. Never hardcode secrets. Tests before implementation. WCAG
 
 ## Deployment
 
-- Staging: https://dev.autoauthor.app (frontend), https://api.dev.autoauthor.app (backend). SSH as `root`, keys are local.
+- Staging: https://dev.autoauthor.app (frontend), https://api.dev.autoauthor.app (backend). SSH access details are in the operator's local runbook.
 - **Shared box — other apps run here.** Backend is on 8000, frontend on 3002, but check nginx for current truth before assuming a port is free.
-- **Containers since 2026-08-12 (#484)** — `deploy-staging-containers.yml` ships the compose files and pulls a `sha-` image tag; the tag *is* the release id. PM2 is retired (`deploy-staging.yml.disabled`, kept for rollback).
-- **Application secrets live in `/opt/auto-author/.env` on the box, not in GitHub secrets.** No workflow writes that file. Changing the `MONGODB_URI` repo secret changes nothing that runs. See `docs/STAGING-DEPLOYMENT.md`.
+- **Containers since 2026-08-12 (#484)** — `deploy-staging-containers.yml` ships the compose files and pulls a `sha-` image tag; the tag *is* the release id; roll back by deploying an older tag. PM2 is gone (#656, #846).
+- **Application secrets live in `/opt/auto-author/.env` on the box, not in GitHub secrets.** The one workflow that writes it is `sync-staging-env.yml` (manual), and only the `MONGODB_URI` key, from the `staging` environment secret; no other GitHub secret reaches the box. See `docs/STAGING-DEPLOYMENT.md`.
 
 ---
 
@@ -101,13 +98,12 @@ Files under 500 lines. Never hardcode secrets. Tests before implementation. WCAG
 - `BYPASS_AUTH=true` only takes effect alongside `E2E_ALLOW_BYPASS=1` in **every** environment (frontend middleware #272, backend FastAPI #307). Backend production is hard-blocked regardless. Never use in production.
 - **`ENVIRONMENT` is required by the backend** (`development|test|staging|production`, #777): missing or unknown refuses to start, and compose has no default. Local runs need it in `backend/.env` or the shell; the staging workflows export `staging`.
 - Otherwise standard Next.js / FastAPI vars — see `.env.example`.
-- `CURRENT_SPRINT.md` and `IMPLEMENTATION_PLAN.md` are auto-generated bd snapshots; edit bd, not the markdown.
 
 ---
 
 ## API
 
-Auth: better-auth JWT, HS256 shared secret. Session list/revoke via better-auth native APIs (Settings → Security).
+Auth: better-auth session cookie. The backend looks the session up in MongoDB and checks the cookie signature with `BETTER_AUTH_SECRET`; there is no JWT or Bearer token. Session list/revoke via better-auth native APIs (Settings → Security).
 
 Core endpoints: `/api/v1/books`, `/api/v1/chapters`, `/api/v1/toc`, `/api/v1/export`. Full reference in the backend OpenAPI docs.
 

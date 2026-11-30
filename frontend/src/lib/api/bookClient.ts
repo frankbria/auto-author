@@ -18,8 +18,31 @@ import {
   QuestionType
 } from '@/types/chapter-questions';
 import { handleAIServiceError, AIServiceResult } from '@/lib/api/aiErrorHandler';
+
+/** What an AI method throws when the backend refuses: a readable message and what the response said. */
+export type AIClientError = Error & {
+  statusCode: number;
+  errorCode?: string;
+  /** Seconds, from the body or the Retry-After header. */
+  retryAfter?: number;
+  /** "day" or "month": which AI allowance ran out. */
+  quotaPeriod?: string;
+};
 import { BookResponse, toBookProject } from '@/types/book';
 import { ExportTemplate, TemplateCustomization } from '@/types/export';
+import { apiFetch } from '@/lib/api/unauthorized';
+
+/** Give an error the server's id for the request that failed (#810). */
+function withRequestId<E extends Error>(error: E, response: Response): E {
+  const requestId = response.headers?.get?.('X-Request-ID');
+  return requestId ? Object.assign(error, { requestId }) : error;
+}
+
+/** The error for a failed response: what failed, the status and, unless told not to, the body. */
+async function failure(response: Response, what: string, withBody = true): Promise<Error> {
+  const body = withBody ? ` ${await response.text()}` : '';
+  return withRequestId(new Error(`${what}: ${response.status}${body}`), response);
+}
 
 /** A content save rejected because the chapter was saved elsewhere (#760). */
 export type ChapterSaveConflict = Error & {
@@ -27,6 +50,9 @@ export type ChapterSaveConflict = Error & {
   currentLastModified: string | null;
   currentContent: string;
 };
+
+/** A content save the server refuses as too large (#1038); the message is its own words. */
+export type ChapterSaveTooLarge = Error & { statusCode: 413 };
 
 /** The backend's 409 detail (#759), or null if the body is not one. */
 function chapterConflictDetail(
@@ -40,6 +66,16 @@ function chapterConflictDetail(
     return typeof detail?.current_content === 'string' && (typeof token === 'string' || token === null)
       ? detail
       : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The backend's 413 detail (#1038), or null if the body is not a string one. */
+function chapterTooLargeDetail(body: string): string | null {
+  try {
+    const detail = JSON.parse(body)?.detail;
+    return typeof detail === 'string' && detail ? detail : null;
   } catch {
     return null;
   }
@@ -169,24 +205,43 @@ export class BookClient {
    * structured `detail.message` (e.g. timeout / rate-limit text from issue #48)
    * so the wizard can show a meaningful message instead of a generic one.
    */
-  private async aiError(response: Response, fallback: string): Promise<Error> {
+  private async aiError(response: Response, fallback: string): Promise<AIClientError> {
     let message: string | undefined;
+    let errorCode: string | undefined;
+    let retryAfter: number | undefined;
     try {
       const body = await response.json();
       const detail = body?.detail;
-      if (typeof detail === 'string' && detail) message = detail;
+      // A 422 for a text over its cap (#800) says so in `errors`, not `detail`.
+      const tooLong = Array.isArray(body?.errors)
+        ? body.errors.find((e: { type?: string; ctx?: { max_length?: number } }) =>
+            e?.type === 'string_too_long' && e?.ctx?.max_length)
+        : undefined;
+      if (tooLong) {
+        const limit = Number(tooLong.ctx.max_length).toLocaleString('en-US');
+        message = `This text is longer than the limit of ${limit} characters. Try a shorter section.`;
+      } else if (typeof detail === 'string' && detail) message = detail;
       else if (detail?.message) message = detail.message;
       // Structured errors (e.g. the 402 entitlement denial, #174) carry their
       // text under `detail.error`, not `detail.message`.
       else if (detail?.error) message = detail.error;
+      if (typeof detail?.error_code === 'string') errorCode = detail.error_code;
+      if (typeof detail?.retry_after === 'number') retryAfter = detail.retry_after;
     } catch {
       // Non-JSON body — fall through to the generic fallback message.
     }
     // Attach the status so the unified classifier maps it correctly (402 →
     // entitlement/upgrade, 429 → rate limit) instead of a generic system error.
-    const err = new Error(message || fallback) as Error & { statusCode: number };
+    const err = new Error(message || fallback) as AIClientError;
     err.statusCode = response.status;
-    return err;
+    err.errorCode = errorCode;
+    // What the headers say (#803). The backend exposes these to the page's origin.
+    const headers = response.headers;
+    const seconds = Number(headers?.get?.('Retry-After'));
+    err.retryAfter = retryAfter ?? (seconds > 0 ? seconds : undefined);
+    // Set on the 429 for an exhausted AI allowance, and only on that one.
+    err.quotaPeriod = headers?.get?.('X-AI-Quota-Period') ?? undefined;
+    return withRequestId(err, response);
   }
 
   /**
@@ -202,6 +257,8 @@ export class BookClient {
       const detail = body?.detail;
       if (typeof detail === 'string' && detail) message = detail;
       else if (detail?.message) message = detail.message;
+      // A 402 (export is part of Pro) is a structured error: its text is `detail.error`.
+      else if (detail?.error) message = detail.error;
     } catch {
       // Non-JSON body — leave message undefined; classifier picks a default.
     }
@@ -210,7 +267,7 @@ export class BookClient {
     ) as Error & { statusCode: number; userMessage?: string };
     err.statusCode = response.status;
     err.userMessage = message;
-    return err;
+    return withRequestId(err, response);
   }
 
   /**
@@ -256,7 +313,7 @@ export class BookClient {
     if (options.limit !== undefined) params.append('limit', String(options.limit));
     const query = params.toString();
 
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${query ? `?${query}` : ''}`,  // Added trailing slash
       {
         headers: await this.getHeaders(),
@@ -264,7 +321,7 @@ export class BookClient {
       }
     );
     if (!response.ok) {
-      throw new Error(`Failed to fetch books: ${response.status}`);
+      throw await failure(response, 'Failed to fetch books', false);
     }
     // BookResponse carries no chapters/progress; compute them from toc_items so
     // BookCard never renders "undefined chapters" or a fabricated progress bar
@@ -312,15 +369,18 @@ export class BookClient {
    * ```
    */
   public async getBook(bookId: string): Promise<BookProject> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}`, {
       headers: await this.getHeaders(),
       credentials: 'include',
     });
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
-        throw new Error('You are not authorized to view this book. Please check your login or permissions.');
+        throw withRequestId(
+          new Error('You are not authorized to view this book. Please check your login or permissions.'),
+          response
+        );
       }
-      throw new Error(`Failed to fetch book: ${response.status}`);
+      throw await failure(response, 'Failed to fetch book', false);
     }
     return response.json();
   }
@@ -338,7 +398,6 @@ export class BookClient {
    * @param bookData.description - Optional description (max 5000 characters)
    * @param bookData.genre - Optional genre classification
    * @param bookData.target_audience - Optional target audience description
-   * @param bookData.cover_image_url - Optional URL to cover image
    * @returns Promise resolving to the created book project
    *
    * @throws {Error} When creation fails
@@ -360,8 +419,7 @@ export class BookClient {
    *   subtitle: 'Everything You Need to Know',
    *   description: 'A comprehensive guide covering all aspects...',
    *   genre: 'Non-fiction',
-   *   target_audience: 'Professionals and enthusiasts',
-   *   cover_image_url: 'https://example.com/cover.jpg'
+   *   target_audience: 'Professionals and enthusiasts'
    * });
    *
    * // With error handling
@@ -381,17 +439,15 @@ export class BookClient {
     description?: string;
     genre?: string;
     target_audience?: string;
-    cover_image_url?: string;
   }): Promise<BookProject> {
-    const response = await fetch(`${this.baseUrl}/books/`, {
+    const response = await apiFetch(`${this.baseUrl}/books/`, {
       method: 'POST',
       headers: await this.getHeaders(),
       credentials: 'include',
       body: JSON.stringify(bookData),
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to create book: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to create book');
     }
     return response.json();
   }
@@ -410,7 +466,6 @@ export class BookClient {
    * @param bookData.description - New description
    * @param bookData.genre - New genre
    * @param bookData.target_audience - New target audience
-   * @param bookData.cover_image_url - New cover image URL
    * @returns Promise resolving to the updated book project
    *
    * @throws {Error} When update fails
@@ -450,17 +505,16 @@ export class BookClient {
    */
   public async updateBook(
     bookId: string,
-    bookData: { title?: string; description?: string; subtitle?: string; genre?: string; target_audience?: string; cover_image_url?: string }
+    bookData: { title?: string; description?: string; subtitle?: string; genre?: string; target_audience?: string }
   ): Promise<BookProject> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}`, {
       method: 'PATCH',
       headers: await this.getHeaders(),
       credentials: 'include',
       body: JSON.stringify(bookData),
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to update book: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to update book');
     }
     return response.json();
   }
@@ -514,14 +568,13 @@ export class BookClient {
    * @see {@link frontend/src/components/books/DeleteBookModal.tsx} - UI component with type-to-confirm
    */
   public async deleteBook(bookId: string): Promise<void> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}`, {
       method: 'DELETE',
       headers: await this.getHeaders(),
       credentials: 'include',
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to delete book: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to delete book');
     }
   }
 
@@ -568,7 +621,7 @@ export class BookClient {
     character_count: number;
     meets_minimum_requirements: boolean;
   }> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/toc-readiness`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/toc-readiness`, {
       headers: await this.getHeaders(),
       credentials: 'include',
     });
@@ -644,7 +697,7 @@ export class BookClient {
     };
     analyzed_at: string;
   }> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/analyze-summary`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/analyze-summary`, {
       method: 'POST',
       headers: await this.getHeaders(),
       credentials: 'include',
@@ -682,7 +735,7 @@ export class BookClient {
   public async generateQuestions(bookId: string): Promise<{
     questions: string[];
   }> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/generate-questions`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/generate-questions`, {
       method: 'POST',
       headers: await this.getHeaders(),
       credentials: 'include',
@@ -754,7 +807,7 @@ export class BookClient {
     base_version?: number;
     replaces_drafts?: number;
   }> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/generate-toc`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/generate-toc`, {
       method: 'POST',
       headers: await this.getHeaders(),
       credentials: 'include',
@@ -811,16 +864,15 @@ export class BookClient {
       estimated_pages: number;
       structure_notes: string;
     } | null;
-    /** Stored TOC version (0 when no TOC exists yet); send back as expected_version on PUT. */
+    /** Stored TOC version (1 when no TOC exists yet, #871); send back as expected_version on PUT. */
     version?: number;
   }> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/toc`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/toc`, {
       headers: await this.getHeaders(),
       credentials: 'include',
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to get TOC: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to get TOC');
     }
     return response.json();
   }
@@ -892,7 +944,7 @@ export class BookClient {
     };
     success: boolean;
   }> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/toc`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/toc`, {
       method: 'PUT',
       headers: await this.getHeaders(),
       credentials: 'include',
@@ -929,13 +981,12 @@ export class BookClient {
    * ```
    */
   public async getBookSummary(bookId: string): Promise<{ summary: string; summary_history?: unknown[] }> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/summary`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/summary`, {
       headers: await this.getHeaders(),
       credentials: 'include',
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to fetch book summary: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to fetch book summary');
     }
     return response.json();
   }
@@ -965,15 +1016,14 @@ export class BookClient {
    * ```
    */
   public async saveBookSummary(bookId: string, summary: string): Promise<{ summary: string; success: boolean }> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/summary`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/summary`, {
       method: 'PUT',
       headers: await this.getHeaders(),
       credentials: 'include',
       body: JSON.stringify({ summary }),
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to save book summary: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to save book summary');
     }
     return response.json();
   }
@@ -987,15 +1037,14 @@ export class BookClient {
     answered_at: string;
     ready_for_toc_generation: boolean;
   }> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/question-responses`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/question-responses`, {
       method: 'PUT',
       headers: await this.getHeaders(),
       credentials: 'include',
       body: JSON.stringify({ responses }),
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to save question responses: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to save question responses');
     }
     return response.json();
   }
@@ -1008,7 +1057,7 @@ export class BookClient {
     answered_at?: string;
     status: string;
   }> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/question-responses`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/question-responses`, {
       method: 'GET',
       headers: await this.getHeaders(),
       credentials: 'include',
@@ -1017,8 +1066,7 @@ export class BookClient {
       if (response.status === 404) {
         return { responses: [], status: 'not_provided' };
       }
-      const error = await response.text();
-      throw new Error(`Failed to get question responses: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to get question responses');
     }
     return response.json();
   }
@@ -1048,7 +1096,7 @@ export class BookClient {
       auto_update_metadata: autoUpdateMetadata,
       expected_last_modified: options.expectedLastModified,
     });
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/chapters/${chapterId}/content`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/chapters/${chapterId}/content`, {
       method: 'PATCH',
       headers: await this.getHeaders(),
       credentials: 'include',
@@ -1061,13 +1109,23 @@ export class BookClient {
       const error = await response.text();
       const conflict = response.status === 409 ? chapterConflictDetail(error) : null;
       if (conflict) {
-        throw Object.assign(new Error(conflict.message), {
-          statusCode: 409 as const,
-          currentLastModified: conflict.current_last_modified,
-          currentContent: conflict.current_content,
-        }) satisfies ChapterSaveConflict;
+        throw withRequestId(
+          Object.assign(new Error(conflict.message), {
+            statusCode: 409 as const,
+            currentLastModified: conflict.current_last_modified,
+            currentContent: conflict.current_content,
+          }) satisfies ChapterSaveConflict,
+          response
+        );
       }
-      throw new Error(`Failed to save chapter content: ${response.status} ${error}`);
+      const tooLarge = response.status === 413 ? chapterTooLargeDetail(error) : null;
+      if (tooLarge) {
+        throw withRequestId(
+          Object.assign(new Error(tooLarge), { statusCode: 413 as const }) satisfies ChapterSaveTooLarge,
+          response
+        );
+      }
+      throw withRequestId(new Error(`Failed to save chapter content: ${response.status} ${error}`), response);
     }
     return response.json();
   }
@@ -1098,14 +1156,14 @@ export class BookClient {
       track_access: trackAccess.toString()
     });
 
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/chapters/${chapterId}/content?${params}`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/chapters/${chapterId}/content?${params}`, {
       method: 'GET',
       headers: await this.getHeaders(),
       credentials: 'include',
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to get chapter content: ${response.status} ${error}`);
+      // The status lets the editor tell a missing chapter (an answer) from a failure (#1006).
+      throw Object.assign(await failure(response, 'Failed to get chapter content'), { statusCode: response.status });
     }
     return response.json();
   }
@@ -1135,13 +1193,12 @@ export class BookClient {
     };
     last_active_chapter?: string;
   }> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/chapters/metadata?include_content_stats=${includeContentStats}`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/chapters/metadata?include_content_stats=${includeContentStats}`, {
       headers: await this.getHeaders(),
       credentials: 'include',
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to get chapters metadata: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to get chapters metadata');
     }
     return response.json();
   }
@@ -1149,7 +1206,7 @@ export class BookClient {
    * Update chapter status
    */
   public async updateChapterStatus(bookId: string, chapterId: string, status: ChapterStatus): Promise<void> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/chapters/bulk-status`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/chapters/bulk-status`, {
       method: 'PATCH',
       headers: await this.getHeaders(),
       credentials: 'include',
@@ -1160,8 +1217,7 @@ export class BookClient {
       })
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to update chapter status: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to update chapter status');
     }
     return response.json();
   }
@@ -1169,7 +1225,7 @@ export class BookClient {
    * Update bulk chapter status
    */
   public async updateBulkChapterStatus(bookId: string, chapterIds: string[], status: ChapterStatus): Promise<void> {
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/chapters/bulk-status`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/chapters/bulk-status`, {
       method: 'PATCH',
       headers: await this.getHeaders(),
       credentials: 'include',
@@ -1180,8 +1236,7 @@ export class BookClient {
       })
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to update bulk chapter status: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to update bulk chapter status');
     }
     return response.json();
   }
@@ -1193,10 +1248,11 @@ export class BookClient {
     active_chapter_id: string | null;
     open_tab_ids: string[];
     tab_order: string[];
+    closed_tab_ids?: string[];
   }): Promise<void> {
     const sessionId = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/chapters/tab-state`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/chapters/tab-state`, {
       method: 'POST',
       headers: await this.getHeaders(),
       credentials: 'include',
@@ -1206,8 +1262,7 @@ export class BookClient {
       })
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to save tab state: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to save tab state');
     }
     return response.json();
   }
@@ -1219,16 +1274,16 @@ export class BookClient {
     active_chapter_id: string | null;
     open_tab_ids: string[];
     tab_order: string[];
+    closed_tab_ids?: string[];
     session_id?: string;
   } | null> {
     const params = sessionId ? `?session_id=${sessionId}` : '';
-    const response = await fetch(`${this.baseUrl}/books/${bookId}/chapters/tab-state${params}`, {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/chapters/tab-state${params}`, {
       headers: await this.getHeaders(),
       credentials: 'include',
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to get tab state: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to get tab state');
     }
     return response.json();
   }
@@ -1263,7 +1318,7 @@ export class BookClient {
     suggestions: string[];
     message: string;
   }> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/generate-draft`,
       {
         method: 'POST',
@@ -1305,7 +1360,7 @@ export class BookClient {
     };
     message: string;
   }> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/transform-style`,
       {
         method: 'POST',
@@ -1316,8 +1371,7 @@ export class BookClient {
     );
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to transform style: ${response.status} ${error}`);
+      throw await this.aiError(response, 'Failed to transform the writing style. Please try again.');
     }
 
     return response.json();
@@ -1346,7 +1400,7 @@ export class BookClient {
     };
     message: string;
   }> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/enhance-text`,
       {
         method: 'POST',
@@ -1357,8 +1411,7 @@ export class BookClient {
     );
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to enhance text: ${response.status} ${error}`);
+      throw await this.aiError(response, 'Failed to enhance the text. Please try again.');
     }
 
     return response.json();
@@ -1388,7 +1441,7 @@ export class BookClient {
     };
     message: string;
   }> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/enhance-transcription`,
       {
         method: 'POST',
@@ -1399,8 +1452,7 @@ export class BookClient {
     );
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to clean up transcription: ${response.status} ${error}`);
+      throw await this.aiError(response, 'Failed to clean up the dictation. Please try again.');
     }
 
     return response.json();
@@ -1414,7 +1466,7 @@ export class BookClient {
     chapterId: string,
     options: GenerateQuestionsRequest = {}
   ): Promise<GenerateQuestionsResponse> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/generate-questions`,
       {
         method: 'POST',
@@ -1424,8 +1476,7 @@ export class BookClient {
       }
     );
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to generate questions: ${response.status} ${error}`);
+      throw await this.aiError(response, 'Failed to generate questions. Please try again.');
     }
     return response.json();
   }
@@ -1451,7 +1502,7 @@ export class BookClient {
     if (options.page) params.append('page', options.page.toString());
     if (options.limit) params.append('limit', options.limit.toString());
 
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/questions?${params}`,
       {
         headers: await this.getHeaders(),
@@ -1459,8 +1510,7 @@ export class BookClient {
       }
     );
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to get questions: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to get questions');
     }
     return response.json();
   }
@@ -1474,7 +1524,7 @@ export class BookClient {
     questionId: string,
     responseData: QuestionResponseRequest
   ): Promise<{ response: QuestionResponse; success: boolean; message: string }> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/questions/${questionId}/response`,
       {
         method: 'PUT',
@@ -1484,8 +1534,7 @@ export class BookClient {
       }
     );
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to save question response: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to save question response');
     }
     return response.json();
   }
@@ -1498,7 +1547,7 @@ export class BookClient {
     chapterId: string,
     questionId: string
   ): Promise<{ response: QuestionResponse | null; has_response: boolean; success: boolean }> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/questions/${questionId}/response`,
       {
         headers: await this.getHeaders(),
@@ -1506,8 +1555,7 @@ export class BookClient {
       }
     );
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to get question response: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to get question response');
     }
     return response.json();
   }
@@ -1592,7 +1640,7 @@ export class BookClient {
     }>;
     message: string;
   }> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/questions/responses/batch`,
       {
         method: 'POST',
@@ -1602,8 +1650,7 @@ export class BookClient {
       }
     );
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to save question responses batch: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to save question responses batch');
     }
     return response.json();
   }
@@ -1617,7 +1664,7 @@ export class BookClient {
     questionId: string,
     ratingData: QuestionRatingRequest
   ): Promise<{ rating: { id: string; question_id: string; rating: number; feedback?: string; created_at: string }; success: boolean; message: string }> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/questions/${questionId}/rating`,
       {
         method: 'POST',
@@ -1627,8 +1674,7 @@ export class BookClient {
       }
     );
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to rate question: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to rate question');
     }
     return response.json();
   }
@@ -1640,7 +1686,7 @@ export class BookClient {
     bookId: string,
     chapterId: string
   ): Promise<QuestionProgressResponse> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/question-progress`,
       {
         headers: await this.getHeaders(),
@@ -1648,8 +1694,7 @@ export class BookClient {
       }
     );
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to get question progress: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to get question progress');
     }
     return response.json();
   }
@@ -1663,7 +1708,7 @@ export class BookClient {
     options: GenerateQuestionsRequest = {},
     preserveResponses: boolean = true
   ): Promise<GenerateQuestionsResponse> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/regenerate-questions?preserve_responses=${preserveResponses}`,
       {
         method: 'POST',
@@ -1673,8 +1718,7 @@ export class BookClient {
       }
     );
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to regenerate questions: ${response.status} ${error}`);
+      throw await this.aiError(response, 'Failed to regenerate questions. Please try again.');
     }
     return response.json();
   }
@@ -1689,7 +1733,7 @@ export class BookClient {
     questionId: string,
     options: { focus?: QuestionType } = {}
   ): Promise<Question> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/questions/${questionId}/regenerate`,
       {
         method: 'POST',
@@ -1699,23 +1743,7 @@ export class BookClient {
       }
     );
     if (!response.ok) {
-      // Parse the backend's structured detail for a clean message, and attach the
-      // status code so callers can distinguish the 429 regeneration cap without
-      // string-matching the message.
-      let message: string | undefined;
-      try {
-        const body = await response.json();
-        const detail = body?.detail;
-        if (typeof detail === 'string' && detail) message = detail;
-        else if (detail?.message) message = detail.message;
-      } catch {
-        // Non-JSON body — fall through to the generic message.
-      }
-      const err = new Error(
-        message || `Failed to regenerate question: ${response.status}`
-      ) as Error & { statusCode: number };
-      err.statusCode = response.status;
-      throw err;
+      throw await this.aiError(response, 'Failed to regenerate the question. Please try again.');
     }
     return response.json();
   }
@@ -1748,7 +1776,7 @@ export class BookClient {
       params.append('custom_options', JSON.stringify(options.customization));
     }
 
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/export/pdf?${params.toString()}`,
       {
         headers: await this.getHeaders(),
@@ -1785,7 +1813,7 @@ export class BookClient {
       params.append('custom_options', JSON.stringify(options.customization));
     }
 
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/export/docx?${params.toString()}`,
       {
         headers: await this.getHeaders(),
@@ -1814,7 +1842,7 @@ export class BookClient {
       params.append('include_empty_chapters', options.includeEmptyChapters.toString());
     }
 
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/export/epub?${params.toString()}`,
       {
         headers: await this.getHeaders(),
@@ -1847,7 +1875,7 @@ export class BookClient {
       params.append('multi_file', options.multiFile.toString());
     }
 
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/export/markdown?${params.toString()}`,
       {
         headers: await this.getHeaders(),
@@ -1883,7 +1911,7 @@ export class BookClient {
     };
     templates?: ExportTemplate[];
   }> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/export/formats`,
       {
         headers: await this.getHeaders(),
@@ -1892,8 +1920,7 @@ export class BookClient {
     );
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to get export formats: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to get export formats');
     }
 
     return response.json();
@@ -1903,7 +1930,7 @@ export class BookClient {
    * Get the available professional export templates (issue #59)
    */
   public async getExportTemplates(bookId: string): Promise<ExportTemplate[]> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/export/templates`,
       {
         headers: await this.getHeaders(),
@@ -1912,8 +1939,7 @@ export class BookClient {
     );
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to get export templates: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to get export templates');
     }
 
     const data = await response.json();
@@ -1937,7 +1963,7 @@ export class BookClient {
     created_at: string;
     updated_at: string;
   }> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters`,
       {
         method: 'POST',
@@ -1948,8 +1974,7 @@ export class BookClient {
     );
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to create chapter: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to create chapter');
     }
 
     return await response.json();
@@ -1959,7 +1984,7 @@ export class BookClient {
    * Delete a chapter from a book
    */
   public async deleteChapter(bookId: string, chapterId: string): Promise<void> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}`,
       {
         method: 'DELETE',
@@ -1969,15 +1994,14 @@ export class BookClient {
     );
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to delete chapter: ${response.status} ${error}`);
+      throw await failure(response, 'Failed to delete chapter');
     }
   }
 
   // ============= AI Service Methods with Error Handling =============
 
   /**
-   * Analyze summary with AI error handling and cached content support
+   * Analyze summary with AI error handling
    */
   public async analyzeSummaryWithErrorHandling(
     bookId: string,
@@ -2004,7 +2028,7 @@ export class BookClient {
   }
 
   /**
-   * Generate questions with AI error handling and cached content support
+   * Generate questions with AI error handling
    */
   public async generateQuestionsWithErrorHandling(
     bookId: string,
@@ -2019,7 +2043,7 @@ export class BookClient {
   }
 
   /**
-   * Generate TOC with AI error handling and cached content support
+   * Generate TOC with AI error handling
    */
   public async generateTocWithErrorHandling(
     bookId: string,
@@ -2058,7 +2082,7 @@ export class BookClient {
   }
 
   /**
-   * Generate chapter questions with AI error handling and cached content support
+   * Generate chapter questions with AI error handling
    */
   public async generateChapterQuestionsWithErrorHandling(
     bookId: string,
@@ -2102,71 +2126,31 @@ export class BookClient {
     completedCount: number;
     inProgressCount: number;
   }> {
-    // Fetch all questions using pagination
-    const allQuestions: Question[] = [];
-    const PAGE_SIZE = 50;
-    let currentPage = 1;
-    let totalPages = 1;
-
-    // Iteratively fetch all pages of questions
-    do {
-      const questionsResponse = await this.getChapterQuestions(bookId, chapterId, {
-        page: currentPage,
-        limit: PAGE_SIZE
-      });
-
-      allQuestions.push(...questionsResponse.questions);
-      totalPages = questionsResponse.pages;
-      currentPage++;
-    } while (currentPage <= totalPages);
-
-    // Fetch responses for each question that has one
-    const qaResponses: Array<{ question: string; answer: string; questionId: string; status: string }> = [];
-    let completedCount = 0;
-    let inProgressCount = 0;
-
-    for (const question of allQuestions) {
-      try {
-        const responseData = await this.getQuestionResponse(bookId, chapterId, question.id);
-
-        if (responseData.has_response && responseData.response) {
-          const status = responseData.response.status;
-
-          if (status === 'completed') {
-            completedCount++;
-            qaResponses.push({
-              question: question.question_text,
-              answer: responseData.response.response_text,
-              questionId: question.id,
-              status: status
-            });
-          } else if (status === 'draft') {
-            inProgressCount++;
-            // Include draft responses too, but mark them
-            qaResponses.push({
-              question: question.question_text,
-              answer: responseData.response.response_text,
-              questionId: question.id,
-              status: status
-            });
-          }
-        }
-      } catch (error) {
-        console.error(`Error fetching response for question ${question.id}:`, error);
-        // Continue fetching other responses even if one fails
-      }
+    const response = await apiFetch(
+      `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/question-answers`,
+      { headers: await this.getHeaders(), credentials: 'include' }
+    );
+    if (!response.ok) {
+      throw await failure(response, 'Failed to get chapter answers');
     }
-
+    const data = await response.json();
     return {
-      responses: qaResponses,
-      totalQuestions: allQuestions.length,
-      completedCount,
-      inProgressCount
+      responses: data.responses.map(
+        (r: { question_id: string; question: string; answer: string; status: string }) => ({
+          question: r.question,
+          answer: r.answer,
+          questionId: r.question_id,
+          status: r.status,
+        })
+      ),
+      totalQuestions: data.total_questions,
+      completedCount: data.completed_count,
+      inProgressCount: data.in_progress_count,
     };
   }
 
   /**
-   * Generate chapter draft with AI error handling and cached content support
+   * Generate chapter draft with AI error handling
    */
   public async generateChapterDraftWithErrorHandling(
     bookId: string,

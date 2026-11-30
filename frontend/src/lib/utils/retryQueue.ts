@@ -4,13 +4,15 @@
  * Manages offline operations with automatic retry when connection is restored
  */
 
-import { ErrorHandler } from '@/lib/errors/errorHandler';
+import { ErrorHandler, calculateBackoff } from '@/lib/errors/errorHandler';
 
 export interface QueuedOperation<T> {
   id: string;
   operation: () => Promise<T>;
   retryCount: number;
   maxRetries: number;
+  /** Operations sharing a group run one at a time, in the order queued (#873). */
+  group: string;
   onSuccess?: (result: T) => void;
   onError?: (error: unknown) => void;
 }
@@ -23,6 +25,8 @@ export class RetryQueue {
   private queue: Map<string, QueuedOperation<any>>;
   private processing: boolean;
   private errorHandler: ErrorHandler;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private failedRounds = 0;
 
   constructor() {
     this.queue = new Map();
@@ -47,6 +51,7 @@ export class RetryQueue {
     operation: () => Promise<T>,
     options: {
       maxRetries?: number;
+      group?: string;
       onSuccess?: (result: T) => void;
       onError?: (error: unknown) => void;
     } = {}
@@ -56,6 +61,7 @@ export class RetryQueue {
       operation,
       retryCount: 0,
       maxRetries: options.maxRetries ?? 3,
+      group: options.group ?? id,
       onSuccess: options.onSuccess,
       onError: options.onError,
     });
@@ -65,7 +71,9 @@ export class RetryQueue {
    * Remove an operation from the queue
    */
   remove(id: string): boolean {
-    return this.queue.delete(id);
+    const removed = this.queue.delete(id);
+    this.schedule();
+    return removed;
   }
 
   /**
@@ -73,6 +81,7 @@ export class RetryQueue {
    */
   clear(): void {
     this.queue.clear();
+    this.schedule();
   }
 
   /**
@@ -90,6 +99,13 @@ export class RetryQueue {
   }
 
   /**
+   * Check if any queued operation's id starts with a prefix
+   */
+  hasPrefix(prefix: string): boolean {
+    return Array.from(this.queue.keys()).some(id => id.startsWith(prefix));
+  }
+
+  /**
    * Process all queued operations
    */
   async processQueue(): Promise<void> {
@@ -99,16 +115,52 @@ export class RetryQueue {
     }
 
     this.processing = true;
+    const drained = new Set(this.queue.keys());
 
     try {
-      // Process operations in parallel
-      const operations = Array.from(this.queue.values());
+      // Groups run in parallel; a group runs in the order it was queued
+      // (Map keeps insertion order), so an older save cannot land last (#873).
+      const groups = new Map<string, QueuedOperation<any>[]>();
+      for (const op of this.queue.values()) {
+        groups.set(op.group, [...(groups.get(op.group) ?? []), op]);
+      }
       await Promise.allSettled(
-        operations.map(op => this.processOperation(op))
+        Array.from(groups.values()).map(async ops => {
+          for (const op of ops) {
+            await this.processOperation(op);
+            // Still queued: it waits for a retry, and so does the rest of its group.
+            if (this.queue.has(op.id)) break;
+          }
+        })
       );
     } finally {
       this.processing = false;
     }
+
+    // Queued during the drain: nothing else would start them until the next
+    // `online` event (#873).
+    if (Array.from(this.queue.keys()).some(id => !drained.has(id))) {
+      await this.processQueue();
+    }
+    this.schedule();
+  }
+
+  /**
+   * Op left queued with retries remaining: retry on a backoff timer while
+   * online, since `online` may never fire (#1067). Offline waits for `online`.
+   */
+  private schedule(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    if (this.queue.size === 0) {
+      this.failedRounds = 0;
+      return;
+    }
+    if (this.processing || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.processQueue();
+    }, calculateBackoff(this.failedRounds++));
   }
 
   /**

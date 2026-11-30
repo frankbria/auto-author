@@ -1,16 +1,16 @@
 import Link from 'next/link';
 import SiteFooter from '@/components/SiteFooter';
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/constants/contact';
+import { TERMS_LAST_UPDATED as LAST_UPDATED } from '@/lib/constants/legal';
 
 export const metadata = {
   title: 'Terms of Service · Auto Author',
   description: 'The terms governing your use of Auto Author.',
 };
 
-// #335: template Terms of Service. Copy is a starting point — flag for legal
-// review before public launch. Static server component; owns its own
+// Counsel signed off on this copy (#791); section 9 changed by owner decision
+// on #961. Static server component; owns its own
 // <main id="main-content"> so the layout skip-link resolves here.
-const LAST_UPDATED = 'October 9, 2026';
 
 export default function TermsPage() {
   return (
@@ -33,15 +33,6 @@ export default function TermsPage() {
         <p className="mb-6 text-sm text-muted-foreground">
           Last updated: {LAST_UPDATED}
         </p>
-
-        <div
-          role="note"
-          className="mb-8 rounded-md border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300"
-        >
-          These terms are provided as a template and have not yet been finalized
-          by counsel. They are pending legal review and may change before
-          general availability.
-        </div>
 
         <div className="space-y-6 text-muted-foreground">
           <section>
@@ -145,7 +136,19 @@ export default function TermsPage() {
               >
                 profile page
               </Link>
-              . We may suspend or terminate access for violations of these terms.
+              . Deleting your account deletes your books and deactivates the
+              account; we keep the account and billing record for 18 months, as
+              our{' '}
+              <Link
+                href="/privacy"
+                className="text-primary underline-offset-4 hover:underline"
+              >
+                Privacy Policy
+              </Link>{' '}
+              describes. Deleting your account cancels a paid subscription
+              immediately; you do not keep paid access for the rest of the
+              billing period. We may suspend or terminate access for violations
+              of these terms.
             </p>
           </section>
 
@@ -166,10 +169,12 @@ export default function TermsPage() {
               9. Changes to These Terms
             </h2>
             <p>
-              We may update these terms from time to time. Material changes will
-              be reflected by updating the &ldquo;Last updated&rdquo; date above,
-              and continued use of the Service constitutes acceptance of the
-              revised terms.
+              We may update these terms from time to time. When we do, we change
+              the &ldquo;Last updated&rdquo; date above and ask you to accept the
+              revised terms the next time you sign in, before you can keep using
+              the Service. We record the version you accept and when. If you do
+              not accept them, you can still cancel a subscription, download your
+              data or delete your account, and you may stop using the Service.
             </p>
           </section>
 

@@ -1,5 +1,4 @@
 import pytest
-from unittest.mock import patch, AsyncMock
 
 from bson.objectid import ObjectId
 
@@ -50,45 +49,14 @@ async def test_account_deletion_successful(auth_client_factory):
     assert response.status_code == 200
     data = response.json()
 
-    # Verify response indicates successful deletion
-    assert "message" in data
-    assert "successfully deleted" in data["message"].lower()
-
-
-@pytest.mark.skip(reason="Skipping test: Unclear if this is a valid test case")
-def test_account_deletion_user_not_found(auth_client_factory, fake_user):
-    """
-    Test account deletion when user is not found in database.
-    Verifies that the API handles the case when the user to delete doesn't exist.
-    """
-    # Get authenticated client with fake user data
-    client = auth_client_factory(
-        {
-            "auth": False,
-            "clerk_id": fake_user["clerk_id"],
-            "email": fake_user["email"],
-            "first_name": fake_user["first_name"],
-            "last_name": fake_user["last_name"],
-        }
-    )
-
-    # Make the request to delete account
-    response = client.delete("/api/v1/users/me")
-
-    # Assert not found response
-    assert response.status_code == 404
-    data = response.json()
-
-    # Verify response indicates user not found
-    assert "detail" in data
-    assert "not found" in data["detail"].lower()
+    assert data == {"message": "Account deactivated"}
 
 
 @pytest.mark.asyncio
 async def test_account_deletion_with_data_cleanup(auth_client_factory):
     """DELETE /users/me cascades the user's books and their questions,
-    responses, ratings and access logs; the user record itself is erased to a
-    tombstone (#784). Issue #179."""
+    responses, ratings and access logs; the user's record is kept in
+    deleted_users (#954, #1263). Issue #179."""
     client = await auth_client_factory()
     owner_id = "test-auth-id-123"  # conftest test_user auth_id
 
@@ -119,9 +87,10 @@ async def test_account_deletion_with_data_cleanup(auth_client_factory):
         await questions.count_documents({"book_id": other_book}) == 1
     ), "another user's data must not be touched"
 
-    user_doc = await users.find_one({"auth_id": owner_id})
-    assert user_doc is not None, "a tombstone is retained, not removed"
-    assert set(user_doc) == {"_id", "auth_id", "deleted_at"}
+    assert await users.find_one({"_id": owner_id}) is None
+    kept = await (await get_collection("deleted_users")).find_one({"auth_id": owner_id})
+    assert kept is not None, "the record is kept in deleted_users (#1263)"
+    assert set(kept) == {"_id", "auth_id", "deleted_at", "purge_at", "retained"}
 
 
 @pytest.mark.asyncio
@@ -148,7 +117,7 @@ async def test_account_deletion_cascade_failure_keeps_user_active(
     books = await get_collection("books")
     users = await get_collection("users")
     assert await books.find_one({"_id": ObjectId(book_id)}) is not None
-    user_doc = await users.find_one({"auth_id": owner_id})
+    user_doc = await users.find_one({"_id": owner_id})
     assert (
         user_doc["is_active"] is True
     ), "user must stay active after a failed cascade"
@@ -200,7 +169,7 @@ async def test_delete_by_auth_id_cascade_failure_keeps_user_active(
     books = await get_collection("books")
     users = await get_collection("users")
     assert await books.find_one({"_id": ObjectId(book_id)}) is not None
-    user_doc = await users.find_one({"auth_id": owner_id})
+    user_doc = await users.find_one({"_id": owner_id})
     assert user_doc["is_active"] is True
 
 
@@ -229,33 +198,6 @@ async def test_account_deletion_requires_authentication(auth_client_factory):
     )
 
 
-@pytest.mark.skip(reason="Skipping test: No admin functionality yet")
-def test_admin_delete_other_account(auth_client_factory):
-    """
-    Test that admin can delete another user's account.
-    """
-    # Create admin user with auth_client_factory
-    client = auth_client_factory({"role": "admin", "clerk_id": "admin_clerk_id"})
-
-    # User to be deleted
-    target_user_id = "clerk_user_to_delete"
-
-    # Mock the necessary dependencies
-    with patch(
-        "app.db.database.delete_user", new_callable=AsyncMock
-    ) as delete_user_mock:
-        delete_user_mock.return_value = True
-
-        # Make the request to delete another user's account
-        response = client.delete(f"/api/v1/users/{target_user_id}")
-
-        # Assert successful response
-        assert response.status_code == 204  # No content
-
-        # Verify our database delete function was called
-        delete_user_mock.assert_called_once()
-
-
 @pytest.mark.asyncio
 async def test_regular_user_cannot_delete_other_account(auth_client_factory):
     """
@@ -263,7 +205,7 @@ async def test_regular_user_cannot_delete_other_account(auth_client_factory):
     """
     # Create regular user with auth_client_factory
     client = await auth_client_factory(
-        overrides={"role": "user", "clerk_id": "regular_user_clerk_id"}
+        overrides={"role": "user"}
     )
 
     # Target user ID (different from authenticated user)

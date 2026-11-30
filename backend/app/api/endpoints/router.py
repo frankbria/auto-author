@@ -1,8 +1,9 @@
 import asyncio
 
-from fastapi import APIRouter, Response, status
-from app.api.endpoints import users, webhooks, books, chapters, export, billing
+from fastapi import APIRouter, Depends, Response, status
+from app.api.endpoints import users, account_export, webhooks, books, book_cover, chapters, chapter_questions, chapter_content, chapter_ai, book_summary, book_toc, book_questions, export, billing
 from app.core.config import settings, is_production_env
+from app.core.security import require_current_terms
 from app.db.base import get_database
 
 # Bound the readiness ping so a broken/unreachable Mongo fails the probe fast
@@ -15,10 +16,21 @@ router = APIRouter()
 
 # Include sub-routers
 router.include_router(users.router, prefix="/users", tags=["users"])
+router.include_router(account_export.router, prefix="/users", tags=["users"])
 router.include_router(webhooks.router, prefix="/webhooks", tags=["webhooks"])
-router.include_router(books.router, prefix="/books", tags=["books"])
-router.include_router(chapters.router, prefix="/books", tags=["chapters"])
-router.include_router(export.router, tags=["export"])
+# The Service needs the current Terms (#1316); users, account export, webhooks
+# and billing stay open.
+terms = [Depends(require_current_terms)]
+router.include_router(books.router, prefix="/books", tags=["books"], dependencies=terms)
+router.include_router(book_cover.router, prefix="/books", tags=["book-cover"], dependencies=terms)
+router.include_router(chapters.router, prefix="/books", tags=["chapters"], dependencies=terms)
+router.include_router(chapter_questions.router, prefix="/books", tags=["chapter-questions"], dependencies=terms)
+router.include_router(chapter_content.router, prefix="/books", tags=["chapter-content"], dependencies=terms)
+router.include_router(chapter_ai.router, prefix="/books", tags=["chapter-ai"], dependencies=terms)
+router.include_router(book_summary.router, prefix="/books", tags=["book-summary"], dependencies=terms)
+router.include_router(book_toc.router, prefix="/books", tags=["book-toc"], dependencies=terms)
+router.include_router(book_questions.router, prefix="/books", tags=["book-questions"], dependencies=terms)
+router.include_router(export.router, tags=["export"], dependencies=terms)
 router.include_router(billing.router, prefix="/billing", tags=["billing"])
 
 # Placeholder secret the CI/test config ships with; a production release still
@@ -42,9 +54,42 @@ def _misconfigured_secrets() -> list[str]:
     return bad
 
 
+_STRIPE_SETTINGS = ("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_ID_PRO")
+
+
+def _capabilities() -> dict[str, str]:
+    """What this deployment can do besides answer: store uploads, bill, report
+    errors (#807). Each is "ok", "disabled" or "missing: NAMES"; names only,
+    never values."""
+    if settings.storage_provider != "local":
+        storage = "ok"
+    else:
+        storage = "missing: " + (", ".join(settings.storage_fields_missing) or "CLOUDINARY_* or AWS_*")
+
+    unset = [name for name in _STRIPE_SETTINGS if not getattr(settings, name)]
+    if not settings.BILLING_ENABLED:
+        billing = "disabled"
+    else:
+        billing = f"missing: {', '.join(unset)}" if unset else "ok"
+
+    return {
+        "storage": storage,
+        "billing": billing,
+        "error_reporting": "ok" if settings.SENTRY_DSN else "missing: SENTRY_DSN",
+    }
+
+
 @router.get("/")
 async def read_root():
     return {"message": "Welcome to the Auto Author API!"}
+
+
+@router.get("/health/live")
+async def liveness():
+    """Liveness: the process is up and serving. It touches nothing else, so a
+    database outage or a missing setting does not get a live container
+    restarted; /health is the readiness probe and the deploy gate (#807)."""
+    return {"status": "alive"}
 
 
 @router.get("/health")
@@ -69,6 +114,17 @@ async def health_check(response: Response):
     missing = _misconfigured_secrets()
     checks["config"] = "ok" if not missing else f"missing: {', '.join(missing)}"
 
-    healthy = checks["mongodb"] == "ok" and not missing
+    # Reported everywhere, fatal in production only (#807): a production box
+    # that cannot store uploads, bill or report errors must not pass the deploy
+    # gate, and staging shows the same gaps without failing its own.
+    capabilities = _capabilities()
+    checks.update(capabilities)
+    capable = all(state in ("ok", "disabled") for state in capabilities.values())
+    # The validated ENVIRONMENT, not is_production_env(): that also reads
+    # NODE_ENV, and one left in the box's shared .env would fail a staging
+    # deploy for having no Stripe.
+    production = settings.ENVIRONMENT == "production"
+
+    healthy = checks["mongodb"] == "ok" and not missing and (capable or not production)
     response.status_code = status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE
     return {"status": "healthy" if healthy else "unhealthy", "checks": checks}

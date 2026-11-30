@@ -137,29 +137,10 @@ describe('ErrorNotification component', () => {
     expect(screen.queryByText(/Reference ID:/)).not.toBeInTheDocument();
   });
 
-  it('shows "Cached Content" badge when isFromCache=true with AI_SERVICE error', () => {
-    const error = makeError({ type: ErrorType.AI_SERVICE });
-    render(<ErrorNotification error={error} isFromCache={true} />);
-    expect(screen.getByText('Cached Content')).toBeInTheDocument();
-  });
-
-  it('does not show "Cached Content" badge when isFromCache=false', () => {
-    const error = makeError({ type: ErrorType.AI_SERVICE });
-    render(<ErrorNotification error={error} isFromCache={false} />);
-    expect(screen.queryByText('Cached Content')).not.toBeInTheDocument();
-  });
-
-  it('shows "Generate Fresh" button when AI_SERVICE + isFromCache + retryable + onRetry', () => {
-    const error = makeError({ type: ErrorType.AI_SERVICE, retryable: true });
-    render(<ErrorNotification error={error} isFromCache={true} onRetry={jest.fn()} />);
-    expect(screen.getByText('Generate Fresh')).toBeInTheDocument();
-  });
-
-  it('shows "Retry" button label (not "Generate Fresh") when not from cache', () => {
+  it('shows "Retry" button label', () => {
     const error = makeError({ retryable: true });
     render(<ErrorNotification error={error} onRetry={jest.fn()} />);
     expect(screen.getByText('Retry')).toBeInTheDocument();
-    expect(screen.queryByText('Generate Fresh')).not.toBeInTheDocument();
   });
 
   it('does not show Retry button when retryable=false', () => {
@@ -179,14 +160,6 @@ describe('ErrorNotification component', () => {
     const error = makeError({ retryable: true });
     render(<ErrorNotification error={error} onRetry={onRetry} />);
     fireEvent.click(screen.getByText('Retry'));
-    expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it('calls onRetry when "Generate Fresh" button is clicked', () => {
-    const onRetry = jest.fn();
-    const error = makeError({ type: ErrorType.AI_SERVICE, retryable: true });
-    render(<ErrorNotification error={error} isFromCache={true} onRetry={onRetry} />);
-    fireEvent.click(screen.getByText('Generate Fresh'));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
@@ -229,14 +202,13 @@ describe('ErrorNotification component', () => {
   // not tell the bug from the fix. Asserting the light `-50` surface too is what
   // makes them fail on the old shape.
   it.each([
-    ['SYSTEM', ErrorType.SYSTEM, undefined, 'red'],
-    ['PERMANENT', ErrorType.PERMANENT, undefined, 'orange'],
-    ['TRANSIENT', ErrorType.TRANSIENT, undefined, 'yellow'],
-    ['AI_SERVICE (not cached)', ErrorType.AI_SERVICE, false, 'yellow'],
-    ['AI_SERVICE (cached)', ErrorType.AI_SERVICE, true, 'blue'],
-  ] as const)('paints a themed %s card in %s', (_label, type, isFromCache, hue) => {
+    ['SYSTEM', ErrorType.SYSTEM, 'red'],
+    ['PERMANENT', ErrorType.PERMANENT, 'orange'],
+    ['TRANSIENT', ErrorType.TRANSIENT, 'yellow'],
+    ['AI_SERVICE', ErrorType.AI_SERVICE, 'yellow'],
+  ] as const)('paints a themed %s card in %s', (_label, type, hue) => {
     const { container } = render(
-      <ErrorNotification error={makeError({ type })} isFromCache={isFromCache} />
+      <ErrorNotification error={makeError({ type })} />
     );
 
     const card = container.querySelector(`[class*="bg-${hue}-50"]`);
@@ -327,12 +299,9 @@ describe('showErrorNotification', () => {
   it('falls to else branch for TRANSIENT + retryable but no onRetry (uses correlationId description)', () => {
     const error = makeError({ type: ErrorType.TRANSIENT, retryable: true });
     showErrorNotification(error); // no onRetry
-    expect(mockToast.error).toHaveBeenCalledWith(
-      error.message,
-      expect.objectContaining({
-        description: expect.stringContaining(error.correlationId),
-      })
-    );
+    const [, opts] = mockToast.error.mock.calls[0];
+    render(<div>{opts.description}</div>);
+    expect(screen.getByText(`Reference ID: ${error.correlationId}`)).toBeInTheDocument();
   });
 
   it('falls to else branch for TRANSIENT + not retryable', () => {
@@ -378,12 +347,9 @@ describe('showErrorNotification', () => {
       fieldErrors: { title: 'Required', email: 'Invalid' },
     });
     showErrorNotification(error);
-    expect(mockToast.error).toHaveBeenCalledWith(
-      error.message,
-      expect.objectContaining({
-        description: expect.stringContaining('title: Required'),
-      })
-    );
+    const [, opts] = mockToast.error.mock.calls[0];
+    render(<div>{opts.description}</div>);
+    expect(screen.getByText('title: Required')).not.toBe(screen.getByText('email: Invalid'));
   });
 
   it('calls toast.error with details for PERMANENT error without fieldErrors', () => {
@@ -398,46 +364,15 @@ describe('showErrorNotification', () => {
     );
   });
 
-  it('calls toast.error with suggestedActions joined for PERMANENT without fieldErrors or details', () => {
+  it('calls toast.error with suggestedActions on separate lines for PERMANENT without fieldErrors or details', () => {
     const error = makeError({
       type: ErrorType.PERMANENT,
       suggestedActions: ['Check your input', 'Try a different value'],
     });
     showErrorNotification(error);
-    expect(mockToast.error).toHaveBeenCalledWith(
-      error.message,
-      expect.objectContaining({
-        description: 'Check your input\nTry a different value',
-      })
-    );
-  });
-
-  // --- AI_SERVICE + isFromCache ---
-  it('calls toast.warning for AI_SERVICE when isFromCache=true', () => {
-    const error = makeError({ type: ErrorType.AI_SERVICE });
-    showErrorNotification(error, { isFromCache: true });
-    expect(mockToast.warning).toHaveBeenCalledWith(error.message, expect.any(Object));
-  });
-
-  it('includes "Generate Fresh" action for AI_SERVICE + isFromCache + onRetry', () => {
-    const onRetry = jest.fn();
-    const error = makeError({ type: ErrorType.AI_SERVICE });
-    showErrorNotification(error, { isFromCache: true, onRetry });
-    expect(mockToast.warning).toHaveBeenCalledWith(
-      error.message,
-      expect.objectContaining({
-        action: expect.objectContaining({ label: 'Generate Fresh', onClick: onRetry }),
-      })
-    );
-  });
-
-  it('does not include action for AI_SERVICE + isFromCache when no onRetry', () => {
-    const error = makeError({ type: ErrorType.AI_SERVICE });
-    showErrorNotification(error, { isFromCache: true });
-    expect(mockToast.warning).toHaveBeenCalledWith(
-      error.message,
-      expect.objectContaining({ action: undefined })
-    );
+    const [, opts] = mockToast.error.mock.calls[0];
+    render(<div>{opts.description}</div>);
+    expect(screen.getByText('Check your input')).not.toBe(screen.getByText('Try a different value'));
   });
 
   // --- AI_SERVICE + retryAfter ---
@@ -476,12 +411,24 @@ describe('showErrorNotification', () => {
   it('calls toast.error with correlationId for SYSTEM errors', () => {
     const error = makeError({ type: ErrorType.SYSTEM, correlationId: 'sys-ref-999' });
     showErrorNotification(error);
-    expect(mockToast.error).toHaveBeenCalledWith(
-      error.message,
-      expect.objectContaining({
-        description: expect.stringContaining('sys-ref-999'),
-      })
-    );
+    const [, opts] = mockToast.error.mock.calls[0];
+    render(<div>{opts.description}</div>);
+    expect(screen.getByText('Reference ID: sys-ref-999')).toBeInTheDocument();
+  });
+
+  it('puts the Reference ID and each suggested action on their own line (#1001)', () => {
+    const error = makeError({
+      type: ErrorType.SYSTEM,
+      correlationId: 'sys-ref-999',
+      suggestedActions: ['Try refreshing the page', 'Contact support'],
+    });
+    showErrorNotification(error);
+    const [, opts] = mockToast.error.mock.calls[0];
+    expect(typeof opts.description).not.toBe('string');
+    render(<div>{opts.description}</div>);
+    const lines = ['Reference ID: sys-ref-999', 'Try refreshing the page', 'Contact support'];
+    const blocks = lines.map((l) => screen.getByText(l));
+    expect(new Set(blocks).size).toBe(3);
   });
 
   // --- Duration override ---
@@ -500,18 +447,11 @@ describe('showErrorNotification', () => {
     expect(opts.duration).toBe(5000);
   });
 
-  it('uses 15000ms default duration for AI_SERVICE (not from cache)', () => {
+  it('uses 15000ms default duration for AI_SERVICE', () => {
     const error = makeError({ type: ErrorType.AI_SERVICE, retryable: false });
     showErrorNotification(error);
     const [, opts] = mockToast.error.mock.calls[0];
     expect(opts.duration).toBe(15000);
-  });
-
-  it('uses 10000ms default duration for AI_SERVICE + isFromCache', () => {
-    const error = makeError({ type: ErrorType.AI_SERVICE });
-    showErrorNotification(error, { isFromCache: true });
-    const [, opts] = mockToast.warning.mock.calls[0];
-    expect(opts.duration).toBe(10000);
   });
 
   it('uses 7000ms default duration for PERMANENT errors', () => {

@@ -4,6 +4,7 @@ import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { sanitizeRedirectPath } from "@/lib/security";
+import { verificationCallbackURL } from "@/lib/verify-email";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,6 +29,11 @@ function getErrorMessage(error: { message?: string; code?: string } | null): str
 
   const message = error.message?.toLowerCase() || "";
   const code = error.code?.toLowerCase() || "";
+
+  // An unverified address (#792); better-auth has just mailed a new link.
+  if (code.includes("email_not_verified") || message.includes("not verified")) {
+    return "Verify your email address to sign in. We have sent you a new link.";
+  }
 
   // Check for specific error patterns
   if (
@@ -100,10 +106,25 @@ function SignInForm() {
       const { data, error: signInError } = await authClient.signIn.email({
         email,
         password,
+        // No callbackURL (#969): with one, better-auth answers redirect:true
+        // and its client reloads the whole page instead of router.push below.
       });
 
       if (signInError) {
         setError(getErrorMessage(signInError));
+        // The server mails nothing on this refusal (sendOnSignIn: false), so
+        // the one fresh link is sent here, aimed at where the user was going.
+        if (signInError.code === "EMAIL_NOT_VERIFIED") {
+          const { error: sendError } = await authClient.sendVerificationEmail({
+            email,
+            callbackURL: verificationCallbackURL(redirect),
+          });
+          if (sendError) {
+            setError(
+              "Verify your email address to sign in. We could not send a new link right now; please try again in a minute."
+            );
+          }
+        }
         return;
       }
 
@@ -170,7 +191,6 @@ function SignInForm() {
                 <Link
                   href="/auth/forgot-password"
                   className="text-sm text-blue-600 hover:underline dark:text-blue-400"
-                  tabIndex={-1}
                 >
                   Forgot password?
                 </Link>
@@ -191,7 +211,6 @@ function SignInForm() {
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 max-md:min-h-11 max-md:min-w-11"
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  tabIndex={-1}
                 >
                   {showPassword ? (
                     <HugeiconsIcon icon={ViewOffIcon} size={16} />

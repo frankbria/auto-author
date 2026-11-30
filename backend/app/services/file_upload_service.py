@@ -4,12 +4,15 @@ Currently uses local storage, but designed to be easily extended for cloud stora
 """
 
 import asyncio
+import re
 import uuid
 from pathlib import Path
 from typing import Optional, Tuple
 from PIL import Image
 from fastapi import UploadFile, HTTPException, status
 from io import BytesIO
+from app.core.config import settings
+from app.core.reporting import report_failure
 from app.services.cloud_storage_service import get_cloud_storage_service
 import logging
 
@@ -43,27 +46,54 @@ COVER_IMAGE_URL_PREFIX = "/uploads/cover_images/"
 PROFILE_IMAGE_URL_PREFIX = "/uploads/profile_pictures/"
 
 
-def _resolve_local_path(image_url: str, prefix: str, base_dir: Path) -> Optional[Path]:
-    """Resolve a <prefix><name> URL to a path INSIDE base_dir, or None if it
-    would escape the directory (path-traversal guard)."""
-    if not image_url or not image_url.startswith(prefix):
+def _resolve_local_path(
+    image_url: str, prefix: str, base_dir: Path, owner_id: str
+) -> Optional[Path]:
+    """Resolve a <prefix><name> URL to ``owner_id``'s file INSIDE base_dir.
+
+    Returns None if the path would escape the directory (path-traversal guard)
+    or the name is not one this service writes for that owner (#797):
+    ``<owner_id>_<uuid hex>[_thumb].<ext>``. The stored URL was once
+    client-writable, so it cannot be trusted to name the caller's own file.
+    """
+    if not owner_id or not image_url or not image_url.startswith(prefix):
         return None
     filename = image_url[len(prefix):]
     base = base_dir.resolve()
     candidate = (base / filename).resolve()
-    if not candidate.is_relative_to(base):
+    if candidate.parent != base:
+        return None
+    if not re.fullmatch(
+        rf"{re.escape(owner_id)}_[0-9a-f]{{32}}(_thumb)?\.[a-z]+", candidate.name
+    ):
         return None
     return candidate
 
 
-def _resolve_local_cover_path(image_url: str) -> Optional[Path]:
-    """Resolve a /uploads/cover_images/<name> URL to a path inside COVER_IMAGES_DIR."""
-    return _resolve_local_path(image_url, COVER_IMAGE_URL_PREFIX, COVER_IMAGES_DIR)
+def _resolve_local_cover_path(image_url: str, book_id: str) -> Optional[Path]:
+    """Resolve a /uploads/cover_images/<name> URL to that book's file."""
+    return _resolve_local_path(
+        image_url, COVER_IMAGE_URL_PREFIX, COVER_IMAGES_DIR, book_id
+    )
 
 
-def _resolve_local_profile_path(image_url: str) -> Optional[Path]:
-    """Resolve a /uploads/profile_pictures/<name> URL to a path inside PROFILE_PICTURES_DIR."""
-    return _resolve_local_path(image_url, PROFILE_IMAGE_URL_PREFIX, PROFILE_PICTURES_DIR)
+def is_own_cover_url(url: Optional[str], book_id: str) -> bool:
+    """Whether ``url`` names one of ``book_id``'s cover files in the active
+    storage: #797's rule, so a typed-in legacy value is not rendered (#941)."""
+    if not url:
+        return False
+    # Not get_cloud_storage_service() alone: in local mode it warns on every call.
+    cloud = get_cloud_storage_service() if settings.storage_provider != "local" else None
+    if cloud:
+        return cloud.owned_key(url, f"cover_images/{book_id}/") is not None
+    return _resolve_local_cover_path(url, book_id) is not None
+
+
+def _resolve_local_profile_path(image_url: str, user_id: str) -> Optional[Path]:
+    """Resolve a /uploads/profile_pictures/<name> URL to that user's file."""
+    return _resolve_local_path(
+        image_url, PROFILE_IMAGE_URL_PREFIX, PROFILE_PICTURES_DIR, user_id
+    )
 
 
 # --- Blocking PIL work, isolated so it can be pushed off the event loop (#346).
@@ -169,9 +199,18 @@ class FileUploadService:
         """Initialize the upload service and ensure directories exist."""
         self.cloud_storage = get_cloud_storage_service()
         if self.cloud_storage is None:
-            # Only create local directories if not using cloud storage
-            COVER_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
-            PROFILE_PICTURES_DIR.mkdir(parents=True, exist_ok=True)
+            # Local disk is for development (#806). In the container image the
+            # working directory belongs to root, so this fails there; say why,
+            # and what to set, instead of a bare PermissionError.
+            try:
+                COVER_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+                PROFILE_PICTURES_DIR.mkdir(parents=True, exist_ok=True)
+            except OSError as error:
+                raise RuntimeError(
+                    f"Uploads are not available: no cloud storage is configured and the local "
+                    f"directory {UPLOAD_DIR.absolute()} cannot be created ({error.strerror}). "
+                    f"{settings.storage_setup_help}"
+                ) from error
             logger.info("Using local file storage for uploads")
         else:
             logger.info("Using cloud storage for uploads")
@@ -271,7 +310,9 @@ class FileUploadService:
                     # reference or clean up. Roll it back, but never let the
                     # cleanup failure mask the upload failure.
                     try:
-                        await self.cloud_storage.delete_image(image_url)
+                        await self.cloud_storage.delete_image(
+                            image_url, f"cover_images/{book_id}/"
+                        )
                     except Exception:
                         logger.error(
                             "Failed to roll back orphaned cover image %s",
@@ -299,26 +340,67 @@ class FileUploadService:
                 detail="Failed to process image"
             )
 
-    async def delete_cover_image(self, image_url: str, thumbnail_url: Optional[str] = None):
-        """Delete a cover image and its thumbnail."""
+    async def delete_cover_image(
+        self, book_id: str, image_url: Optional[str], thumbnail_url: Optional[str] = None
+    ):
+        """Delete ``book_id``'s cover image and thumbnail. A URL that does not
+        name one of that book's own files is refused (#797)."""
         # One try per file: a failed cover delete must not skip the thumbnail.
         for url in (image_url, thumbnail_url):
             if not url:
                 continue
             try:
                 if self.cloud_storage:
-                    if not await self.cloud_storage.delete_image(url):
+                    if not await self.cloud_storage.delete_image(
+                        url, f"cover_images/{book_id}/"
+                    ):
                         logger.warning("Cloud storage did not delete cover image %s", url)
+                        report_failure("delete-files", message="Cloud storage did not delete a cover image")
                     continue
-                path = _resolve_local_cover_path(url)
+                path = _resolve_local_cover_path(url, book_id)
                 if path is None:
-                    logger.warning("Refusing to delete cover image outside uploads dir")
+                    logger.warning(
+                        "Refusing to delete a cover image that is not book %s's", book_id
+                    )
                     continue
                 if path.exists():
                     path.unlink()
             except Exception as e:
-                # Log error but don't fail the operation
+                # Log error but don't fail the operation. This method never
+                # raises, so a file left behind is reported from here (#996).
                 logger.error(f"Error deleting image file {url}: {e}")
+                report_failure("delete-files", e)
+
+    async def delete_cover_images(self, files: list[tuple[str, str]]) -> None:
+        """Delete many ``(book_id, url)`` cover files in batched storage calls
+        (#941), each refused unless it is that book's own (#797). Never raises."""
+        try:
+            if self.cloud_storage:
+                failed = await self.cloud_storage.delete_images(
+                    [(url, f"cover_images/{book_id}/") for book_id, url in files]
+                )
+            else:
+                failed = []
+                for book_id, url in files:
+                    path = _resolve_local_cover_path(url, book_id)
+                    if path is None:
+                        failed.append(url)
+                        continue
+                    # One try per file, as in delete_cover_image: a failure must not skip the rest
+                    try:
+                        path.unlink(missing_ok=True)
+                    except OSError:
+                        failed.append(url)
+        except Exception as e:
+            logger.error(f"Error deleting {len(files)} cover image files: {e}")
+            report_failure("delete-files", e)
+            return
+        if failed:
+            logger.warning(
+                "Storage did not delete %d cover image file(s): %s",
+                len(failed), ", ".join(failed[:20]),
+            )
+            report_failure("delete-files", message="Storage did not delete cover images")
 
     async def process_and_save_profile_picture(
         self,
@@ -371,25 +453,32 @@ class FileUploadService:
                 detail="Failed to process image",
             )
 
-    async def delete_profile_picture(self, image_url: str):
-        """Delete a previously-stored avatar (cloud or local). Never raises."""
+    async def delete_profile_picture(self, user_id: str, image_url: Optional[str]):
+        """Delete ``user_id``'s stored avatar (cloud or local). Never raises. A
+        URL that does not name one of that user's own files is refused (#797)."""
         try:
             if not image_url:
                 return
             if self.cloud_storage:
-                if not await self.cloud_storage.delete_image(image_url):
+                if not await self.cloud_storage.delete_image(
+                    image_url, f"profile_pictures/{user_id}/"
+                ):
                     logger.warning(
                         "Cloud storage did not delete profile picture %s", image_url
                     )
+                    report_failure("delete-files", message="Cloud storage did not delete a profile picture")
                 return
-            path = _resolve_local_profile_path(image_url)
+            path = _resolve_local_profile_path(image_url, user_id)
             if path is None:
-                logger.warning("Refusing to delete profile picture outside uploads dir")
+                logger.warning(
+                    "Refusing to delete a profile picture that is not user %s's", user_id
+                )
                 return
             if path.exists():
                 path.unlink()
         except Exception as e:
             logger.error(f"Error deleting profile picture: {e}")
+            report_failure("delete-files", e)
 
     def get_upload_stats(self) -> dict:
         """Get statistics about uploaded files."""
@@ -407,7 +496,3 @@ class FileUploadService:
             "total_size_mb": round(total_size / (1024 * 1024), 2),
             "upload_directory": str(UPLOAD_DIR.absolute())
         }
-
-
-# Create a singleton instance
-file_upload_service = FileUploadService()

@@ -1,6 +1,10 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/constants/contact';
 import UserProfile from '@/app/profile/page';
 import { authClient, useSession } from '@/lib/auth-client';
+import { browser } from '@/lib/api/unauthorized';
+import { toast } from '@/lib/toast';
+import { TERMS_VERSION } from '@/lib/constants/legal';
 
 // Type-to-confirm tests for account deletion (issue #216): the Delete-account
 // button must stay disabled until the user types the account email, matching
@@ -9,9 +13,9 @@ import { authClient, useSession } from '@/lib/auth-client';
 // authFetch — the legacy ProfilePage.test.tsx mocks those wholesale and cannot
 // express disabled/enabled semantics.
 
-const mockPush = jest.fn();
+const mockGo = jest.fn();
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mockPush }),
+  useRouter: () => ({ push: jest.fn() }),
   usePathname: () => '/profile',
 }));
 
@@ -55,20 +59,21 @@ const openDeleteDialog = async () => {
   fireEvent.click(screen.getByRole('button', { name: /^delete account$/i }));
   return {
     input: await screen.findByLabelText(/to confirm/i),
-    confirmButton: screen.getByRole('button', { name: /delete account permanently/i }),
+    confirmButton: screen.getByRole('button', { name: /deactivate account and delete books/i }),
   };
 };
 
 describe('ProfilePage account deletion type-to-confirm (#216)', () => {
   beforeEach(() => {
     mockAuthFetch.mockReset();
-    mockPush.mockClear();
+    mockGo.mockClear();
+    jest.spyOn(browser, 'go').mockImplementation(mockGo);
     mockAuthFetch.mockResolvedValue(profile());
     // Re-seed the session explicitly: a per-test mockReturnValue override
     // (the fallback test below) must not leak into other tests via ordering.
     (useSession as jest.Mock).mockReturnValue({
       data: {
-        user: { id: 'test-user-id', email: SESSION_EMAIL, name: 'Test User', image: null },
+        user: { termsVersion: TERMS_VERSION, id: 'test-user-id', email: SESSION_EMAIL, name: 'Test User', image: null },
         session: { token: 't', id: 's' },
       },
       isPending: false,
@@ -110,7 +115,44 @@ describe('ProfilePage account deletion type-to-confirm (#216)', () => {
 
     await waitFor(() => expect(deleteCall()).toBeDefined());
     expect(deleteCall()![0]).toBe('/users/me');
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/'));
+    await waitFor(() => expect(mockGo).toHaveBeenCalledWith('/'));
+  });
+
+  // Chapter backups and summary drafts outlived the account in the browser, so
+  // the next person on a shared device could read them (#855).
+  const seedWriting = () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    for (const key of ['chapter-backup-b1-c1', 'chapter-dropped-b1-c1', 'book-summary-b1',
+      'book-summary-unsaved-b1', 'tabState_b1', 'toc-updated-b1']) {
+      localStorage.setItem(key, 'x');
+    }
+    localStorage.setItem('theme', 'dark');
+    sessionStorage.setItem('chapterQuestionsTab_b1_c1', 'questions');
+  };
+
+  it('clears the writing it kept in this browser once the account is deleted (#855)', async () => {
+    seedWriting();
+    const { input, confirmButton } = await openDeleteDialog();
+    fireEvent.change(input, { target: { value: SESSION_EMAIL } });
+    fireEvent.click(confirmButton);
+
+    await waitFor(() => expect(mockGo).toHaveBeenCalledWith('/'));
+    expect(Object.keys(localStorage)).toEqual(['theme']);
+    expect(Object.keys(sessionStorage)).toEqual([]);
+  });
+
+  it('keeps that writing when the delete fails (#855)', async () => {
+    seedWriting();
+    const { input, confirmButton } = await openDeleteDialog();
+    mockAuthFetch.mockRejectedValueOnce(new Error('Server error'));
+    fireEvent.change(input, { target: { value: SESSION_EMAIL } });
+    fireEvent.click(confirmButton);
+
+    await waitFor(() => expect(deleteCall()).toBeDefined());
+    await waitFor(() => expect(screen.queryByRole('button', { name: /deactivate account and delete books/i })).not.toBeInTheDocument());
+    expect(localStorage.getItem('chapter-backup-b1-c1')).toBe('x');
+    expect(sessionStorage.getItem('chapterQuestionsTab_b1_c1')).toBe('questions');
   });
 
   it('signs out after the DELETE succeeds and before redirecting (#763)', async () => {
@@ -120,14 +162,14 @@ describe('ProfilePage account deletion type-to-confirm (#216)', () => {
     fireEvent.change(input, { target: { value: SESSION_EMAIL } });
     fireEvent.click(confirmButton);
 
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/'));
+    await waitFor(() => expect(mockGo).toHaveBeenCalledWith('/'));
     expect(signOut).toHaveBeenCalledTimes(1);
     const deleteOrder = mockAuthFetch.mock.invocationCallOrder[
       mockAuthFetch.mock.calls.findIndex(([, opts]) => opts?.method === 'DELETE')
     ];
     expect(deleteOrder).toBeLessThan(signOut.mock.invocationCallOrder[0]);
     expect(signOut.mock.invocationCallOrder[0]).toBeLessThan(
-      mockPush.mock.invocationCallOrder[0]
+      mockGo.mock.invocationCallOrder[0]
     );
   });
 
@@ -135,11 +177,12 @@ describe('ProfilePage account deletion type-to-confirm (#216)', () => {
     const signOut = authClient.signOut as jest.Mock;
     signOut.mockRejectedValueOnce(new Error('network'));
     const { toast } = jest.requireMock('@/lib/toast');
+    toast.error.mockClear(); // nothing else resets it between tests
     const { input, confirmButton } = await openDeleteDialog();
     fireEvent.change(input, { target: { value: SESSION_EMAIL } });
     fireEvent.click(confirmButton);
 
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/'));
+    await waitFor(() => expect(mockGo).toHaveBeenCalledWith('/'));
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -150,6 +193,24 @@ describe('ProfilePage account deletion type-to-confirm (#216)', () => {
     fireEvent.submit(input.closest('form')!);
 
     await waitFor(() => expect(deleteCall()).toBeDefined());
+  });
+
+  it('says what happens: books deleted now, the account record kept 18 months (#954)', async () => {
+    await openDeleteDialog();
+    const dialog = screen.getByRole('dialog');
+
+    expect(dialog).toHaveTextContent(/your account is deactivated/i);
+    expect(dialog).toHaveTextContent(/books are deleted now/i);
+    expect(dialog).toHaveTextContent(/for 18 months/i);
+    expect(dialog).not.toHaveTextContent(/permanently/i);
+    expect(within(dialog).getByRole('link', { name: /privacy policy/i })).toHaveAttribute(
+      'href',
+      '/privacy'
+    );
+    expect(within(dialog).getByRole('link', { name: SUPPORT_EMAIL })).toHaveAttribute(
+      'href',
+      SUPPORT_MAILTO
+    );
   });
 
   it('resets the confirmation when the dialog is cancelled and reopened', async () => {
@@ -164,7 +225,7 @@ describe('ProfilePage account deletion type-to-confirm (#216)', () => {
     const reopenedInput = await screen.findByLabelText(/to confirm/i);
     expect(reopenedInput).toHaveValue('');
     expect(
-      screen.getByRole('button', { name: /delete account permanently/i })
+      screen.getByRole('button', { name: /deactivate account and delete books/i })
     ).toBeDisabled();
     expect(deleteCall()).toBeUndefined();
   });
@@ -233,7 +294,7 @@ describe('ProfilePage account deletion type-to-confirm (#216)', () => {
     await waitFor(() => expect(deleteCalls()).toHaveLength(1));
     // finally-block contract: dialog closed, no redirect.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockGo).not.toHaveBeenCalled();
 
     // Reopening starts clean.
     fireEvent.click(screen.getByRole('button', { name: /^delete account$/i }));
@@ -245,7 +306,7 @@ describe('ProfilePage account deletion type-to-confirm (#216)', () => {
     // to confirm — the phrase falls back to the profile fetched from the API.
     (useSession as jest.Mock).mockReturnValue({
       data: {
-        user: { id: 'test-user-id', name: 'Test User', image: null },
+        user: { termsVersion: TERMS_VERSION, id: 'test-user-id', name: 'Test User', image: null },
         session: { token: 't', id: 's' },
       },
       isPending: false,
@@ -256,5 +317,53 @@ describe('ProfilePage account deletion type-to-confirm (#216)', () => {
     expect(confirmButton).toBeDisabled();
     fireEvent.change(input, { target: { value: 'profile@example.com' } });
     expect(confirmButton).toBeEnabled();
+  });
+});
+
+describe('ProfilePage data export (#790, #966)', () => {
+  const realFetch = global.fetch;
+  let go: jest.SpyInstance;
+
+  beforeEach(() => {
+    mockAuthFetch.mockReset();
+    mockAuthFetch.mockResolvedValue(profile());
+    (toast as unknown as jest.Mock).mockClear();
+    go = jest.spyOn(browser, 'go').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    go.mockRestore();
+    global.fetch = realFetch;
+  });
+
+  const answer = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: status < 300,
+      status,
+      headers: new Headers(headers),
+      json: async () => body,
+    });
+  };
+
+  const clickDownload = async () => {
+    render(<UserProfile />);
+    fireEvent.click(await screen.findByRole('button', { name: /download my data/i }));
+  };
+
+  it('a granted token sends the browser to the file', async () => {
+    answer(200, { token: 'abc' });
+    await clickDownload();
+    await waitFor(() =>
+      expect(go).toHaveBeenCalledWith(expect.stringMatching(/\/api\/v1\/users\/me\/export\?token=abc$/))
+    );
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('a refused request shows a toast and the page stays put', async () => {
+    answer(429, { detail: 'Rate limit exceeded.' }, { 'Retry-After': '60' });
+    await clickDownload();
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(go).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /download my data/i })).toBeEnabled();
   });
 });

@@ -1,5 +1,22 @@
 # Environment Variable Refactoring Summary
 
+## Free is a trial (2026-10-28)
+
+Owner pricing decision: Free tests one chapter and cannot produce a book.
+
+- **AI_QUOTA_FREE_TOTAL** (int, default `30`): AI generations a free account gets for its whole life. The counter (`usage_counters`, key `<auth_id>:trial:total`) has no `expires_at`, so it never resets. `0` turns the window off.
+- **AI_QUOTA_FREE_DRAFT_CHAPTERS** (int, default `1`): chapters a free account can AI-draft. The first drafted chapter is recorded on the user (`trial_draft_chapters`); redrafting it is allowed, another chapter is 402. `0` lifts the cap.
+- **AI_QUOTA_FREE_DAILY / AI_QUOTA_FREE_MONTHLY**: defaults change from `10` / `100` to `0` / `0` (off). A box whose `.env` still sets them explicitly keeps a refilling free allowance on top of the trial: remove them.
+- **PLAN_ENFORCEMENT_ENABLED** now also gates book export (`export` feature, Pro only) and the draft cap. Pro limits are unchanged.
+
+## Removed settings (2026-10-14)
+
+Issue #851: **BETTER_AUTH_ISSUER** and **JWT_ALGORITHM** are no longer read. Nothing used either, so a value left in an `.env` is ignored and can be deleted. Compose's **CORS_ORIGINS** was never read: **BACKEND_CORS_ORIGINS** is the variable. The sections below describe these settings as they were.
+
+## Stripe Managed Payments (2026-10-27)
+
+Issue #1234: **STRIPE_MANAGED_PAYMENTS** (bool, default `false`) sets `managed_payments.enabled` on every Checkout Session, `false` included, so the Stripe account's Dashboard default never decides it (that default once broke every checkout with a 400). When `true`, Stripe (as Link) is merchant of record, the session leaves out the params Managed Payments refuses (`custom_text`, `consent_collection`, `automatic_tax`, `tax_id_collection`, `customer_update`, `billing_address_collection`), and **STRIPE_AUTOMATIC_TAX** is ignored. Set it to `true` only after Managed Payments is activated in the Dashboard and the product carries a tax code eligible for it.
+
 ## Stripe Tax (2026-10-09)
 
 Issue #783: **STRIPE_AUTOMATIC_TAX** (bool, default `false`) sets `automatic_tax.enabled` on Checkout Sessions. Set it to `true` only after Stripe Tax is activated in the Dashboard (origin address and registrations), or Stripe rejects every checkout. A billing address and tax IDs are collected either way.
@@ -94,12 +111,12 @@ The following Clerk authentication variables have been removed:
 
 - `CLERK_API_KEY` - Clerk API key (no longer needed)
 - `CLERK_PUBLISHABLE_KEY` - Clerk publishable key (no longer needed)
-- `CLERK_JWT_PUBLIC_KEY` - Clerk JWT public key for RS256 validation (replaced by HS256)
+- `CLERK_JWT_PUBLIC_KEY` - Clerk JWT public key for RS256 validation (no longer needed)
 - `CLERK_FRONTEND_API` - Clerk frontend API endpoint (no longer needed)
 - `CLERK_BACKEND_API` - Clerk backend API endpoint (no longer needed)
 - `CLERK_SECRET_KEY` - Clerk secret key (no longer needed)
 - `CLERK_WEBHOOK_SECRET` - Clerk webhook validation secret (no longer needed)
-- `CLERK_JWT_ALGORITHM` - JWT algorithm setting (was "RS256", now fixed to "HS256")
+- `CLERK_JWT_ALGORITHM` - JWT algorithm setting (no longer needed)
 
 **Associated Code Changes**:
 - Removed `clerk_jwt_public_key_pem` property from `Settings` class in `app/core/config.py`
@@ -109,28 +126,19 @@ The following Clerk authentication variables have been removed:
 
 The following better-auth authentication variables have been added:
 
-- `BETTER_AUTH_SECRET` - Shared secret key for JWT signing and verification with HS256
-  - Purpose: Used by both frontend (Node.js) and backend (Python) for HMAC-SHA256 JWT operations
-  - Generation: `openssl rand -base64 32`
+- `BETTER_AUTH_SECRET` - better-auth's secret for signing its session cookies
+  - Purpose: Used by both frontend (Node.js) and backend (Python); the backend checks the session cookie's signature with it
+  - Generation: `python -c 'import secrets; print(secrets.token_urlsafe(64))'`
   - **CRITICAL**: Must be identical between frontend and backend environments
 
 - `BETTER_AUTH_URL` - Base URL of the application
   - Purpose: Used for constructing callback URLs and CORS validation
   - Example: `http://localhost:3000` (development) or `https://autoauthor.app` (production)
 
-- `BETTER_AUTH_ISSUER` - JWT issuer identifier
-  - Purpose: Used in JWT validation to verify token source
-  - Default: `better-auth`
-
-- `JWT_ALGORITHM` - JWT signing algorithm (changed from config field to hardcoded)
-  - Changed from: `CLERK_JWT_ALGORITHM="RS256"` (asymmetric RSA)
-  - Changed to: `JWT_ALGORITHM="HS256"` (symmetric HMAC-SHA256)
-  - Impact: Simplified key management - uses single shared secret instead of public/private key pair
-
 **Associated Code Changes**:
 - Updated `Settings` class in `app/core/config.py` with new better-auth fields
 - Updated `.env.example` with new better-auth variables and instructions
-- Security module will validate JWT using HS256 with `BETTER_AUTH_SECRET`
+- The security module looks the session up in MongoDB by cookie and checks the cookie signature with `BETTER_AUTH_SECRET`
 
 ## Previous OpenAI Migration (2025-XX-XX)
 
@@ -190,25 +198,19 @@ The following better-auth authentication variables have been added:
 
 4. Remove all Clerk environment variables from deployment
 
-## JWT Algorithm Changes
+## Authentication Changes
 
-**Before (Clerk)**:
-- Algorithm: RS256 (RSA, asymmetric)
-- Key Management: Public key distributed, private key kept on Clerk's servers
-- Validation: Verify using Clerk's JWKS endpoint
+**Before (Clerk)**: the backend verified a Clerk JWT (RS256) against Clerk's JWKS endpoint.
 
-**After (Better Auth)**:
-- Algorithm: HS256 (HMAC-SHA256, symmetric)
-- Key Management: Single shared secret between frontend and backend
-- Validation: Direct HMAC verification using `BETTER_AUTH_SECRET`
+**After (Better Auth)**: the backend reads the better-auth session cookie, checks its signature with `BETTER_AUTH_SECRET`, and looks the session up in MongoDB. There is no JWT.
 
-This simplification allows self-hosted authentication without external API dependencies.
+This allows self-hosted authentication without external API dependencies.
 
 ## Impact Summary
 
 | Aspect | Clerk | Better Auth |
 |--------|-------|------------|
-| Key Type | Asymmetric (RS256) | Symmetric (HS256) |
+| Credential | Clerk JWT (RS256) | Session cookie signed with a shared secret |
 | Secrets Required | 7+ variables | 3 variables |
 | Complexity | External JWKS + webhooks | Single shared secret |
 | Self-Hosted | No | Yes |

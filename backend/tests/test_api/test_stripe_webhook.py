@@ -3,7 +3,7 @@
 Real HMAC signatures (stdlib hmac, the exact scheme Stripe uses:
 ``t=<ts>,v1=HMAC-SHA256(f"{t}.{payload}")``) so ``stripe.Webhook.construct_event``
 genuinely verifies — the signature seam is NOT mocked. User persistence and
-replay tracking run against real local Mongo via ``motor_reinit_db``.
+replay tracking run against real local Mongo via ``reinit_db``.
 
 Bare-router pattern (mount only webhooks.router): the webhook is deliberately
 unauthenticated — the signature is the auth.
@@ -22,7 +22,8 @@ from httpx import ASGITransport, AsyncClient
 
 from app.api.endpoints import webhooks
 from app.core.config import settings
-from app.db.user import create_user, get_user_by_auth_id
+from app.db.user import get_user_by_auth_id
+from tests.user_docs import insert_user
 
 pytestmark = pytest.mark.asyncio
 
@@ -79,13 +80,13 @@ def subscription_event(
 
 
 @pytest_asyncio.fixture
-async def webhook_client(motor_reinit_db, monkeypatch):
+async def webhook_client(reinit_db, monkeypatch):
     """Bare app with only the webhook router, Stripe test config, fresh Mongo."""
     import app.db.stripe_events as stripe_events_dao
 
     monkeypatch.setattr(settings, "STRIPE_WEBHOOK_SECRET", TEST_WEBHOOK_SECRET)
     monkeypatch.setattr(settings, "STRIPE_PRICE_ID_PRO", TEST_PRO_PRICE_ID)
-    # motor_reinit_db dropped the DB; force the lazy TTL-index ensure to re-run
+    # reinit_db dropped the DB; force the lazy TTL-index ensure to re-run
     # against the fresh collection.
     monkeypatch.setattr(stripe_events_dao, "_ttl_index_ensured", False)
     app = FastAPI()
@@ -103,7 +104,9 @@ async def _seed_user(**overrides):
         "is_active": True,
     }
     data.update(overrides)
-    return await create_user(data)
+    auth_id = data.pop("auth_id")
+    await insert_user(auth_id, **data)
+    return await get_user_by_auth_id(auth_id)
 
 
 class TestSignatureVerification:
@@ -273,22 +276,35 @@ async def _post_signed(client, payload: bytes):
     )
 
 
-async def test_late_event_writes_nothing_onto_a_deleted_account(webhook_client):
-    """#784: the customer id is erased with the account, so Stripe's late events
-    reach it through the metadata fallback — and must not put the billing
-    identity back on the tombstone."""
-    from app.db.user import delete_user
+@pytest.mark.parametrize("finished", [False, True], ids=["being-deleted", "deleted"])
+async def test_late_event_writes_nothing_onto_a_deleted_account(webhook_client, finished):
+    """#954, #1263: Stripe's late events for an account being deleted, or
+    already deleted (its deleted_users record), are acknowledged as a closed
+    account, not reported as unmatched: cancelling a paying user's subscription
+    on deletion always produces one. They change nothing: the plan is not put
+    back, and no second record is created for the customer."""
+    from datetime import datetime, timezone
+
+    from app.db import base
+    from app.db.user import delete_user, user_key
 
     await _seed_user(stripe_customer_id="cus_test_1")
-    await delete_user("auth-stripe-1")
+    if finished:
+        await delete_user("auth-stripe-1")
+    else:
+        await base.users_collection.update_one(
+            user_key("auth-stripe-1"), {"$set": {"deleted_at": datetime.now(timezone.utc)}}
+        )
+    before = await base.users_collection.find_one({})
+
     resp = await _post_signed(
         webhook_client, subscription_event(metadata={"auth_id": "auth-stripe-1"})
     )
+
     assert resp.status_code == 200
-    assert resp.json() == {"status": "no_matching_user"}
-    assert set(await get_user_by_auth_id("auth-stripe-1")) == {
-        "_id", "auth_id", "deleted_at",
-    }
+    assert resp.json() == {"status": "account_closed"}
+    assert await base.users_collection.find_one({}) == before
+    assert await base.users_collection.count_documents({}) == (0 if finished else 1)
 
 
 class TestSubscriptionStatus:
@@ -396,7 +412,7 @@ class TestReplayIdempotency:
         assert replay.status_code == 200
         assert (await get_user_by_auth_id("auth-stripe-1"))["plan"] == "free"
 
-    async def test_full_app_middleware_preserves_raw_body(self, motor_reinit_db, monkeypatch):
+    async def test_full_app_middleware_preserves_raw_body(self, reinit_db, monkeypatch):
         """Regression guard: the REAL app's middleware chain (request validation +
         session middleware) must not consume/alter the body before the endpoint —
         raw-body HMAC verification breaks silently otherwise."""
@@ -440,7 +456,7 @@ class TestReplayIdempotency:
         assert retry.status_code == 200
         assert (await get_user_by_auth_id("auth-stripe-1"))["plan"] == "pro"
 
-    async def test_mark_event_processed_dao(self, motor_reinit_db):
+    async def test_mark_event_processed_dao(self, reinit_db):
         from app.db.stripe_events import is_event_processed, mark_event_processed
 
         assert await is_event_processed("evt_dao_1") is False

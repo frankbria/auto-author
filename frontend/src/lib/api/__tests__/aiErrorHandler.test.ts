@@ -2,7 +2,7 @@
  * Unit tests for AI Error Handler
  */
 
-import { handleAIServiceError, createRetryHandler, isFromCache } from '../aiErrorHandler';
+import { handleAIServiceError, createRetryHandler } from '../aiErrorHandler';
 import * as ErrorNotification from '@/components/errors/ErrorNotification';
 
 // Mock the error notification module
@@ -26,7 +26,6 @@ describe('aiErrorHandler', () => {
       expect(result.retryAfter).toBe(120);
       expect(result.canRetry).toBe(true);
       expect(result.data).toBeUndefined();
-      expect(result.fromCache).toBeUndefined();
 
       // Verify error notification was shown
       expect(ErrorNotification.showErrorNotification).toHaveBeenCalledWith(
@@ -52,7 +51,6 @@ describe('aiErrorHandler', () => {
 
       expect(result.canRetry).toBe(false);
       expect(result.data).toBeUndefined();
-      expect(result.fromCache).toBeUndefined();
       expect(result.error).toContain('plan');
 
       // Notification is an entitlement type, not retryable, and no onRetry wired.
@@ -82,36 +80,17 @@ describe('aiErrorHandler', () => {
       );
     });
 
-    it('should handle cached content fallback', async () => {
-      const cachedData = { questions: ['Q1', 'Q2', 'Q3'] };
-      const error = new Error(
-        `Failed to generate: 503 ${JSON.stringify({
-          message: 'Service unavailable',
-          status_code: 503,
-          error_type: 'service_unavailable',
-          cached_content_available: true,
-          cached_content: cachedData,
-        })}`
-      );
-      const onRetry = jest.fn();
+    it("shows the free trial's own reason for a 402 instead of the generic text", async () => {
+      const reason =
+        "The free trial includes an AI draft of one chapter, and you've used it on another chapter. Upgrade to Pro to draft the rest of your book.";
+      const error = Object.assign(new Error(reason), { statusCode: 402 });
 
-      const result = await handleAIServiceError(error, onRetry);
+      const result = await handleAIServiceError(error);
 
-      expect(result.data).toEqual(cachedData);
-      expect(result.fromCache).toBe(true);
-      expect(result.canRetry).toBe(true);
-      expect(result.error).toContain('unavailable');
-
-      // Verify warning notification was shown for cached content
+      expect(result).toEqual({ error: reason, canRetry: false });
       expect(ErrorNotification.showErrorNotification).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'ai_service',
-          message: 'Using previously generated content',
-        }),
-        expect.objectContaining({
-          onRetry,
-          duration: 10000,
-        })
+        expect.objectContaining({ type: 'entitlement', message: 'Upgrade required', details: reason }),
+        expect.anything()
       );
     });
 
@@ -136,7 +115,7 @@ describe('aiErrorHandler', () => {
       );
     });
 
-    it('should handle service unavailable without cached content', async () => {
+    it('should handle service unavailable', async () => {
       const error = new Error('Failed: 503 Service Unavailable');
       const onRetry = jest.fn();
 
@@ -144,7 +123,6 @@ describe('aiErrorHandler', () => {
 
       expect(result.error).toContain('unavailable');
       expect(result.canRetry).toBe(true);
-      expect(result.fromCache).toBeUndefined();
 
       expect(ErrorNotification.showErrorNotification).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -245,6 +223,57 @@ describe('aiErrorHandler', () => {
       );
     });
 
+    it.each([
+      ['day', 'Daily AI limit reached'],
+      ['month', 'Monthly AI limit reached'],
+      ['trial', 'Free trial used up'],
+    ])('names the allowance that ran out when the 429 says which (%s) (#803)', async (period, title) => {
+      // The period comes from the X-AI-Quota-Period header, so the wording of
+      // the message does not have to be recognised.
+      const error = Object.assign(new Error('You have used your allowance.'), {
+        statusCode: 429,
+        quotaPeriod: period,
+      });
+      const onRetry = jest.fn();
+
+      const result = await handleAIServiceError(error, onRetry);
+
+      expect(result).toEqual({ error: 'You have used your allowance.', canRetry: false });
+      expect(ErrorNotification.showErrorNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ message: title, details: 'You have used your allowance.', retryable: false }),
+        expect.not.objectContaining({ onRetry })
+      );
+    });
+
+    it('offers a retry for a provider rate limit, with the wait the backend gave in seconds (#803)', async () => {
+      const error = Object.assign(new Error('AI service rate limit exceeded'), {
+        statusCode: 429,
+        retryAfter: 4,
+      });
+
+      const result = await handleAIServiceError(error, jest.fn());
+
+      expect(result.canRetry).toBe(true);
+      expect(result.retryAfter).toBe(4);
+      expect(result.error).toBe('AI service rate limit reached. Please wait 4 seconds before retrying.');
+      // The notification's hint says the same wait, not "1 minutes".
+      expect(ErrorNotification.showErrorNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          suggestedActions: expect.arrayContaining(['Estimated wait time: 4 seconds']),
+        }),
+        expect.any(Object)
+      );
+    });
+
+    it('shows what the backend said about a request it refused, not a generic line (#803)', async () => {
+      const message = 'This text is longer than the limit of 32,000 characters. Try a shorter section.';
+      const error = Object.assign(new Error(message), { statusCode: 422 });
+
+      const result = await handleAIServiceError(error);
+
+      expect(result).toMatchObject({ error: message, canRetry: false });
+    });
+
     it('should show estimated wait time for rate limits', async () => {
       const error = new Error(
         `Failed: 429 ${JSON.stringify({
@@ -333,51 +362,6 @@ describe('aiErrorHandler', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
 
       expect(retryFn).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('isFromCache', () => {
-    it('should return true for cached results', () => {
-      const result = {
-        data: { questions: ['Q1'] },
-        fromCache: true,
-      };
-
-      expect(isFromCache(result)).toBe(true);
-    });
-
-    it('should return false for non-cached results', () => {
-      const result = {
-        data: { questions: ['Q1'] },
-        fromCache: false,
-      };
-
-      expect(isFromCache(result)).toBe(false);
-    });
-
-    it('should return false for results without data', () => {
-      const result = {
-        fromCache: true,
-      };
-
-      expect(isFromCache(result)).toBe(false);
-    });
-
-    it('should return false for results without fromCache flag', () => {
-      const result = {
-        data: { questions: ['Q1'] },
-      };
-
-      expect(isFromCache(result)).toBe(false);
-    });
-
-    it('should return false for error results', () => {
-      const result = {
-        error: 'Failed',
-        canRetry: true,
-      };
-
-      expect(isFromCache(result)).toBe(false);
     });
   });
 

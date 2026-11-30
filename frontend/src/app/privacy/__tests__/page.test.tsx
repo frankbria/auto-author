@@ -1,5 +1,6 @@
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/constants/contact';
-import { render, screen } from '@testing-library/react';
+import { SUBPROCESSORS } from '@/lib/constants/subprocessors';
+import { render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import PrivacyPage from '@/app/privacy/page';
 
@@ -26,13 +27,119 @@ describe('Privacy Policy page', () => {
     ).toHaveAttribute('href', SUPPORT_MAILTO);
   });
 
-  it('carries a visible legal-review notice', () => {
+  it('no longer carries the pending-legal-review notice (#791: counsel signed off)', () => {
     render(<PrivacyPage />);
-    expect(screen.getByText(/legal review/i)).toBeInTheDocument();
+    expect(screen.queryByText(/legal review/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
   it('provides the #main-content landmark (skip-link target)', () => {
     const { container } = render(<PrivacyPage />);
     expect(container.querySelector('main#main-content')).toBeInTheDocument();
+  });
+
+  it('states the 90-day audit log retention and the renewal-consent exception (#787)', () => {
+    render(<PrivacyPage />);
+    expect(screen.getByText(/audit log.*90 days/i)).toBeInTheDocument();
+    expect(screen.getByText(/automatic-renewal terms/i)).toBeInTheDocument();
+  });
+
+  it('names every subprocessor in a table row with its purpose and data (#788)', () => {
+    render(<PrivacyPage />);
+    const table = screen.getByRole('table', { name: /subprocessors/i });
+    expect(within(table).getAllByRole('row')).toHaveLength(SUBPROCESSORS.length + 1);
+    for (const s of SUBPROCESSORS) {
+      const row = within(table).getByRole('rowheader', { name: s.name }).closest('tr')!;
+      expect(within(row).getByText(s.purpose)).toBeInTheDocument();
+      expect(within(row).getByText(s.data)).toBeInTheDocument();
+    }
+  });
+
+  it.each([
+    /lawful bas/i,
+    /international transfers/i,
+    /training/i,
+    /cookies and local storage/i,
+    /children/i,
+    /your rights/i,
+  ])('has a section headed %s (#788)', (name) => {
+    render(<PrivacyPage />);
+    expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
+  });
+
+  it('lists the objection, restriction and complaint rights (#788)', () => {
+    render(<PrivacyPage />);
+    const rights = screen.getByRole('list', { name: /your rights/i });
+    for (const right of [/access/i, /correct/i, /delete/i, /restrict/i, /object/i, /complain/i]) {
+      expect(within(rights).getByText(right)).toBeInTheDocument();
+    }
+  });
+
+  const section = (name: RegExp) =>
+    screen.getByRole('heading', { level: 2, name }).closest('section');
+
+  it('says deletion deactivates the account and keeps its record for 18 months (#954)', () => {
+    render(<PrivacyPage />);
+    const retention = section(/data retention and deletion/i);
+    expect(retention).toHaveTextContent(/deactivated/i);
+    expect(retention).toHaveTextContent(/for 18 months/i);
+    expect(retention).toHaveTextContent(/erased automatically/i);
+    expect(retention).toHaveTextContent(/internal account identifier/i);
+    expect(retention).toHaveTextContent(/dates the account was created and deleted/i);
+    expect(retention).toHaveTextContent(
+      /which version of our Terms of Service you accepted and when/i
+    );
+    expect(retention).toHaveTextContent(/erase it sooner/i);
+    expect(retention).not.toHaveTextContent(/permanent|cannot be undone/i);
+    expect(section(/lawful bas/i)).toHaveTextContent(/complaints and payment disputes/i);
+    expect(section(/your rights/i)).toHaveTextContent(/erased sooner/i);
+  });
+
+  it('states the renewal-consent period and that the record holds the IP and user-agent (#948)', () => {
+    render(<PrivacyPage />);
+    const retention = section(/data retention and deletion/i);
+    expect(retention).toHaveTextContent(
+      /record of your agreement to the automatic-renewal terms[^.]*IP address and browser user-agent/i
+    );
+    expect(retention).toHaveTextContent(/until four years after your subscription ends/i);
+    expect(retention).toHaveTextContent(/even after your account is deleted/i);
+    expect(retention).not.toHaveTextContent(/as long as we need to demonstrate/i);
+  });
+
+  it('says a copy of the account data can be downloaded from the profile page (#790)', () => {
+    render(<PrivacyPage />);
+    const rights = section(/your rights/i);
+    expect(rights).toHaveTextContent(/download a copy of your profile, your books/i);
+    expect(rights).toHaveTextContent(/does not include/i);
+  });
+
+  it('says the download holds the activity records and what stays on request (#965)', () => {
+    render(<PrivacyPage />);
+    const rights = section(/your rights/i);
+    expect(rights).toHaveTextContent(
+      /download also holds your account.s activity records[^.]*security log[^.]*can include the IP address[^.]*chapter edits, status changes, exports and open tabs[^.]*usage counters \(AI generations and request rate limits\)/i
+    );
+    expect(rights).toHaveTextContent(
+      /does not include uploaded image files[^.]*or payment records held by our payment processor/i
+    );
+    expect(rights).toHaveTextContent(/someone else acted on your account[^.]*not who or from where/i);
+    expect(rights).not.toHaveTextContent(/activity and security logs, or payment records/i);
+  });
+
+  it('says billing records stay with the payment processor after deletion (#784)', () => {
+    render(<PrivacyPage />);
+    expect(screen.getByText(/records of past payments.*stay with our payment processor/i)).toBeInTheDocument();
+  });
+
+  it('says the accepted Terms version and its time are recorded (#789)', () => {
+    render(<PrivacyPage />);
+    expect(section(/information we collect/i)).toHaveTextContent(
+      /version of our Terms of Service you accepted and when/i
+    );
+  });
+
+  it('says content is not used to train AI models (#788)', () => {
+    render(<PrivacyPage />);
+    expect(screen.getByText(/do not use your content to train/i)).toBeInTheDocument();
   });
 });

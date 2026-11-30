@@ -1,11 +1,14 @@
 import json
 import logging
+from datetime import datetime, timezone
 
 import stripe
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 from stripe import SignatureVerificationError
 
 from app.core.config import settings
+from app.core.reporting import report_failure
 from app.core.entitlements import (
     DEFAULT_PLAN,
     LIVE_SUBSCRIPTION_STATUSES,
@@ -14,29 +17,33 @@ from app.core.entitlements import (
     has_live_subscription,
     plan_for_subscription,
 )
+from app.db.audit_log import sync_renewal_consent
 from app.db.stripe_events import is_event_processed, mark_event_processed
 from app.db.user import (
     get_user_by_auth_id,
     get_user_by_stripe_customer_id,
     update_user,
+    was_deleted,
 )
 
 logger = logging.getLogger(__name__)
+
+# Stripe events are a few KiB; 1 MiB is generous and bounds what an anonymous caller can make us buffer.
+MAX_WEBHOOK_BODY_BYTES = 1024 * 1024
+
+
+def _report(kind: str, message: str, *args, anyone_can_cause_it: bool = False) -> None:
+    """Log a webhook failure as an error and send it to Sentry (#812).
+
+    No log line reaches Sentry (#808), and the SDK reports only a 5xx that is
+    raised, every time it is raised. So each of these is reported by hand,
+    under a fixed fingerprint so repeats are one issue. Nothing from the payload
+    goes in the message. A failure that any caller of this public route can
+    cause is reported once every few minutes; the log gets every one.
+    """
+    logger.error(message, *args)
+    report_failure(kind, message=message % args, every_time=not anyone_can_cause_it, group="stripe-webhook")
 router = APIRouter()
-
-# Clerk webhooks are deprecated - users are now created automatically on better-auth signup
-
-@router.post("/better-auth", status_code=200)
-async def better_auth_webhook():
-    """
-    Better-auth webhook handler.
-
-    Note: better-auth typically handles user creation/updates automatically,
-    so explicit webhook handlers may not be necessary. This endpoint is a placeholder
-    for future webhook implementations if needed.
-    """
-    logger.info("better-auth webhook received (no-op)")
-    return {"message": "better-auth webhook processed"}
 
 
 @router.post("/stripe", status_code=200)
@@ -51,19 +58,46 @@ async def stripe_webhook(request: Request):
     Stripe ids on the matching user. Replays (same event id) are no-ops.
     """
     if not settings.STRIPE_WEBHOOK_SECRET:
-        # Fail closed: never process unverifiable payloads.
-        raise HTTPException(status_code=503, detail="Stripe webhook is not configured")
+        # Fail closed: never process unverifiable payloads. Answered, not
+        # raised: the Sentry SDK reports every 5xx a route raises, and anyone
+        # can post here, so this is reported by hand and throttled (#812).
+        _report(
+            "not-configured",
+            "Stripe webhook refused a delivery: STRIPE_WEBHOOK_SECRET is not set",
+            anyone_can_cause_it=True,
+        )
+        return JSONResponse(status_code=503, content={"detail": "Stripe webhook is not configured"})
 
-    raw_body = await request.body()
+    # Anyone can post here: refuse on the headers before reading a byte (#1005).
     sig_header = request.headers.get("stripe-signature")
     if not sig_header:
         raise HTTPException(status_code=400, detail="Missing Stripe-Signature header")
+    too_large = HTTPException(status_code=413, detail="Webhook payload too large")
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_WEBHOOK_BODY_BYTES:
+        raise too_large
+    # The declared length can lie and chunked bodies declare none, so the
+    # stream is counted and cut off at the limit rather than buffered whole.
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_WEBHOOK_BODY_BYTES:
+            raise too_large
+        chunks.append(chunk)
+    raw_body = b"".join(chunks)
 
     try:
         stripe.Webhook.construct_event(
             raw_body, sig_header, settings.STRIPE_WEBHOOK_SECRET
         )
     except (ValueError, SignatureVerificationError):
+        # A rotated signing secret looks like this, and Stripe disables an
+        # endpoint that keeps refusing. Nothing from the delivery is logged.
+        _report(
+            "signature",
+            "Stripe webhook refused a delivery: its signature or payload did not verify",
+            anyone_can_cause_it=True,
+        )
         raise HTTPException(
             status_code=400, detail="Invalid Stripe webhook signature or payload"
         )
@@ -105,9 +139,15 @@ async def stripe_webhook(request: Request):
         raise HTTPException(status_code=500, detail="Failed to process Stripe event")
 
 
+def _ended_at(subscription: dict, event_created: int | None) -> datetime:
+    """When the subscription ended: Stripe's ended_at, else the event's time."""
+    ended = subscription.get("ended_at") or event_created
+    return datetime.fromtimestamp(ended, timezone.utc) if ended else datetime.now(timezone.utc)
+
+
 async def _apply_subscription_event(
     event_type: str, subscription: dict, event_id: str,
-    event_created: int | None = None,
+    event_created: int | None = None, _again: bool = False,
 ) -> dict:
     """Resolve the plan for a verified customer.subscription.* event and persist it.
 
@@ -118,7 +158,7 @@ async def _apply_subscription_event(
     ignored.
     """
     customer_id = subscription.get("customer")
-    subscription_id = subscription.get("id")
+    subscription_id = event_subscription_id = subscription.get("id")
     status = subscription.get("status")
     deleted = event_type == "customer.subscription.deleted"
 
@@ -128,14 +168,31 @@ async def _apply_subscription_event(
         # subscription metadata with our auth_id.
         auth_id = (subscription.get("metadata") or {}).get("auth_id")
         user = await get_user_by_auth_id(auth_id) if auth_id else None
-    if user is None or user.get("deleted_at"):
+        if user is None and auth_id and await was_deleted(auth_id):
+            # Deleting a paying account cancels its subscription, so this
+            # event always follows a deletion: not an unmatched customer.
+            logger.info("Stripe %s for deleted account %s — ignoring", event_type, auth_id)
+            return {"status": "account_closed"}
+    if user is not None and user.get("deleted_at"):
+        # An account being deleted (#954, #1263): acknowledged, never written
+        # to, so a late event cannot put a plan back on it.
+        logger.info(
+            "Stripe %s for closed account %s — ignoring", event_type, user["auth_id"]
+        )
+        return {"status": "account_closed"}
+    if user is None:
         # Ack with 200 so Stripe stops retrying — there is no user to update
-        # (e.g. deleted account, or a customer created outside this app). No
+        # (e.g. a customer created outside this app). No
         # replay marker is recorded: once the user is linked later, an operator
         # can "Resend" the event from the Stripe dashboard (same event id) and
         # it reprocesses.
-        logger.warning(
-            "Stripe %s for customer %s matches no user", event_type, customer_id
+        # The event id, not the customer: it is what the operator resends, and
+        # it identifies nobody.
+        _report(
+            "no-matching-user",
+            "Stripe %s matches no user (event %s): resend it once the user is linked",
+            event_type,
+            event_id,
         )
         return {"status": "no_matching_user"}
 
@@ -155,11 +212,22 @@ async def _apply_subscription_event(
                 "current %s — likely double-billed; ignoring it",
                 user["auth_id"], subscription_id, status, current_id,
             )
+            # Needs a human (#996). The event id finds the rest in Stripe.
+            report_failure(
+                "second-subscription",
+                message=f"A customer has a second live Stripe subscription and is likely billed twice (event {event_id})",
+                every_time=True,
+                group="stripe-webhook",
+            )
         else:
             logger.info(
                 "Stripe %s for subscription %s is not user %s's current %s — ignoring",
                 event_type, subscription_id, user["auth_id"], current_id,
             )
+        if deleted:
+            # Also the retry of a deletion whose consent write failed after
+            # the user write had already cleared this id (#948).
+            await sync_renewal_consent(user["auth_id"], _ended_at(subscription, event_created))
         return {"status": "not_current_subscription", "event_id": event_id}
 
     if deleted:
@@ -178,6 +246,11 @@ async def _apply_subscription_event(
                 "Stripe subscription %s has unknown status %r — treating as %s",
                 subscription_id, status, plan,
             )
+            report_failure(
+                "unknown-status",
+                message=f"A Stripe subscription has a status this app does not know (event {event_id})",
+                group="stripe-webhook",
+            )
         elif policy == PRICED and plan == DEFAULT_PLAN:
             # A paying subscriber is about to land on free: the pro price is
             # unset or Stripe sent one we don't know. Needs a human.
@@ -185,6 +258,11 @@ async def _apply_subscription_event(
                 "Stripe subscription %s is %s but no price %s matches "
                 "STRIPE_PRICE_ID_PRO — user resolves to %s",
                 subscription_id, status, price_ids, plan,
+            )
+            report_failure(
+                "price-not-matched",
+                message=f"A paying subscription matches no configured price, so its user is on the free plan (event {event_id})",
+                group="stripe-webhook",
             )
 
     # Out-of-order guard. Stripe does not order deliveries, so an older
@@ -206,15 +284,37 @@ async def _apply_subscription_event(
     # for the same customer carry DIFFERENT event ids, so nothing serializes
     # them: a read-then-write check lets both pass and the older one land last.
     # The condition goes in the query instead.
+    #
+    # One watermark per subscription (#912): with one per user, a new
+    # subscription's first event, created a moment before the old one's deletion
+    # landed, was refused as stale and the subscriber left on free. The per-user
+    # `stripe_event_created` written before #912 still guards a subscription
+    # that has no mark of its own yet.
     ordering_filter = None
-    if event_created is not None:
+    mark = f"stripe_event_created_by_subscription.{event_subscription_id}"
+    if event_created is not None and event_subscription_id:
         ordering_filter = {
             "$or": [
-                {"stripe_event_created": {"$exists": False}},
-                {"stripe_event_created": None},
-                {"stripe_event_created": {"$lte": event_created}},
+                {mark: {"$lte": event_created}},
+                {
+                    "$and": [
+                        {mark: {"$exists": False}},
+                        {
+                            "$or": [
+                                {"stripe_event_created": {"$exists": False}},
+                                {"stripe_event_created": None},
+                                {"stripe_event_created": {"$lte": event_created}},
+                            ]
+                        },
+                    ]
+                },
             ]
         }
+    # The current subscription is still the one read above, or already this
+    # one (#912): two first events for different subscriptions otherwise both
+    # pass the check and either is stored. A missing id matches None.
+    current_filter = {"stripe_subscription_id": {"$in": [current_id, event_subscription_id]}}
+    write_filter = {"$and": [current_filter, ordering_filter]} if ordering_filter else current_filter
 
     # If a concurrent request linked this stripe_customer_id to a DIFFERENT user
     # between our lookup and this write (TOCTOU — the only way to reach it, since
@@ -233,20 +333,38 @@ async def _apply_subscription_event(
             "stripe_customer_id": customer_id,
             "stripe_subscription_id": subscription_id,
             "stripe_subscription_status": status,
+            # The checkout it came from is settled: from here on the subscription
+            # decides, and a paid session from before a cancellation must not
+            # block the next checkout (#912).
+            "stripe_checkout_session_id": None,
             # Watermark the ordering filter above compares against. A keep
             # (past_due) write sets no plan, so it doesn't advance it: otherwise
             # a resent older `active` (its first delivery lost) would be
             # rejected as stale and a paying user left on free (#768). The
             # filter still guards the keep write itself.
             **(
-                {"stripe_event_created": event_created}
-                if event_created is not None and plan is not None
+                {mark: event_created}
+                if event_created is not None and event_subscription_id and plan is not None
                 else {}
             ),
         },
         actor_id=f"stripe:{event_id}",
-        extra_filter=ordering_filter,
+        extra_filter=write_filter,
     )
+
+    if updated is None:
+        # Another event changed the current subscription since the read:
+        # decide again against what is stored now, once.
+        now = await get_user_by_auth_id(user["auth_id"])
+        if (now or {}).get("stripe_subscription_id") not in (current_id, event_subscription_id):
+            if _again:
+                return {"status": "not_current_subscription", "event_id": event_id}
+            return await _apply_subscription_event(
+                event_type, subscription, event_id, event_created, _again=True
+            )
+        if ordering_filter is None:
+            # Nothing written and nothing to say why: no marker, so a resend retries.
+            return {"status": "not_applied", "event_id": event_id}
 
     if updated is None and ordering_filter is not None:
         # The user exists (looked up above), so a no-match means the ordering
@@ -259,6 +377,9 @@ async def _apply_subscription_event(
             user["auth_id"],
         )
         return {"status": "stale_event", "event_id": event_id}
+
+    # The consent record lives until the subscription ends + 4 years (#948).
+    await sync_renewal_consent(user["auth_id"], _ended_at(subscription, event_created))
 
     # Report the stored plan, whether this event wrote it or kept it.
     plan = (updated or {}).get("plan", plan) or DEFAULT_PLAN

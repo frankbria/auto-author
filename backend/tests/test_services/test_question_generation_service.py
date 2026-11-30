@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.services.ai_errors import AIRateLimitError, AIServiceError
+from app.services.question_templates import FOCUS_HINTS
 from app.services.question_generation_service import (
     QuestionGenerationService,
     get_question_generation_service,
@@ -21,7 +22,6 @@ from app.services.question_generation_service import (
 from app.schemas.book import (
     QuestionType,
     QuestionDifficulty,
-    ResponseStatus,
     QuestionResponseCreate,
     QuestionRating,
     QuestionCreate,
@@ -70,48 +70,6 @@ class TestSuggestedLength:
         assert service._get_suggested_length(QuestionDifficulty.MEDIUM) == "200-300 words"
         # HARD branch (line 754)
         assert service._get_suggested_length(QuestionDifficulty.HARD) == "300-500 words"
-
-
-class TestGetQuestionProgress:
-    async def test_mixed_statuses(self, service):
-        questions = [
-            {"response_status": ResponseStatus.COMPLETED},
-            {"response_status": ResponseStatus.DRAFT},
-            {"response_status": None},
-        ]
-        result = await service.get_question_progress(questions)
-        assert isinstance(result, QuestionProgressResponse)
-        assert result.total == 3
-        assert result.completed == 1
-        # Regression: in_progress must survive serialization (schema field exists)
-        assert result.in_progress == 1
-        assert result.progress == pytest.approx(1 / 3)
-        assert result.status == "in-progress"
-
-    async def test_all_completed(self, service):
-        questions = [{"response_status": ResponseStatus.COMPLETED} for _ in range(2)]
-        result = await service.get_question_progress(questions)
-        assert result.completed == 2
-        assert result.progress == 1.0
-        assert result.status == "completed"
-
-    async def test_all_unanswered_not_started(self, service):
-        questions = [{"response_status": None}, {"response_status": "not_answered"}]
-        result = await service.get_question_progress(questions)
-        assert result.total == 2
-        assert result.completed == 0
-        assert result.in_progress == 0
-        assert result.progress == 0.0
-        assert result.status == "not-started"
-
-    async def test_empty_is_vacuously_complete(self, service):
-        # Pre-existing behavior (mirrored in app/db/questions.py): with no questions
-        # ``completed == total == 0`` so status is "completed". Documented, not asserted
-        # as desired — changing it is out of scope for a coverage task.
-        result = await service.get_question_progress([])
-        assert result.total == 0
-        assert result.progress == 0.0
-        assert result.status == "completed"
 
 
 class TestFallbackQuestions:
@@ -188,12 +146,9 @@ class TestBuildPrompt:
         assert "Fantasy" in prompt
         assert "Young Adult" in prompt  # audience branch (line 466)
         assert "challenging" in prompt  # HARD difficulty guidance (470-475)
-        # focus guidance for all five types (479-494)
-        assert "character development" in prompt
-        assert "plot structure" in prompt
-        assert "setting details" in prompt
-        assert "themes" in prompt
-        assert "research needs" in prompt
+        # focus guidance for all five types, in the words for a non-fiction chapter (#835)
+        for kind in QuestionType:
+            assert FOCUS_HINTS[kind] in prompt, kind
 
 
 # --------------------------------------------------------------------------- #
@@ -467,22 +422,6 @@ class TestGenerateQuestionsForChapter:
                     book_id="book-1", chapter_id="ch-1", user_id="u1"
                 )
 
-    async def test_persistence_verification_mismatch_raises(self, service, mock_ai_service):
-        book = {"title": "Bk", "table_of_contents": {"chapters": []}}
-        mock_ai_service.generate_chapter_questions.return_value = [
-            {"question_text": "A question to drive the save path here?", "question_type": "plot", "difficulty": "easy"}
-        ]
-        saved = [_saved_question_dict("q1", 1), _saved_question_dict("q2", 2)]
-        # verification reports fewer than saved -> discrepancy (174-181)
-        verify = QuestionListResponse(questions=[], total=1, page=1, pages=1)
-        with patch(f"{MODULE}.get_book_by_id", AsyncMock(return_value=book)), \
-             patch(f"{MODULE}.create_questions_batch", AsyncMock(return_value=saved)), \
-             patch(f"{MODULE}.db_get_questions_for_chapter", AsyncMock(return_value=verify)):
-            with pytest.raises(Exception, match="Failed to save questions"):
-                await service.generate_questions_for_chapter(
-                    book_id="book-1", chapter_id="ch-1", user_id="u1"
-                )
-
 
 # --------------------------------------------------------------------------- #
 # regenerate_chapter_questions
@@ -500,7 +439,7 @@ class TestRegenerate:
             generation_id="g",
             total=2,
         )
-        ctx = {"previous_questions": ["old q"], "feedback_guidance": None}
+        ctx = {"previous_questions": ["old q"], "existing_total": 3, "feedback_guidance": None}
         call_order = []
 
         async def fake_gen(*a, **k):
@@ -531,7 +470,8 @@ class TestRegenerate:
         assert mock_gen.await_args.kwargs["count"] == 2
         assert mock_gen.await_args.kwargs["previous_questions"] == ["old q"]
         assert result.new_count == 2
-        assert result.preserved_count == 5 - 2
+        # What the chapter keeps (#850): 3 existing, 2 unanswered deleted, not 5 requested - 2.
+        assert result.preserved_count == 3 - 2
 
     async def test_ai_outage_leaves_existing_questions_intact(self, service):
         """The core reliability guarantee (#234): an AI outage during bulk regenerate
@@ -781,7 +721,7 @@ class TestDelegators:
         question = {"book_id": "book-1", "chapter_id": "ch-1"}
         with patch(f"{MODULE}.get_question_by_id", AsyncMock(return_value=question)), \
              patch(f"{MODULE}.db_save_question_rating", AsyncMock(return_value={"id": "rat1"})) as m:
-            rating = QuestionRating(question_id="q1", user_id="u1", rating=4)
+            rating = QuestionRating(rating=4)
             result = await service.save_question_rating("q1", rating, "u1")
         assert result == {"id": "rat1"}
         m.assert_awaited_once()
@@ -789,7 +729,7 @@ class TestDelegators:
     async def test_save_question_rating_not_found(self, service):
         with patch(f"{MODULE}.get_question_by_id", AsyncMock(return_value=None)):
             with pytest.raises(ValueError, match="not found"):
-                rating = QuestionRating(question_id="q1", user_id="u1", rating=4)
+                rating = QuestionRating(rating=4)
                 await service.save_question_rating("q1", rating, "u1")
 
     async def test_get_chapter_question_progress(self, service):
