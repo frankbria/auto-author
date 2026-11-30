@@ -41,10 +41,56 @@ under `Settings` → `Environments` → `staging` for environment-scoped ones.
 |---|---|
 | `deploy-staging-containers.yml` | `TS_CLIENT_ID`, `TS_AUTH_SECRET`, `SSH_KEY`, `STAGING_KNOWN_HOSTS`, `USER`, `STAGING_TS_HOST` (falls back to `HOST`) |
 | `sync-staging-env.yml` | the same server-access secrets, plus `MONGODB_URI` (staging environment) |
-| `build-images.yml` | `GITHUB_TOKEN` (automatic); staging environment **variables** `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_BETTER_AUTH_URL`, `NEXT_PUBLIC_SENTRY_DSN` |
+| `build-images.yml` | `GITHUB_TOKEN` (automatic); staging and production environment **variables** `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_BETTER_AUTH_URL`, `NEXT_PUBLIC_SENTRY_DSN` |
 | `e2e-staging-tests.yml` | `TEST_USER_EMAIL`, `TEST_USER_PASSWORD` (staging environment) |
 | `staging-health.yml` | nothing — public URLs only |
 | `glm-review.yml` | `ZHIPU_API_KEY` |
+| `deploy-production-containers.yml` | `production` environment only, see [Production deploy](#production-deploy) |
+
+---
+
+## Production deploy
+
+`deploy-production-containers.yml` (#782) is manual-dispatch only and takes the
+same `sha-` tag staging does; the box pulls `auto-author-backend:<tag>` and
+`auto-author-frontend:<tag>-production` (#779) through
+`docker-compose.production.yml`. Every value below is set on the **`production`
+environment** (`Settings` → `Environments` → `production`), never at repository
+level. The names are deliberately distinct from staging's: an unset environment
+secret falls back to the repository secret of the same name, and the repo-level
+`SSH_KEY`/`USER`/`HOST` point at staging.
+
+| Kind | Name | Value |
+|---|---|---|
+| secret | `PRODUCTION_HOST` | Tailscale hostname of the production box |
+| secret | `PRODUCTION_SSH_USER` | SSH user on that box |
+| secret | `PRODUCTION_SSH_KEY` | Private key for that user |
+| secret | `PRODUCTION_SSH_KNOWN_HOSTS` | The box's `known_hosts` line(s); the host key is pinned, not trusted on first use |
+| secret | `PRODUCTION_TS_CLIENT_ID` | Tailscale OAuth client id (its own client, not staging's) |
+| secret | `PRODUCTION_TS_AUTH_SECRET` | Tailscale OAuth client secret |
+| variable | `PRODUCTION_TS_TAGS` | That client's **full** tag set, comma-separated (#490: a subset is rejected) |
+| variable | `PRODUCTION_DEPLOY_PATH` | Directory on the box holding the compose files and `.env` |
+
+The environment itself also needs a **deployment branch policy of `main`
+only**. The workflow refuses a non-`main` ref as well, but only the branch
+policy stops a branch from editing that check away. Do **not** add required
+reviewers: `build-images.yml` borrows the `production` environment for its
+`NEXT_PUBLIC_*` variables on every push to `main`, and a reviewer gate would
+hold every image build. The deploy is gated by being manual-dispatch only.
+
+The same environment carries the frontend build **variables**
+`NEXT_PUBLIC_API_URL` (`https://api.app.autoauthor.app`),
+`NEXT_PUBLIC_BETTER_AUTH_URL` (`https://app.autoauthor.app`) and, optionally,
+`NEXT_PUBLIC_SENTRY_DSN`. `build-images.yml` fails the production frontend
+build if either URL is unset.
+
+On the box, the `.env` holds the application secrets exactly as staging's does,
+plus `BETTER_AUTH_URL`, which the production overlay requires instead of
+inheriting the base file's staging default. Production is
+`https://app.autoauthor.app` with the API at `https://api.app.autoauthor.app`
+(#778: the frontend on a subdomain, the API at `api.<that subdomain>`, so the
+session cookie is shared between them). Rollback: re-run the workflow with the
+tag the run summary lists as "previously running".
 
 ---
 

@@ -71,10 +71,13 @@ jobs:
           # The backend reads its configuration at run time, so one image serves
           # every environment.
           - app: backend
-          # One frontend entry per environment that exists. Staging is the only
-          # one today; production is added with its deploy (#782).
+          # One frontend entry per environment that exists (#782 added
+          # production). Each needs NEXT_PUBLIC_API_URL and
+          # NEXT_PUBLIC_BETTER_AUTH_URL set on its GitHub environment.
           - app: frontend
             environment: staging
+          - app: frontend
+            environment: production
 
     steps:
       - name: Checkout repository

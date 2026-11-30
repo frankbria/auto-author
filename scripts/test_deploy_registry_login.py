@@ -1,4 +1,4 @@
-"""The staging deploy logs in to ghcr.io itself, on every run, without leaking the token.
+"""The staging and production deploys log in to ghcr.io themselves, on every run, without leaking the token.
 
 On 2026-11-03 every pull on the box failed with `error from registry: denied`
 although both packages are public: the box's saved ghcr.io login held a token
@@ -21,35 +21,42 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
-DEPLOY = REPO / ".github" / "workflows" / "deploy-staging-containers.yml"
+WORKFLOWS = REPO / ".github" / "workflows"
+DEPLOYS = ["deploy-staging-containers.yml", "deploy-production-containers.yml"]
 # A placeholder, not a credential: low entropy so secret scanners pass it.
 TOKEN = "placeholder-token-" + "0" * 16
 STALE = '{"auths": {"ghcr.io": {"auth": "c3RhbGU6c3RhbGU="}}}\n'
 
 
-def _workflow():
-    return yaml.safe_load(DEPLOY.read_text())
+@pytest.fixture(params=DEPLOYS)
+def deploy(request):
+    return WORKFLOWS / request.param
 
 
-def _step(name):
-    return next(s for s in _workflow()["jobs"]["deploy"]["steps"] if s.get("name") == name)
+def _workflow(deploy):
+    return yaml.safe_load(deploy.read_text())
 
 
-def test_the_job_may_read_packages_and_write_nothing():
-    perms = _workflow()["permissions"]
+def _step(deploy, name):
+    return next(s for s in _workflow(deploy)["jobs"]["deploy"]["steps"] if s.get("name") == name)
+
+
+def test_the_job_may_read_packages_and_write_nothing(deploy):
+    perms = _workflow(deploy)["permissions"]
     assert perms == {"contents": "read", "packages": "read"}
 
 
-def test_the_token_reaches_the_step_only_as_a_variable():
-    step = _step("Pull and start")
+def test_the_token_reaches_the_step_only_as_a_variable(deploy):
+    step = _step(deploy, "Pull and start")
     assert step["env"]["GHCR_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
     assert "GITHUB_TOKEN" not in step["run"], "the token expression is pasted into the script"
 
 
-def _run(tmp_path, login_works=True, mktemp_works=True):
+def _run(deploy, tmp_path, login_works=True, mktemp_works=True):
     box, stubs, home = tmp_path / "box", tmp_path / "bin", tmp_path / "home"
     for d in (box, stubs, home / ".docker"):
         d.mkdir(parents=True)
@@ -75,7 +82,7 @@ def _run(tmp_path, login_works=True, mktemp_works=True):
         (stubs / "mktemp").write_text("#!/usr/bin/env bash\nexit 1\n")
     for stub in stubs.iterdir():
         stub.chmod(0o755)
-    script = re.sub(r"\$\{\{[^}]*\}\}", "box", _step("Pull and start")["run"])
+    script = re.sub(r"\$\{\{[^}]*\}\}", "box", _step(deploy, "Pull and start")["run"])
     result = subprocess.run(
         ["bash", "-e", "-c", script],
         env={
@@ -84,6 +91,8 @@ def _run(tmp_path, login_works=True, mktemp_works=True):
             "IMAGE_TAG": "sha-3931169",
             "GHCR_TOKEN": TOKEN,
             "GHCR_USER": "frankbria",
+            # Production names its deploy path in a variable; staging hardcodes it.
+            "DEPLOY_PATH": "/opt/auto-author",
         },
         capture_output=True,
         text=True,
@@ -94,8 +103,8 @@ def _run(tmp_path, login_works=True, mktemp_works=True):
     return result, lines, ssh_log.read_text(), home
 
 
-def test_each_run_logs_in_with_the_token_on_stdin_and_leaves_nothing(tmp_path):
-    result, lines, ssh_args, home = _run(tmp_path)
+def test_each_run_logs_in_with_the_token_on_stdin_and_leaves_nothing(deploy, tmp_path):
+    result, lines, ssh_args, home = _run(deploy, tmp_path)
     assert result.returncode == 0, result.stderr
 
     commands = [line for line in lines if line.startswith("docker ")]
@@ -119,8 +128,8 @@ def test_each_run_logs_in_with_the_token_on_stdin_and_leaves_nothing(tmp_path):
     assert (home / ".docker" / "config.json").read_text() == STALE, "the box's own login was changed"
 
 
-def test_a_failed_login_still_pulls_anonymously(tmp_path):
-    result, lines, _, home = _run(tmp_path, login_works=False)
+def test_a_failed_login_still_pulls_anonymously(deploy, tmp_path):
+    result, lines, _, home = _run(deploy, tmp_path, login_works=False)
     assert result.returncode == 0, result.stderr
     assert any(line.endswith(" pull") for line in lines), "a failed login stopped the deploy"
     pulls = [line for line in lines if line.endswith(" pull")]
@@ -128,9 +137,9 @@ def test_a_failed_login_still_pulls_anonymously(tmp_path):
     assert (home / ".docker" / "config.json").read_text() == STALE
 
 
-def test_a_failed_mktemp_stops_the_deploy_before_docker_runs(tmp_path):
+def test_a_failed_mktemp_stops_the_deploy_before_docker_runs(deploy, tmp_path):
     # An empty DOCKER_CONFIG means "use ~/.docker" to docker, so the token would land in the box's own config.
-    result, lines, _, home = _run(tmp_path, mktemp_works=False)
+    result, lines, _, home = _run(deploy, tmp_path, mktemp_works=False)
     assert result.returncode != 0, "the deploy carried on without a throwaway config"
     assert lines == [], "docker ran without a throwaway config"
     assert (home / ".docker" / "config.json").read_text() == STALE

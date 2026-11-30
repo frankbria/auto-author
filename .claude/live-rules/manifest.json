@@ -42,8 +42,8 @@
     },
     {
       "path": "rules/staging-only.md",
-      "hash": "ea0f61a7cb6985a1f1af97c643048ead8d1efb4b8b23f87501c7ba1e6156d26c",
-      "description": "Staging is the only environment",
+      "hash": "790a4a9ae53937570546cbef34e06311ab8ded3a3b8c4c3c79189eec268bb169",
+      "description": "Staging and production environments",
       "globs": [
         ".github/workflows/**",
         "docker-compose*.yml",
