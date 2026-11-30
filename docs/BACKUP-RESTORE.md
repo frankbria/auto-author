@@ -146,9 +146,12 @@ database.
 
 To restore the whole database for real, run the same steps by hand and point
 `mongorestore` at the target cluster instead of the scratch container. **Stop the
-backend first** (`docker compose ... stop backend`) so nothing writes during the
-restore, and restore into an empty database or with `--drop`, which replaces each
-collection.
+backend and the frontend first** (`docker compose ... stop backend frontend`):
+the frontend's better-auth writes sign-ups, password changes and sessions straight
+to MongoDB, so either one left running races the restore. Restore into an empty
+database or with `--drop`, which replaces each collection, then start both again
+(`docker compose ... up -d`, with `IMAGE_TAG` and `ENVIRONMENT` exported as in
+docs/STAGING-DEPLOYMENT.md).
 
 ## Single-book or single-user restore
 

@@ -27,8 +27,12 @@ BUCKET=$(require_value "$BACKUP_ENV" BACKUP_S3_BUCKET)
 AWS_ACCESS_KEY_ID=$(require_value "$BACKUP_ENV" BACKUP_AWS_ACCESS_KEY_ID)
 AWS_SECRET_ACCESS_KEY=$(require_value "$BACKUP_ENV" BACKUP_AWS_SECRET_ACCESS_KEY)
 AWS_DEFAULT_REGION=$(require_value "$BACKUP_ENV" BACKUP_AWS_REGION)
-PREFIX=$(env_value "$BACKUP_ENV" BACKUP_PREFIX || echo "mongo/")
-KEEP_LOCAL=$(env_value "$BACKUP_ENV" BACKUP_LOCAL_KEEP || echo 3)
+PREFIX=$(optional_value "$BACKUP_ENV" BACKUP_PREFIX "mongo/")
+KEEP_LOCAL=$(optional_value "$BACKUP_ENV" BACKUP_LOCAL_KEEP 3)
+if ! [[ "$KEEP_LOCAL" =~ ^[1-9][0-9]*$ ]]; then
+  echo "error: BACKUP_LOCAL_KEEP must be a whole number of 1 or more" >&2
+  exit 1
+fi
 export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION
 
 # The upload runs in the image the backend is running, which carries boto3.

@@ -206,3 +206,30 @@ def test_the_drill_removes_the_scratch_databases_volumes():
     # a full copy of the restored database behind on every drill.
     text = (BACKUP / "restore_drill.sh").read_text()
     assert 'docker rm -f -v "$SCRATCH"' in text
+
+
+@pytest.mark.parametrize("keep", ["", "''"])
+def test_an_empty_local_keep_falls_back_to_the_default(tmp_path, keep):
+    # An empty BACKUP_LOCAL_KEEP= used to become 0, deleting every local archive
+    # including the one just uploaded.
+    env, out = _setup(tmp_path, keep=keep)
+    assert _run(env).returncode == 0
+    assert len(list(out.glob("*.archive.gz"))) == 1
+
+
+@pytest.mark.parametrize("keep", ["0", "two", "-1"])
+def test_a_bad_local_keep_is_refused_before_anything_runs(tmp_path, keep):
+    env, _ = _setup(tmp_path, keep=keep)
+    r = _run(env)
+    assert r.returncode != 0
+    assert "BACKUP_LOCAL_KEEP must be" in r.stderr
+    assert not Path(env["DOCKER_LOG"]).exists()
+
+
+def test_an_empty_prefix_falls_back_to_mongo(tmp_path):
+    env, _ = _setup(tmp_path)
+    with open(env["BACKUP_ENV"], "a") as f:
+        f.write("BACKUP_PREFIX=\n")
+    assert _run(env).returncode == 0
+    upload = next(c for c in _calls(env) if "/backup/s3_object.py" in c)
+    assert upload[upload.index("upload") + 2].startswith("mongo/auto_author_staging/")

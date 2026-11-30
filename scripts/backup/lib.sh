@@ -26,6 +26,17 @@ require_value() {
   printf '%s' "$value"
 }
 
+# optional_value FILE KEY DEFAULT: env_value, or DEFAULT when the key is absent
+# or empty. An empty `KEY=` line must not silently become "" (an empty
+# BACKUP_LOCAL_KEEP would otherwise delete every local archive).
+optional_value() {
+  local value
+  if ! value=$(env_value "$1" "$2") || [ -z "$value" ]; then
+    value="$3"
+  fi
+  printf '%s' "$value"
+}
+
 # mongodump_config URI FILE: write a mongo tools --config file holding the URI,
 # so the URI never appears in a process's arguments (visible to `ps` on the host).
 mongodump_config() {
