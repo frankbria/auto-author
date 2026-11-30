@@ -194,8 +194,8 @@ def test_python_helpers_refuse_bad_arguments(script):
 
 
 def test_the_cron_entry_runs_the_installed_script_as_root():
-    lines = [l for l in (BACKUP / "auto-author-backup.cron").read_text().splitlines()
-             if l and not l.startswith("#") and "=" not in l.split()[0]]
+    lines = [line for line in (BACKUP / "auto-author-backup.cron").read_text().splitlines()
+             if line and not line.startswith("#") and "=" not in line.split()[0]]
     assert len(lines) == 1
     fields = lines[0].split()
     assert fields[5] == "root" and fields[6] == "/opt/auto-author/backup/mongo_backup.sh"
