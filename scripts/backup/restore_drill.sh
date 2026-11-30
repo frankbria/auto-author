@@ -35,7 +35,9 @@ export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION LIVE_URI SCRAT
 
 drill_dir="$BACKUP_DIR/drill"
 cleanup() {
-  docker rm -f "$SCRATCH" >/dev/null 2>&1 || true
+  # -v: mongo:8.0 declares /data/db and /data/configdb volumes; without it every
+  # drill would leave a full copy of the restored database on the box.
+  docker rm -f -v "$SCRATCH" >/dev/null 2>&1 || true
   docker network rm "$SCRATCH" >/dev/null 2>&1 || true
   rm -rf "$drill_dir"
 }

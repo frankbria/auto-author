@@ -199,3 +199,10 @@ def test_the_cron_entry_runs_the_installed_script_as_root():
     assert len(lines) == 1
     fields = lines[0].split()
     assert fields[5] == "root" and fields[6] == "/opt/auto-author/backup/mongo_backup.sh"
+
+
+def test_the_drill_removes_the_scratch_databases_volumes():
+    # mongo images declare /data/db as a volume; `docker rm` without -v leaves
+    # a full copy of the restored database behind on every drill.
+    text = (BACKUP / "restore_drill.sh").read_text()
+    assert 'docker rm -f -v "$SCRATCH"' in text
