@@ -168,8 +168,15 @@ alone:
    network (see `pyrun` in `restore_drill.sh`).
 3. Check the printed counts, then `python book_bundle.py apply /drill/book.json`.
 
-For one user, restore their `users` document and each of their books the same
-way (`books.owner_id` is the user's auth id).
+For one user, restore their `users` document, their better-auth sign-in
+records, and each of their books the same way (`books.owner_id` is the user's
+auth id). Deleting a user (`delete_better_auth_identity` in
+`backend/app/db/user.py`) also removes their `account` rows (the credential
+account holds the password hash; OAuth links live there too) and their
+`twoFactor` row, so without those the restored user cannot sign in. Upsert, by
+`_id`, every `account` and `twoFactor` document whose `userId` is the user's id
+(better-auth stores it as an ObjectId; match the string form too). Leave
+`session` and `verification` alone: the user signs in fresh.
 
 ## Restoring an upload
 
