@@ -104,6 +104,19 @@ def test_backup_dumps_uploads_and_records(tmp_path):
     assert "version-123" in r.stdout
 
 
+def test_the_dump_bypasses_the_mongo_image_entrypoint(tmp_path):
+    # The mongo image's entrypoint drops any "mongo*" command to its unprivileged
+    # user, which cannot read the root-only config or write the dump (#1337).
+    env, _ = _setup(tmp_path)
+    assert _run(env).returncode == 0
+    dump = next(c for c in _calls(env) if "mongodump" in c)
+    assert dump[:2] == ["run", "--rm"]
+    image = dump.index("mongo:8.0")
+    assert dump[dump.index("--entrypoint") + 1] == "mongodump"
+    assert dump.index("--entrypoint") < image
+    assert dump[image + 1].startswith("--config=")
+
+
 def test_the_uri_never_reaches_a_process_argument(tmp_path):
     env, out = _setup(tmp_path)
     assert _run(env).returncode == 0

@@ -197,4 +197,4 @@ aws s3api copy-object --bucket <uploads> --key cover_images/<file> \
 
 | Date (UTC) | Environment | Dump | Download | Restore | RTO | Result |
 |------------|-------------|------|----------|---------|-----|--------|
-| _first drill pending_ | | | | | | |
+| 2026-11-30 | staging (`sha-cdc6bf4`) | `auto_author-staging-20261130T073422Z.archive.gz`, 49,145 B | 4 s | 5 s | 9 s | Pass: all 14 collections match live, one-book extract restored, scratch container, network and volumes removed |
