@@ -167,6 +167,10 @@ alone:
    `LIVE_URI` and `DATABASE_NAME` set, in the backend image on the scratch
    network (see `pyrun` in `restore_drill.sh`).
 3. Check the printed counts, then `python book_bundle.py apply /drill/book.json`.
+   If a question was regenerated and answered again after the backup, `apply`
+   stops before writing anything and counts the newer live answers that would
+   collide (responses and ratings allow one per question and user). Rerun with
+   `--replace-conflicts` to replace them with the backed-up ones.
 
 For one user, restore their `users` document, their better-auth sign-in
 records, and each of their books the same way (`books.owner_id` is the user's

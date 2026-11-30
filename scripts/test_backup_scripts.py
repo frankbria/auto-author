@@ -233,3 +233,82 @@ def test_an_empty_prefix_falls_back_to_mongo(tmp_path):
     assert _run(env).returncode == 0
     upload = next(c for c in _calls(env) if "/backup/s3_object.py" in c)
     assert upload[upload.index("upload") + 2].startswith("mongo/auto_author_staging/")
+
+
+def _bundle_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("book_bundle", BACKUP / "book_bundle.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class _FakeCollection:
+    """Enough of a pymongo collection for apply_bundle, keyed by _id."""
+
+    def __init__(self, docs=()):
+        self.docs = {d["_id"]: dict(d) for d in docs}
+
+    def find_one(self, query, projection=None):
+        for d in self.docs.values():
+            if all(d.get(k) != v["$ne"] if isinstance(v, dict) else d.get(k) == v for k, v in query.items()):
+                return d
+        return None
+
+    def delete_one(self, query):
+        self.docs.pop(query["_id"], None)
+
+    def replace_one(self, query, doc, upsert=False):
+        # The unique (question_id, user_id) index on responses and ratings.
+        if "question_id" in doc and any(
+            o["_id"] != doc["_id"] and (o["question_id"], o["user_id"]) == (doc["question_id"], doc["user_id"])
+            for o in self.docs.values()
+        ):
+            raise RuntimeError("DuplicateKeyError")
+        self.docs[doc["_id"]] = dict(doc)
+
+
+def _regenerated_book():
+    # Backup: question q1 answered as r-old. Live: q1 regenerated (same _id),
+    # answered again as r-new with the same question and user.
+    bundle = {
+        "books": [{"_id": "b1", "title": "backed up"}],
+        "questions": [{"_id": "q1", "book_id": "b1"}],
+        "question_responses": [{"_id": "r-old", "question_id": "q1", "user_id": "u1"}],
+        "question_ratings": [],
+    }
+    live = {
+        "books": _FakeCollection([{"_id": "b1", "title": "damaged"}]),
+        "questions": _FakeCollection([{"_id": "q1", "book_id": "b1"}]),
+        "question_responses": _FakeCollection([{"_id": "r-new", "question_id": "q1", "user_id": "u1"}]),
+        "question_ratings": _FakeCollection(),
+    }
+    return bundle, live
+
+
+def test_apply_stops_before_writing_on_a_newer_live_answer(capsys):
+    bundle, live = _regenerated_book()
+    assert _bundle_module().apply_bundle(bundle, live) == 1
+    assert live["books"].docs["b1"]["title"] == "damaged"
+    assert set(live["question_responses"].docs) == {"r-new"}
+    assert "--replace-conflicts" in capsys.readouterr().out
+
+
+def test_apply_replace_conflicts_restores_the_backed_up_answer():
+    bundle, live = _regenerated_book()
+    assert _bundle_module().apply_bundle(bundle, live, replace_conflicts=True) == 0
+    assert live["books"].docs["b1"]["title"] == "backed up"
+    assert set(live["question_responses"].docs) == {"r-old"}
+
+
+def test_apply_with_no_conflict_just_upserts():
+    bundle, live = _regenerated_book()
+    live["question_responses"] = _FakeCollection()
+    assert _bundle_module().apply_bundle(bundle, live) == 0
+    assert set(live["question_responses"].docs) == {"r-old"}
+
+
+def test_apply_refuses_an_unknown_flag():
+    r = subprocess.run([sys.executable, str(BACKUP / "book_bundle.py"), "apply", "x.json", "--force"],
+                       capture_output=True, text=True)
+    assert r.returncode == 2

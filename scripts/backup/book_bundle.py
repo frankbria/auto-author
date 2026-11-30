@@ -9,12 +9,20 @@ environment, never from arguments, so they stay out of `ps`:
 
     python book_bundle.py counts                 # per-collection counts, scratch vs live
     python book_bundle.py extract <book_id> <file> [--latest]
-    python book_bundle.py apply <file>           # upsert a bundle into LIVE (by hand only)
+    python book_bundle.py apply <file> [--replace-conflicts]   # into LIVE (by hand only)
 
 A book's bundle is its `books` document plus the `questions` that name its id
 and the `question_responses` / `question_ratings` of those questions. `apply`
 upserts each document by `_id`, so it restores a deleted or damaged book and
 leaves every other document alone. It prints counts only, never document text.
+
+A question regenerated after the backup keeps its `_id` but loses its response,
+and a new answer gets a new `_id` with the same (question_id, user_id), which
+the unique `question_user_idx` on responses and ratings allows only once. So
+`apply` first looks for live responses/ratings that would collide with the
+bundle's and, before writing anything, stops and counts them; rerun with
+`--replace-conflicts` to delete those newer live rows (answers given after the
+backup) and put the backed-up ones in their place.
 """
 
 from __future__ import annotations
@@ -87,12 +95,36 @@ def extract(book_id: str, path: str, latest: bool = False) -> int:
     return 0
 
 
-def apply(path: str) -> int:
-    from bson import json_util
+UNIQUE_PER_QUESTION_USER = ("question_responses", "question_ratings")
 
-    with open(path) as src:
-        bundle = json_util.loads(src.read())
-    live = _db("LIVE_URI")
+
+def conflicts(bundle: dict, live) -> list:
+    """Live (collection, _id) rows that share a bundle row's (question_id, user_id)."""
+    found = []
+    for name in UNIQUE_PER_QUESTION_USER:
+        for doc in bundle.get(name, []):
+            other = live[name].find_one(
+                {"question_id": doc["question_id"], "user_id": doc["user_id"], "_id": {"$ne": doc["_id"]}},
+                {"_id": 1},
+            )
+            if other is not None:
+                found.append((name, other["_id"]))
+    return found
+
+
+def apply_bundle(bundle: dict, live, replace_conflicts: bool = False) -> int:
+    clashes = conflicts(bundle, live)
+    if clashes and not replace_conflicts:
+        for name in UNIQUE_PER_QUESTION_USER:
+            n = sum(1 for c, _ in clashes if c == name)
+            if n:
+                print(f"{name}: {n} newer live row(s) for the same question and user")
+        print("nothing written; rerun with --replace-conflicts to replace them with the backed-up rows")
+        return 1
+    for name, _id in clashes:
+        live[name].delete_one({"_id": _id})
+    if clashes:
+        print(f"replaced {len(clashes)} conflicting live row(s)")
     for name, docs in bundle.items():
         for doc in docs:
             live[name].replace_one({"_id": doc["_id"]}, doc, upsert=True)
@@ -100,13 +132,24 @@ def apply(path: str) -> int:
     return 0
 
 
+def apply(path: str, replace_conflicts: bool = False) -> int:
+    from bson import json_util
+
+    with open(path) as src:
+        bundle = json_util.loads(src.read())
+    return apply_bundle(bundle, _db("LIVE_URI"), replace_conflicts)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) >= 2 and argv[1] == "counts" and len(argv) == 2:
         return counts()
     if len(argv) >= 4 and argv[1] == "extract":
         return extract(argv[2], argv[3], latest="--latest" in argv[4:])
-    if len(argv) == 3 and argv[1] == "apply":
-        return apply(argv[2])
+    if argv[1:2] == ["apply"] and len(argv) in (3, 4):
+        if len(argv) == 4 and argv[3] != "--replace-conflicts":
+            print(__doc__, file=sys.stderr)
+            return 2
+        return apply(argv[2], replace_conflicts=len(argv) == 4)
     print(__doc__, file=sys.stderr)
     return 2
 
