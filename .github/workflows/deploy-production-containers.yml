@@ -6,9 +6,11 @@ name: Deploy Production (Containers)
 # scripts/test_deploy_production_workflow.py.
 #
 # Differences from staging, each deliberate:
-#   - runs only after a human approves it: `environment: production` carries the
-#     required reviewers and the main-only deployment branch policy (repo
-#     settings, owner-configured; the workflow cannot set them)
+#   - manual dispatch only, from main only: `environment: production` carries
+#     the main-only deployment branch policy (repo setting; the workflow cannot
+#     set it) and the first step refuses any other ref. No required reviewers:
+#     build-images.yml borrows the same environment for its build variables on
+#     every push to main, and a reviewer gate would hold every image build
 #   - the tag is validated before anything else runs, and reaches scripts only
 #     through `env:`, never by `${{ }}` interpolation into a script
 #   - every secret is PRODUCTION_*. An environment secret that is unset resolves
@@ -44,8 +46,10 @@ on:
         type: string
 
 # Least privilege: this only reads the repo and pulls published images.
+# packages: read is for the job's own ghcr.io login in "Pull and start".
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   # Never let two deploys race on one box.
@@ -110,7 +114,7 @@ jobs:
       # Same transport as staging: the box is reachable over Tailscale only. Its
       # own OAuth client, so a staging credential can never reach production.
       - name: Connect to Tailscale
-        uses: tailscale/github-action@780049a30b6ff5c378a9e7b389d15ece7a204888 # v4.1.3
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.PRODUCTION_TS_CLIENT_ID }}
           oauth-secret: ${{ secrets.PRODUCTION_TS_AUTH_SECRET }}
@@ -171,13 +175,34 @@ jobs:
           echo "running before this deploy: ${tag:-none}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      # Registry login, as staging does it (2026-11-03: a stale saved ghcr.io
+      # login on a box makes every pull fail with "denied" although the packages
+      # are public). Docker gets its own empty config directory for this run,
+      # logged in with the job's GITHUB_TOKEN over ssh's stdin, and deleted on
+      # exit. The box's own docker config, shared with other apps, is never read
+      # or written. If the login fails the pull goes ahead anonymously.
       - name: Pull and start
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
         run: |
           # shellcheck disable=SC2029
-          ssh production "set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | ssh production "set -euo pipefail
             cd '$DEPLOY_PATH'
             # docker-compose.yml requires ENVIRONMENT with no default (#777).
             export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG'
+            # Assign then export: 'export X=\$(cmd)' hides a failing cmd from set -e,
+            # and an empty DOCKER_CONFIG makes docker fall back to the box's config.
+            DOCKER_CONFIG=\$(mktemp -d)
+            export DOCKER_CONFIG
+            trap 'rm -rf \"\$DOCKER_CONFIG\"' EXIT
+            # A compose plugin installed per user lives in the old config dir.
+            if [ -d \"\$HOME/.docker/cli-plugins\" ]; then
+              ln -s \"\$HOME/.docker/cli-plugins\" \"\$DOCKER_CONFIG/cli-plugins\"
+            fi
+            if ! docker login ghcr.io -u $(printf '%q' "$GHCR_USER") --password-stdin; then
+              echo 'ghcr.io login failed; pulling anonymously (the packages are public).'
+            fi
             # pull before up: a tag that was never built fails here, with the
             # running stack untouched.
             docker compose -f docker-compose.yml -f docker-compose.production.yml pull

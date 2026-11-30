@@ -71,12 +71,13 @@ def test_manual_dispatch_only_with_a_required_tag(wf: dict):
 
 
 def test_runs_in_the_production_environment(job: dict):
-    # Required reviewers and the main-only branch policy live on this environment.
+    # The main-only branch policy lives on this environment (no reviewers: build-images borrows it).
     assert job["environment"]["name"] == "production"
 
 
 def test_least_privilege_and_no_racing_deploys(wf: dict):
-    assert wf["permissions"] == {"contents": "read"}
+    # packages: read only for the run's own ghcr.io login, as staging does since the 2026-11-03 stale-login outage.
+    assert wf["permissions"] == {"contents": "read", "packages": "read"}
     assert wf["concurrency"] == {"group": "deploy-production", "cancel-in-progress": False}
 
 
@@ -128,13 +129,16 @@ def test_secrets_never_fall_back_to_staging_names():
     # same name, and the repo-level SSH_KEY/USER/HOST are staging's.
     names = set(re.findall(r"secrets\.([A-Za-z0-9_]+)", WORKFLOW.read_text()))
     assert names, "no secrets referenced; parser is broken"
-    assert all(n.startswith("PRODUCTION_") for n in names), sorted(names)
+    # GITHUB_TOKEN is the job's own automatic token, never a repository secret.
+    assert all(n.startswith("PRODUCTION_") or n == "GITHUB_TOKEN" for n in names), sorted(names)
 
 
 def test_preflight_requires_main_and_every_production_setting(steps: list[dict]):
     preflight = _step(steps, "Require main and production configuration")
     assert "refs/heads/main" in preflight["run"] and "exit 1" in preflight["run"]
     referenced = set(re.findall(r"(?:secrets|vars)\.([A-Z0-9_]+)", WORKFLOW.read_text()))
+    # GITHUB_TOKEN is automatic; there is nothing for the owner to set.
+    referenced.discard("GITHUB_TOKEN")
     assert referenced <= set(preflight["env"]), referenced - set(preflight["env"])
 
 

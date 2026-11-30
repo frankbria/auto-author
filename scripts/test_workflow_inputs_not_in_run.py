@@ -47,6 +47,13 @@ VALIDATED = {
              "sha-3931169'; id; '", "sha-3931169 && id", "sha-3931169\nid", "sha-3931169$(id)"],
         ),
     },
+    ("deploy-production-containers.yml", "deploy"): {
+        "IMAGE_TAG": (
+            ["sha-3931169", "sha-" + "a1" * 20],
+            ["production", "latest", "sha-", "sha-39311", "sha-xyz1234", "SHA-3931169", "sha-3931169-production",
+             "sha-3931169'; id; '", "sha-3931169 && id", "sha-3931169\nid", "sha-3931169$(id)"],
+        ),
+    },
     ("e2e-staging-tests.yml", "e2e-staging"): {
         "STAGING_E2E_WORKERS": (["1", "2", "9"], ["0", "10", "-1", "1.5", "two", "1; id", "1\n2"]),
     },
