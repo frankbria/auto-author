@@ -19,6 +19,13 @@
 # dependency here at all.
 FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS base
 
+# Alpine 3.24's busybox 1.37.0-r32 (CVE-2026-140044) and OpenSSL 3.5.10-r0
+# (CVE-2026-107494, CVE-2026-124709) are newer than this digest, so the image
+# scan fails on the base layer alone (found 2026-12-02 on PR #1340). Upgrade just
+# those packages until Dependabot moves the digest to one that carries them; then
+# delete this.
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libcrypto3 libssl3
+
 # ---- deps: install with the lockfile only, so this layer caches on lock changes
 FROM base AS deps
 WORKDIR /app
