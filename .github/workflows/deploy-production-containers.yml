@@ -206,6 +206,14 @@ jobs:
           deploy_path=$1 project=$2
           ports=("$3" "$4")
           want=$(realpath -m "$deploy_path")
+          # Ask the same daemon "Pull and start" will use: it runs docker with an
+          # empty DOCKER_CONFIG, so a context saved in the user's config must not
+          # point this check at another one.
+          DOCKER_CONFIG=$(mktemp -d)
+          export DOCKER_CONFIG
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          # A missing ss would read as "nothing listens".
+          command -v ss >/dev/null || { echo '::error::ss is not installed on the box; cannot check the host ports'; exit 1; }
 
           if [ -d "$want" ] && [ -n "$(ls -A "$want")" ]; then
             marker=$(cat "$want/.deploy-project" 2>/dev/null || true)

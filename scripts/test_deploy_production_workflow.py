@@ -241,6 +241,8 @@ def test_the_other_app_guard_runs_before_anything_changes(steps: list[dict]):
     assert ('ssh production bash -s -- "$DEPLOY_PATH" "$COMPOSE_PROJECT" '
             '"$BACKEND_HOST_PORT" "$FRONTEND_HOST_PORT" <<\'GUARD\'') in run
     assert 'realpath -m' in run and "ss -Hltn" in run
+    # Same daemon as "Pull and start", which runs docker with an empty config.
+    assert "DOCKER_CONFIG=$(mktemp -d)" in run and "DOCKER_CONFIG=\\$(mktemp -d)" in _step(steps, "Pull and start")["run"]
     # Read-only: it starts, stops and copies nothing.
     for verb in ("docker compose", "docker rm", "docker stop", "scp", " up ", " down"):
         assert verb not in run, verb
@@ -480,3 +482,23 @@ def test_guard_resolves_symlinks_before_comparing(steps: list[dict], tmp_path: P
     result = _run_guard(steps, tmp_path, labels=PROD2_LABELS, DEPLOY_PATH="{tmp}/alias")
     assert result.returncode != 0, result.stdout + result.stderr
     assert "holds another compose project (auto-author)" in result.stdout
+
+
+def test_guard_refuses_when_ss_is_missing(steps: list[dict], tmp_path: Path):
+    # Without ss, "nothing listens" and "cannot tell" look the same.
+    _prod2(tmp_path)
+    result = _run_guard(steps, tmp_path, labels=PROD2_LABELS, published=PROD2_PUBLISHED)
+    assert result.returncode == 0
+    (tmp_path / "fx" / "bin" / "ss").unlink()
+    env_path = f"{tmp_path / 'fx' / 'bin'}:/usr/bin:/bin"
+    import shutil
+    if shutil.which("ss", path="/usr/bin:/bin"):
+        pytest.skip("this machine has a real ss on PATH")
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c",
+         _step(steps, "Refuse to touch another app")["run"]],
+        env={"PATH": env_path, "DEPLOY_PATH": str(tmp_path / "app"), "COMPOSE_PROJECT": "auto-author-app",
+             "BACKEND_HOST_PORT": "8000", "FRONTEND_HOST_PORT": "3003"},
+        capture_output=True, text=True,
+    )
+    assert result.returncode != 0 and "ss is not installed" in result.stdout
