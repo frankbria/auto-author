@@ -91,8 +91,9 @@ call names the app's project (so `up --remove-orphans` cannot reach another
 project's containers), the host ports reach `docker-compose.yml` as
 `BACKEND_HOST_PORT` / `FRONTEND_HOST_PORT`, and its "Refuse to touch another app"
 step stops the run before anything is copied or started if the deploy directory
-holds another compose project or either port is held by another project or by
-something outside Docker. Staging sets none of these and keeps 8000/3002.
+(symlinks resolved) holds another compose project, if the app's project name
+already runs from another directory, or if either port is held by another
+project, by a container outside compose or by something outside Docker. Staging sets none of these and keeps 8000/3002.
 
 On the box, `/opt/auto-author-app/bin/compose` wraps the same compose call (with
 a box-local `docker-compose.prod2.yml` that pins the same two host ports) for

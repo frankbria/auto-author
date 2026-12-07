@@ -187,6 +187,11 @@ def test_preflight_accepts_the_default_layout(steps: list[dict]):
     [
         {"DEPLOY_PATH": "relative/path"},
         {"DEPLOY_PATH": "/opt/../etc"},
+        # Other spellings of a directory would slip past a label comparison.
+        {"DEPLOY_PATH": "/opt/auto-author/"},
+        {"DEPLOY_PATH": "/opt//auto-author"},
+        {"DEPLOY_PATH": "/opt/./auto-author"},
+        {"DEPLOY_PATH": "/"},
         {"DEPLOY_PATH": "/opt/app'; rm -rf /'"},
         {"DEPLOY_PATH": "/opt/app $(id)"},
         {"COMPOSE_PROJECT": "Auto-Author"},
@@ -231,9 +236,11 @@ def test_the_other_app_guard_runs_before_anything_changes(steps: list[dict]):
     guard = names.index("Refuse to touch another app")
     assert guard < names.index("Ship compose files") < names.index("Pull and start")
     run = _step(steps, "Refuse to touch another app")["run"]
-    assert "com.docker.compose.project.working_dir='$DEPLOY_PATH'" in run
-    assert "for port in '$BACKEND_HOST_PORT' '$FRONTEND_HOST_PORT'" in run
-    assert "ss -Hltn" in run
+    # The script is a quoted heredoc: nothing in it expands on the runner, and
+    # the values reach it only as arguments the preflight checked.
+    assert ('ssh production bash -s -- "$DEPLOY_PATH" "$COMPOSE_PROJECT" '
+            '"$BACKEND_HOST_PORT" "$FRONTEND_HOST_PORT" <<\'GUARD\'') in run
+    assert 'realpath -m' in run and "ss -Hltn" in run
     # Read-only: it starts, stops and copies nothing.
     for verb in ("docker compose", "docker rm", "docker stop", "scp", " up ", " down"):
         assert verb not in run, verb
@@ -350,19 +357,20 @@ def test_base_compose_host_ports_are_configurable_with_staging_defaults():
     assert base["frontend"]["ports"] == ["127.0.0.1:${FRONTEND_HOST_PORT:-3002}:3002"]
 
 
-def _run_guard(steps: list[dict], tmp_path: Path, *, workdir_projects: str = "",
-               ps: str = "", ss: str = "") -> subprocess.CompletedProcess:
+def _run_guard(steps: list[dict], tmp_path: Path, *, labels: str = "",
+               published: str = "", ss: str = "", **layout: str) -> subprocess.CompletedProcess:
     # The guard's own script, with ssh, docker and ss faked: ssh runs the remote
-    # script locally, docker answers from the fixtures below.
+    # command locally (the script arrives on stdin), docker answers from the
+    # fixtures: `ps -a` gives "project|working_dir", `ps` gives "project|ports".
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (tmp_path / "workdir").write_text(workdir_projects)
-    (tmp_path / "ps").write_text(ps)
+    (tmp_path / "labels").write_text(labels)
+    (tmp_path / "published").write_text(published)
     (tmp_path / "ss").write_text(ss)
     fakes = {
-        "ssh": 'shift; exec bash -c "$1"',
-        "docker": (f'if [ "$2" = -a ]; then cat {tmp_path}/workdir; '
-                   f'else cat {tmp_path}/ps; fi'),
+        "ssh": 'shift; exec "$@"',
+        "docker": (f'if [ "$2" = -a ]; then cat {tmp_path}/labels; '
+                   f'else cat {tmp_path}/published; fi'),
         "ss": f'cat {tmp_path}/ss',
     }
     for name, body in fakes.items():
@@ -371,6 +379,7 @@ def _run_guard(steps: list[dict], tmp_path: Path, *, workdir_projects: str = "",
         f.chmod(0o755)
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
     env.update({e: d for e, d in LAYOUT.values()})
+    env.update(layout)
     return subprocess.run(
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c",
          _step(steps, "Refuse to touch another app")["run"]],
@@ -379,16 +388,22 @@ def _run_guard(steps: list[dict], tmp_path: Path, *, workdir_projects: str = "",
 
 
 # What prod2 looks like with the app already deployed next to the landing page.
-PROD2_PS = (
-    "auto-author 127.0.0.1:3002->3002/tcp\n"
-    "auto-author-app 127.0.0.1:3003->3002/tcp\n"
-    "auto-author-app 127.0.0.1:8000->8000/tcp\n"
+PROD2_LABELS = (
+    "auto-author|/opt/auto-author\n"
+    "auto-author-app|/opt/auto-author-app\n"
+    "auto-author-app|/opt/auto-author-app\n"
+)
+PROD2_PUBLISHED = (
+    "auto-author|127.0.0.1:3002->3002/tcp\n"
+    "auto-author-app|127.0.0.1:3003->3002/tcp\n"
+    "auto-author-app|127.0.0.1:8000->8000/tcp\n"
 )
 
 
 def test_guard_passes_on_prod2_as_deployed(steps: list[dict], tmp_path: Path):
-    result = _run_guard(steps, tmp_path, workdir_projects="auto-author-app\n", ps=PROD2_PS)
+    result = _run_guard(steps, tmp_path, labels=PROD2_LABELS, published=PROD2_PUBLISHED)
     assert result.returncode == 0, result.stdout + result.stderr
+    assert "already auto-author-app" in result.stdout
 
 
 def test_guard_passes_on_a_fresh_box(steps: list[dict], tmp_path: Path):
@@ -400,16 +415,34 @@ def test_guard_passes_on_a_fresh_box(steps: list[dict], tmp_path: Path):
     "fixture",
     [
         # The deploy path is the landing's directory.
-        {"workdir_projects": "auto-author\n", "ps": PROD2_PS},
+        {"labels": PROD2_LABELS, "published": PROD2_PUBLISHED,
+         "DEPLOY_PATH": "/opt/auto-author"},
+        # The project name is the landing's (review on PR #1350): `up
+        # --remove-orphans` is scoped by name, so it would replace the landing.
+        {"labels": PROD2_LABELS, "COMPOSE_PROJECT": "auto-author",
+         "DEPLOY_PATH": "/opt/new-app", "FRONTEND_HOST_PORT": "3010"},
         # Another project publishes the frontend's host port.
-        {"ps": "auto-author 127.0.0.1:3003->3002/tcp\n"},
+        {"published": "auto-author|127.0.0.1:3003->3002/tcp\n"},
         # Another project publishes the backend's host port.
-        {"ps": "codeframe 127.0.0.1:8000->8000/tcp\n"},
+        {"published": "codeframe|127.0.0.1:8000->8000/tcp\n"},
+        # A container outside compose publishes it (review on PR #1350).
+        {"published": "|127.0.0.1:3003->80/tcp\n"},
         # Something outside Docker listens on a port nobody published.
         {"ss": "LISTEN 0 511 127.0.0.1:3003 0.0.0.0:*\n"},
     ],
 )
-def test_guard_refuses_another_apps_path_or_port(steps: list[dict], tmp_path: Path, fixture: dict):
+def test_guard_refuses_another_apps_path_project_or_port(steps: list[dict], tmp_path: Path, fixture: dict):
     result = _run_guard(steps, tmp_path, **fixture)
     assert result.returncode != 0, result.stdout + result.stderr
     assert "::error::" in result.stdout
+
+
+def test_guard_resolves_symlinks_before_comparing(steps: list[dict], tmp_path: Path):
+    # A deploy path that is a symlink to the landing's directory is that directory.
+    landing = tmp_path / "landing"
+    landing.mkdir()
+    alias = tmp_path / "app"
+    alias.symlink_to(landing)
+    result = _run_guard(steps, tmp_path, labels=f"auto-author|{landing}\n", DEPLOY_PATH=str(alias))
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "holds another compose project (auto-author)" in result.stdout

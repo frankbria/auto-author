@@ -123,8 +123,10 @@ jobs:
           [ "$missing" = 0 ] || exit 1
           # The layout values are put into the scripts ssh runs on the box, so
           # each must be exactly the shape it claims to be (#1339).
-          if [[ ! "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ || "$DEPLOY_PATH" == *..* ]]; then
-            echo '::error::PRODUCTION_DEPLOY_PATH must be an absolute path of letters, digits, . _ / -'
+          # One spelling per directory: no trailing slash, no empty, . or .. segment
+          # (the box-side guard also resolves symlinks before comparing).
+          if [[ ! "$DEPLOY_PATH" =~ ^(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$ ]]; then
+            echo '::error::PRODUCTION_DEPLOY_PATH must be an absolute path like /opt/auto-author-app (no trailing slash, no . or .. segments)'
             exit 1
           fi
           if [[ ! "$COMPOSE_PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
@@ -182,36 +184,58 @@ jobs:
           EOF
 
       # The box also runs the autoauthor.app landing page as its own compose
-      # project (#1339). Before anything is copied or started, stop if the deploy
-      # path holds another project, or if either host port is held by another
-      # project or by something outside Docker. Read-only.
-      #
-      # $DEPLOY_PATH, $COMPOSE_PROJECT and the ports expand on the runner
-      # (SC2029) on purpose: the preflight checked their shape.
+      # project (#1339). Before anything is copied or started, stop if:
+      #   - the deploy path (symlinks resolved) holds another project's containers
+      #     (scp would overwrite that project's compose files),
+      #   - this project already has containers in some other directory (the
+      #     name belongs to another app, and `up --remove-orphans` is scoped by
+      #     project name, not directory),
+      #   - either host port is published by another project or by a container
+      #     outside compose, or held by something outside Docker.
+      # Read-only. The script travels on stdin with no runner-side expansion;
+      # the four values arrive as arguments, which the preflight checked.
       - name: Refuse to touch another app
         run: |
-          # shellcheck disable=SC2029
-          ssh production "set -euo pipefail
-            others=\$(docker ps -a --filter label=com.docker.compose.project.working_dir='$DEPLOY_PATH' \
-              --format '{{.Label \"com.docker.compose.project\"}}' | sort -u | grep -vx '$COMPOSE_PROJECT' || true)
-            if [ -n \"\$others\" ]; then
-              echo \"::error::$DEPLOY_PATH holds another compose project (\$others); refusing to deploy there\"
-              exit 1
-            fi
-            for port in '$BACKEND_HOST_PORT' '$FRONTEND_HOST_PORT'; do
-              owners=\$(docker ps --format '{{.Label \"com.docker.compose.project\"}} {{.Ports}}' \
-                | grep -E \":\$port->\" | cut -d' ' -f1 | sort -u || true)
-              if [ -n \"\$owners\" ]; then
-                if [ \"\$owners\" != '$COMPOSE_PROJECT' ]; then
-                  echo \"::error::host port \$port belongs to another project (\$owners); refusing to deploy\"
-                  exit 1
-                fi
-              elif ss -Hltn \"sport = :\$port\" | grep -q .; then
-                echo \"::error::host port \$port is held by something outside Docker; refusing to deploy\"
+          ssh production bash -s -- "$DEPLOY_PATH" "$COMPOSE_PROJECT" "$BACKEND_HOST_PORT" "$FRONTEND_HOST_PORT" <<'GUARD'
+          set -euo pipefail
+          deploy_path=$1 project=$2
+          ports=("$3" "$4")
+          want=$(realpath -m "$deploy_path")
+
+          # Compose labels every container with its project and working directory.
+          labels=$(docker ps -a --format '{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}')
+          others='' elsewhere=''
+          while IFS='|' read -r proj dir; do
+            [ -n "$proj" ] && [ -n "$dir" ] || continue
+            real=$(realpath -m "$dir")
+            if [ "$real" = "$want" ] && [ "$proj" != "$project" ]; then others+=" $proj"; fi
+            if [ "$proj" = "$project" ] && [ "$real" != "$want" ]; then elsewhere+=" $dir"; fi
+          done <<< "$labels"
+          if [ -n "$others" ]; then
+            echo "::error::$deploy_path holds another compose project ($(printf '%s\n' $others | sort -u | xargs)); refusing to deploy there"
+            exit 1
+          fi
+          if [ -n "$elsewhere" ]; then
+            echo "::error::project $project already runs from another directory ($(printf '%s\n' $elsewhere | sort -u | xargs)); refusing to deploy"
+            exit 1
+          fi
+
+          published=$(docker ps --format '{{.Label "com.docker.compose.project"}}|{{.Ports}}')
+          for port in "${ports[@]}"; do
+            owners=$( { grep -E ":$port->" <<< "$published" || true; } | cut -d'|' -f1 \
+              | sed 's/^$/(a container outside compose)/' | sort -u)
+            if [ -n "$owners" ]; then
+              if [ "$owners" != "$project" ]; then
+                echo "::error::host port $port is published by another owner ($(xargs <<< "$owners")); refusing to deploy"
                 exit 1
               fi
-            done
-            echo 'deploy path and ports are free or already $COMPOSE_PROJECT'"
+            elif ss -Hltn "sport = :$port" | grep -q .; then
+              echo "::error::host port $port is held by something outside Docker; refusing to deploy"
+              exit 1
+            fi
+          done
+          echo "deploy path and ports are free or already $project"
+          GUARD
 
       - name: Ship compose files
         run: |
