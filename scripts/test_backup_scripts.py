@@ -214,6 +214,24 @@ def test_the_cron_entry_runs_the_installed_script_as_root():
     assert fields[5] == "root" and fields[6] == "/opt/auto-author/backup/mongo_backup.sh"
 
 
+def test_the_production_cron_entry_points_at_the_app_not_the_landing():
+    # Production shares its box with the autoauthor.app landing page, which owns
+    # /opt/auto-author (#1339). The scripts' defaults are staging's single-app
+    # layout, so the production entry must override all three.
+    lines = [line for line in (BACKUP / "auto-author-backup.production.cron").read_text().splitlines()
+             if line and not line.startswith("#") and not line.startswith(("SHELL=", "PATH="))]
+    assert len(lines) == 1
+    fields = lines[0].split()
+    assert fields[:6] == ["30", "9", "*", "*", "*", "root"]
+    assignments = dict(f.split("=", 1) for f in fields[6:9])
+    assert assignments == {
+        "APP_ENV": "/opt/auto-author-app/.env",
+        "BACKUP_ENV": "/opt/auto-author-app/backup.env",
+        "BACKEND_CONTAINER": "auto-author-app-backend-1",
+    }
+    assert fields[9] == "/opt/auto-author-app/backup/mongo_backup.sh"
+
+
 def test_the_drill_removes_the_scratch_databases_volumes():
     # mongo images declare /data/db as a volume; `docker rm` without -v leaves
     # a full copy of the restored database behind on every drill.

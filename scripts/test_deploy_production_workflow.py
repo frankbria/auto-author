@@ -133,13 +133,110 @@ def test_secrets_never_fall_back_to_staging_names():
     assert all(n.startswith("PRODUCTION_") or n == "GITHUB_TOKEN" for n in names), sorted(names)
 
 
+# The box layout (#1339): optional variables, each with a default in the job's
+# env, which the preflight checks for shape instead of presence.
+LAYOUT = {
+    "PRODUCTION_DEPLOY_PATH": ("DEPLOY_PATH", "/opt/auto-author-app"),
+    "PRODUCTION_COMPOSE_PROJECT": ("COMPOSE_PROJECT", "auto-author-app"),
+    "PRODUCTION_BACKEND_PORT": ("BACKEND_HOST_PORT", "8000"),
+    "PRODUCTION_FRONTEND_PORT": ("FRONTEND_HOST_PORT", "3003"),
+}
+PREFLIGHT = "Require main and production configuration"
+
+
 def test_preflight_requires_main_and_every_production_setting(steps: list[dict]):
-    preflight = _step(steps, "Require main and production configuration")
+    preflight = _step(steps, PREFLIGHT)
     assert "refs/heads/main" in preflight["run"] and "exit 1" in preflight["run"]
     referenced = set(re.findall(r"(?:secrets|vars)\.([A-Z0-9_]+)", WORKFLOW.read_text()))
     # GITHUB_TOKEN is automatic; there is nothing for the owner to set.
     referenced.discard("GITHUB_TOKEN")
-    assert referenced <= set(preflight["env"]), referenced - set(preflight["env"])
+    required = referenced - set(LAYOUT)
+    assert required <= set(preflight["env"]), required - set(preflight["env"])
+
+
+def test_layout_defaults_to_the_app_side_of_prod2(job: dict):
+    # prod2 serves the autoauthor.app landing page from /opt/auto-author, project
+    # auto-author, host port 3002. The app's defaults must be none of those.
+    for var, (env_name, default) in LAYOUT.items():
+        assert job["env"][env_name] == f"${{{{ vars.{var} || '{default}' }}}}", env_name
+    defaults = {env: d for env, d in LAYOUT.values()}
+    assert defaults["DEPLOY_PATH"] != "/opt/auto-author"
+    assert defaults["COMPOSE_PROJECT"] != "auto-author"
+    assert "3002" not in (defaults["BACKEND_HOST_PORT"], defaults["FRONTEND_HOST_PORT"])
+
+
+def _run_preflight(steps: list[dict], **layout: str) -> subprocess.CompletedProcess:
+    env = {"PATH": "/usr/bin:/bin", "GITHUB_REF": "refs/heads/main"}
+    for var in re.findall(r"^\s*(PRODUCTION_[A-Z0-9_]+):", WORKFLOW.read_text(), re.M):
+        env[var] = "set"
+    env.update({e: d for e, d in LAYOUT.values()})
+    env.update(layout)
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", _step(steps, PREFLIGHT)["run"]],
+        env=env, capture_output=True, text=True,
+    )
+
+
+def test_preflight_accepts_the_default_layout(steps: list[dict]):
+    result = _run_preflight(steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [
+        {"DEPLOY_PATH": "relative/path"},
+        {"DEPLOY_PATH": "/opt/../etc"},
+        {"DEPLOY_PATH": "/opt/app'; rm -rf /'"},
+        {"DEPLOY_PATH": "/opt/app $(id)"},
+        {"COMPOSE_PROJECT": "Auto-Author"},
+        {"COMPOSE_PROJECT": "app' -p 'auto-author"},
+        {"BACKEND_HOST_PORT": "80a"},
+        {"FRONTEND_HOST_PORT": "70000"},
+        {"FRONTEND_HOST_PORT": "0"},
+        {"FRONTEND_HOST_PORT": "8000"},  # same as the backend
+    ],
+)
+def test_preflight_rejects_a_bad_layout(steps: list[dict], layout: dict):
+    result = _run_preflight(steps, **layout)
+    assert result.returncode != 0, f"accepted {layout!r}"
+    assert "::error::" in result.stdout
+
+
+def test_every_compose_call_names_the_project(steps: list[dict]):
+    # Without -p, compose takes the directory's name as the project; pointed at
+    # the landing's directory, `up --remove-orphans` would replace the landing.
+    for s in steps:
+        for line in s.get("run", "").splitlines():
+            if "docker compose" in line:
+                assert "docker compose -p '$COMPOSE_PROJECT' " in line, (s.get("name"), line)
+    assert "docker compose down" not in WORKFLOW.read_text()
+
+
+def test_every_compose_call_carries_the_host_ports(steps: list[dict]):
+    for s in steps:
+        if "docker compose" in s.get("run", ""):
+            assert "BACKEND_HOST_PORT='$BACKEND_HOST_PORT' FRONTEND_HOST_PORT='$FRONTEND_HOST_PORT'" in s["run"], s["name"]
+
+
+def test_health_check_probes_the_configured_ports(steps: list[dict]):
+    run = _step(steps, "Health check")["run"]
+    assert "127.0.0.1:$BACKEND_HOST_PORT/api/v1/health" in run
+    assert "127.0.0.1:$FRONTEND_HOST_PORT/" in run
+    assert "3002" not in run and ":8000" not in run
+
+
+def test_the_other_app_guard_runs_before_anything_changes(steps: list[dict]):
+    names = [s.get("name") for s in steps]
+    guard = names.index("Refuse to touch another app")
+    assert guard < names.index("Ship compose files") < names.index("Pull and start")
+    run = _step(steps, "Refuse to touch another app")["run"]
+    assert "com.docker.compose.project.working_dir='$DEPLOY_PATH'" in run
+    assert "for port in '$BACKEND_HOST_PORT' '$FRONTEND_HOST_PORT'" in run
+    assert "ss -Hltn" in run
+    # Read-only: it starts, stops and copies nothing.
+    for verb in ("docker compose", "docker rm", "docker stop", "scp", " up ", " down"):
+        assert verb not in run, verb
 
 
 def test_host_key_is_pinned_not_trusted_on_first_use(steps: list[dict]):
@@ -243,3 +340,76 @@ def test_overlay_requires_the_auth_url():
     # that scopes the session cookie to the staging box (#778's class of bug).
     env = yaml.safe_load(OVERLAY.read_text())["services"]["frontend"]["environment"]
     assert env["BETTER_AUTH_URL"].startswith("${BETTER_AUTH_URL:?"), env["BETTER_AUTH_URL"]
+
+
+def test_base_compose_host_ports_are_configurable_with_staging_defaults():
+    # Staging keeps 8000/3002 without setting anything; production moves the
+    # frontend off the landing page's 3002 (#1339). Only the host side moves.
+    base = yaml.safe_load((REPO / "docker-compose.yml").read_text())["services"]
+    assert base["backend"]["ports"] == ["127.0.0.1:${BACKEND_HOST_PORT:-8000}:8000"]
+    assert base["frontend"]["ports"] == ["127.0.0.1:${FRONTEND_HOST_PORT:-3002}:3002"]
+
+
+def _run_guard(steps: list[dict], tmp_path: Path, *, workdir_projects: str = "",
+               ps: str = "", ss: str = "") -> subprocess.CompletedProcess:
+    # The guard's own script, with ssh, docker and ss faked: ssh runs the remote
+    # script locally, docker answers from the fixtures below.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "workdir").write_text(workdir_projects)
+    (tmp_path / "ps").write_text(ps)
+    (tmp_path / "ss").write_text(ss)
+    fakes = {
+        "ssh": 'shift; exec bash -c "$1"',
+        "docker": (f'if [ "$2" = -a ]; then cat {tmp_path}/workdir; '
+                   f'else cat {tmp_path}/ps; fi'),
+        "ss": f'cat {tmp_path}/ss',
+    }
+    for name, body in fakes.items():
+        f = bin_dir / name
+        f.write_text(f"#!/bin/bash\n{body}\n")
+        f.chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
+    env.update({e: d for e, d in LAYOUT.values()})
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c",
+         _step(steps, "Refuse to touch another app")["run"]],
+        env=env, capture_output=True, text=True,
+    )
+
+
+# What prod2 looks like with the app already deployed next to the landing page.
+PROD2_PS = (
+    "auto-author 127.0.0.1:3002->3002/tcp\n"
+    "auto-author-app 127.0.0.1:3003->3002/tcp\n"
+    "auto-author-app 127.0.0.1:8000->8000/tcp\n"
+)
+
+
+def test_guard_passes_on_prod2_as_deployed(steps: list[dict], tmp_path: Path):
+    result = _run_guard(steps, tmp_path, workdir_projects="auto-author-app\n", ps=PROD2_PS)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_guard_passes_on_a_fresh_box(steps: list[dict], tmp_path: Path):
+    result = _run_guard(steps, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    [
+        # The deploy path is the landing's directory.
+        {"workdir_projects": "auto-author\n", "ps": PROD2_PS},
+        # Another project publishes the frontend's host port.
+        {"ps": "auto-author 127.0.0.1:3003->3002/tcp\n"},
+        # Another project publishes the backend's host port.
+        {"ps": "codeframe 127.0.0.1:8000->8000/tcp\n"},
+        # Something outside Docker listens on a port nobody published.
+        {"ss": "LISTEN 0 511 127.0.0.1:3003 0.0.0.0:*\n"},
+    ],
+)
+def test_guard_refuses_another_apps_path_or_port(steps: list[dict], tmp_path: Path, fixture: dict):
+    result = _run_guard(steps, tmp_path, **fixture)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "::error::" in result.stdout

@@ -1,8 +1,10 @@
 # Backup and restore
 
 How Auto Author's data is backed up, how to restore it whole or one book at a
-time, and the record of restore drills (#822). Staging is the only environment
-today; a production box follows the same procedure with its own buckets.
+time, and the record of restore drills (#822). Staging and production follow the
+same procedure, each with its own buckets. The paths below are staging's, where the
+app owns `/opt/auto-author`; production differs only in where things live on its
+box (see [Production paths](#production-paths)).
 
 ## What is backed up, and where
 
@@ -10,7 +12,7 @@ today; a production box follows the same procedure with its own buckets.
 |------|----------------|--------|-----|
 | App database (users, books, questions, answers, billing state) | MongoDB Atlas (`MONGODB_URI`, `DATABASE_NAME` in the box `.env`) | Nightly `mongodump` to the private **backups bucket** | about 24 h |
 | Uploads (book covers, avatars) | The **uploads bucket** (`AWS_S3_BUCKET` in the box `.env`) | S3 versioning on the bucket itself | 0 (every overwrite and delete keeps the old version for 30 days) |
-| Box configuration (`/opt/auto-author/.env`) | The box | Not backed up here: the workflows that write it keep five `.env.bak.*` copies; values are re-creatable from their providers | n/a |
+| Box configuration (the app `.env`: `/opt/auto-author/.env` on staging, `/opt/auto-author-app/.env` on production) | The box | Not backed up here: the workflows that write it keep five `.env.bak.*` copies; values are re-creatable from their providers | n/a |
 
 **Atlas tier and PITR.** The cluster's tier is not recorded in this repo and the
 backup does not depend on it (decision on #822, 2026-11-09). Atlas Cloud Backup
@@ -128,6 +130,36 @@ Log: `/var/log/auto-author-backup.log`. A run by hand:
 `cat /var/backups/auto-author/last-success` should show today's (UTC) date.
 
 Nothing alerts on a failed night yet; the date in `last-success` is the signal.
+
+### Production paths
+
+Production (`app.autoauthor.app`) shares its box with the `autoauthor.app` landing
+page (#1339). The landing keeps `/opt/auto-author`, compose project `auto-author`,
+host port 3002; the app lives in **`/opt/auto-author-app`**, compose project
+`auto-author-app`, so its backend container is `auto-author-app-backend-1`. The
+scripts' defaults are staging's, so production installs into the app directory
+and its cron entry overrides `APP_ENV`, `BACKUP_ENV` and `BACKEND_CONTAINER`:
+
+```bash
+install -d -m 700 /opt/auto-author-app/backup
+install -m 700 scripts/backup/mongo_backup.sh scripts/backup/restore_drill.sh /opt/auto-author-app/backup/
+install -m 600 scripts/backup/lib.sh scripts/backup/s3_object.py scripts/backup/book_bundle.py /opt/auto-author-app/backup/
+install -m 644 scripts/backup/auto-author-backup.production.cron /etc/cron.d/auto-author-backup
+```
+
+`backup.env` is `/opt/auto-author-app/backup.env`, with the production backups
+bucket and backup user. A run by hand, or the drill, needs the same three
+variables the cron entry sets:
+
+```bash
+export APP_ENV=/opt/auto-author-app/.env BACKUP_ENV=/opt/auto-author-app/backup.env \
+       BACKEND_CONTAINER=auto-author-app-backend-1
+/opt/auto-author-app/backup/mongo_backup.sh
+/opt/auto-author-app/backup/restore_drill.sh
+```
+
+Never install production's scripts or `.env` into `/opt/auto-author` there: that
+directory is the landing page's.
 
 ## Full restore into a scratch database (the drill)
 

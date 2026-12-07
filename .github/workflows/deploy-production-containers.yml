@@ -28,12 +28,23 @@ name: Deploy Production (Containers)
 #            PRODUCTION_TS_AUTH_SECRET  Tailscale OAuth client secret
 #   vars     PRODUCTION_TS_TAGS         the OAuth client's FULL tag set,
 #                                       comma-separated (an exact match is required)
-#            PRODUCTION_DEPLOY_PATH     directory holding the compose files and .env
+#
+# Layout on the box, optional vars with defaults (#1339). Production runs NEXT TO
+# the autoauthor.app landing page, which is its own compose project in
+# /opt/auto-author on host port 3002. The defaults are the app's side of that box:
+#            PRODUCTION_DEPLOY_PATH     /opt/auto-author-app  (compose files + .env)
+#            PRODUCTION_COMPOSE_PROJECT auto-author-app       (passed as -p on every call)
+#            PRODUCTION_BACKEND_PORT    8000                  (host port, loopback)
+#            PRODUCTION_FRONTEND_PORT   3003                  (host port, loopback)
+# Every compose call names the project, so `up --remove-orphans` can only ever
+# reach this project's containers, and "Refuse to touch another app" stops the run
+# before anything changes if the path or either port belongs to someone else.
 #
 # Box prerequisites mirror staging's (docs/STAGING-DEPLOYMENT.md): Docker + compose
 # plugin, the deploy path with a .env holding the secrets docker-compose.yml lists
-# (including BETTER_AUTH_URL, which the production overlay requires), ports 8000
-# and 3002 free on loopback, registry access, and nginx in front.
+# (including BETTER_AUTH_URL, which the production overlay requires), the two host
+# ports free on loopback or already this project's, registry access, and nginx in
+# front.
 
 on:
   workflow_dispatch:
@@ -65,7 +76,12 @@ jobs:
       name: production
     env:
       IMAGE_TAG: ${{ inputs.image_tag }}
-      DEPLOY_PATH: ${{ vars.PRODUCTION_DEPLOY_PATH }}
+      # The app's side of the shared box (#1339). Validated in the preflight
+      # before any of them reaches the box.
+      DEPLOY_PATH: ${{ vars.PRODUCTION_DEPLOY_PATH || '/opt/auto-author-app' }}
+      COMPOSE_PROJECT: ${{ vars.PRODUCTION_COMPOSE_PROJECT || 'auto-author-app' }}
+      BACKEND_HOST_PORT: ${{ vars.PRODUCTION_BACKEND_PORT || '8000' }}
+      FRONTEND_HOST_PORT: ${{ vars.PRODUCTION_FRONTEND_PORT || '3003' }}
 
     steps:
       # First, and before any secret is in reach. Only the immutable sha- tags
@@ -92,7 +108,6 @@ jobs:
           PRODUCTION_TS_CLIENT_ID: ${{ secrets.PRODUCTION_TS_CLIENT_ID }}
           PRODUCTION_TS_AUTH_SECRET: ${{ secrets.PRODUCTION_TS_AUTH_SECRET }}
           PRODUCTION_TS_TAGS: ${{ vars.PRODUCTION_TS_TAGS }}
-          PRODUCTION_DEPLOY_PATH: ${{ vars.PRODUCTION_DEPLOY_PATH }}
         run: |
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::production deploys run from main only (dispatched from $GITHUB_REF)"
@@ -106,7 +121,27 @@ jobs:
             fi
           done
           [ "$missing" = 0 ] || exit 1
-          echo 'production configuration present'
+          # The layout values are put into the scripts ssh runs on the box, so
+          # each must be exactly the shape it claims to be (#1339).
+          if [[ ! "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ || "$DEPLOY_PATH" == *..* ]]; then
+            echo '::error::PRODUCTION_DEPLOY_PATH must be an absolute path of letters, digits, . _ / -'
+            exit 1
+          fi
+          if [[ ! "$COMPOSE_PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+            echo '::error::PRODUCTION_COMPOSE_PROJECT must be a compose project name (lowercase letters, digits, _ -)'
+            exit 1
+          fi
+          for port in "$BACKEND_HOST_PORT" "$FRONTEND_HOST_PORT"; do
+            if [[ ! "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
+              echo '::error::PRODUCTION_BACKEND_PORT and PRODUCTION_FRONTEND_PORT must be port numbers'
+              exit 1
+            fi
+          done
+          if [ "$BACKEND_HOST_PORT" = "$FRONTEND_HOST_PORT" ]; then
+            echo '::error::the backend and frontend need different host ports'
+            exit 1
+          fi
+          echo "production configuration present; deploying project $COMPOSE_PROJECT in $DEPLOY_PATH (backend :$BACKEND_HOST_PORT, frontend :$FRONTEND_HOST_PORT)"
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -146,6 +181,38 @@ jobs:
             ConnectTimeout 30
           EOF
 
+      # The box also runs the autoauthor.app landing page as its own compose
+      # project (#1339). Before anything is copied or started, stop if the deploy
+      # path holds another project, or if either host port is held by another
+      # project or by something outside Docker. Read-only.
+      #
+      # $DEPLOY_PATH, $COMPOSE_PROJECT and the ports expand on the runner
+      # (SC2029) on purpose: the preflight checked their shape.
+      - name: Refuse to touch another app
+        run: |
+          # shellcheck disable=SC2029
+          ssh production "set -euo pipefail
+            others=\$(docker ps -a --filter label=com.docker.compose.project.working_dir='$DEPLOY_PATH' \
+              --format '{{.Label \"com.docker.compose.project\"}}' | sort -u | grep -vx '$COMPOSE_PROJECT' || true)
+            if [ -n \"\$others\" ]; then
+              echo \"::error::$DEPLOY_PATH holds another compose project (\$others); refusing to deploy there\"
+              exit 1
+            fi
+            for port in '$BACKEND_HOST_PORT' '$FRONTEND_HOST_PORT'; do
+              owners=\$(docker ps --format '{{.Label \"com.docker.compose.project\"}} {{.Ports}}' \
+                | grep -E \":\$port->\" | cut -d' ' -f1 | sort -u || true)
+              if [ -n \"\$owners\" ]; then
+                if [ \"\$owners\" != '$COMPOSE_PROJECT' ]; then
+                  echo \"::error::host port \$port belongs to another project (\$owners); refusing to deploy\"
+                  exit 1
+                fi
+              elif ss -Hltn \"sport = :\$port\" | grep -q .; then
+                echo \"::error::host port \$port is held by something outside Docker; refusing to deploy\"
+                exit 1
+              fi
+            done
+            echo 'deploy path and ports are free or already $COMPOSE_PROJECT'"
+
       - name: Ship compose files
         run: |
           for attempt in 1 2 3; do
@@ -169,8 +236,8 @@ jobs:
           # shellcheck disable=SC2029
           tag=$(ssh production "set -uo pipefail
             cd '$DEPLOY_PATH'
-            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG'
-            id=\$(docker compose -f docker-compose.yml -f docker-compose.production.yml ps -q backend 2>/dev/null || true)
+            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG' BACKEND_HOST_PORT='$BACKEND_HOST_PORT' FRONTEND_HOST_PORT='$FRONTEND_HOST_PORT'
+            id=\$(docker compose -p '$COMPOSE_PROJECT' -f docker-compose.yml -f docker-compose.production.yml ps -q backend 2>/dev/null || true)
             [ -n \"\$id\" ] && docker inspect --format '{{.Config.Image}}' \"\$id\" | sed 's/.*://' || true")
           echo "running before this deploy: ${tag:-none}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -190,7 +257,7 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | ssh production "set -euo pipefail
             cd '$DEPLOY_PATH'
             # docker-compose.yml requires ENVIRONMENT with no default (#777).
-            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG'
+            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG' BACKEND_HOST_PORT='$BACKEND_HOST_PORT' FRONTEND_HOST_PORT='$FRONTEND_HOST_PORT'
             # Assign then export: 'export X=\$(cmd)' hides a failing cmd from set -e,
             # and an empty DOCKER_CONFIG makes docker fall back to the box's config.
             DOCKER_CONFIG=\$(mktemp -d)
@@ -205,16 +272,16 @@ jobs:
             fi
             # pull before up: a tag that was never built fails here, with the
             # running stack untouched.
-            docker compose -f docker-compose.yml -f docker-compose.production.yml pull
-            docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --remove-orphans"
+            docker compose -p '$COMPOSE_PROJECT' -f docker-compose.yml -f docker-compose.production.yml pull
+            docker compose -p '$COMPOSE_PROJECT' -f docker-compose.yml -f docker-compose.production.yml up -d --remove-orphans"
 
       - name: Health check
         run: |
           # shellcheck disable=SC2029
           ssh production "set -euo pipefail
             for i in \$(seq 1 30); do
-              be=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8000/api/v1/health || true)
-              fe=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3002/ || true)
+              be=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$BACKEND_HOST_PORT/api/v1/health || true)
+              fe=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$FRONTEND_HOST_PORT/ || true)
               if [ \"\$be\" = '200' ] && [ \"\$fe\" = '200' ]; then
                 echo 'Both services healthy'; exit 0
               fi
@@ -224,8 +291,8 @@ jobs:
             cd '$DEPLOY_PATH'
             # \`logs\` interpolates the compose files too, so it needs the same
             # required vars as \`up\` or it aborts instead of printing anything.
-            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG'
-            docker compose -f docker-compose.yml -f docker-compose.production.yml logs --tail=60
+            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG' BACKEND_HOST_PORT='$BACKEND_HOST_PORT' FRONTEND_HOST_PORT='$FRONTEND_HOST_PORT'
+            docker compose -p '$COMPOSE_PROJECT' -f docker-compose.yml -f docker-compose.production.yml logs --tail=60
             exit 1"
 
       # #781's check, against the running container rather than the compose
@@ -235,8 +302,8 @@ jobs:
           # shellcheck disable=SC2029
           ssh production "set -euo pipefail
             cd '$DEPLOY_PATH'
-            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG'
-            names=\$(docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T frontend env | cut -d= -f1)
+            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG' BACKEND_HOST_PORT='$BACKEND_HOST_PORT' FRONTEND_HOST_PORT='$FRONTEND_HOST_PORT'
+            names=\$(docker compose -p '$COMPOSE_PROJECT' -f docker-compose.yml -f docker-compose.production.yml exec -T frontend env | cut -d= -f1)
             # An empty or wrong read would pass the leak check vacuously.
             printf '%s\n' \"\$names\" | grep -qx DATABASE_URL \
               || { echo '::error::could not read the frontend container env'; exit 1; }

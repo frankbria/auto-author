@@ -69,7 +69,35 @@ secret falls back to the repository secret of the same name, and the repo-level
 | secret | `PRODUCTION_TS_CLIENT_ID` | Tailscale OAuth client id (its own client, not staging's) |
 | secret | `PRODUCTION_TS_AUTH_SECRET` | Tailscale OAuth client secret |
 | variable | `PRODUCTION_TS_TAGS` | That client's **full** tag set, comma-separated (#490: a subset is rejected) |
-| variable | `PRODUCTION_DEPLOY_PATH` | Directory on the box holding the compose files and `.env` |
+| variable (optional) | `PRODUCTION_DEPLOY_PATH` | Directory holding the compose files and `.env`. Default `/opt/auto-author-app` |
+| variable (optional) | `PRODUCTION_COMPOSE_PROJECT` | Compose project, passed as `-p` on every call. Default `auto-author-app` |
+| variable (optional) | `PRODUCTION_BACKEND_PORT` | Backend host port on loopback. Default `8000` |
+| variable (optional) | `PRODUCTION_FRONTEND_PORT` | Frontend host port on loopback. Default `3003` |
+
+**Side-by-side layout (#1339).** The production box also serves the
+`autoauthor.app` landing page, as its own compose project `auto-author` in
+`/opt/auto-author` on host port 3002. The app runs next to it:
+
+| | Landing page | App |
+|---|---|---|
+| Directory | `/opt/auto-author` | `/opt/auto-author-app` |
+| Compose project | `auto-author` | `auto-author-app` |
+| Host ports | 3002 | frontend 3003, backend 8000 |
+| Served at | `autoauthor.app` | `app.autoauthor.app`, `api.app.autoauthor.app` |
+
+The four optional variables' defaults are the app's column, so leave them unset
+unless the layout changes. The workflow never touches the landing: every compose
+call names the app's project (so `up --remove-orphans` cannot reach another
+project's containers), the host ports reach `docker-compose.yml` as
+`BACKEND_HOST_PORT` / `FRONTEND_HOST_PORT`, and its "Refuse to touch another app"
+step stops the run before anything is copied or started if the deploy directory
+holds another compose project or either port is held by another project or by
+something outside Docker. Staging sets none of these and keeps 8000/3002.
+
+On the box, `/opt/auto-author-app/bin/compose` wraps the same compose call (with
+a box-local `docker-compose.prod2.yml` that pins the same two host ports) for
+running things by hand; the nightly backup is set up as in
+docs/BACKUP-RESTORE.md → Production paths.
 
 The environment itself also needs a **deployment branch policy of `main`
 only**. The workflow refuses a non-`main` ref as well, but only the branch
