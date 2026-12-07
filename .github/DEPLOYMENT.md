@@ -91,9 +91,20 @@ call names the app's project (so `up --remove-orphans` cannot reach another
 project's containers), the host ports reach `docker-compose.yml` as
 `BACKEND_HOST_PORT` / `FRONTEND_HOST_PORT`, and its "Refuse to touch another app"
 step stops the run before anything is copied or started if the deploy directory
-(symlinks resolved) holds another compose project, if the app's project name
+is not empty and lacks a `.deploy-project` marker naming the project, if it
+(symlinks resolved) holds another compose project's containers, if the app's project name
 already runs from another directory, or if either port is held by another
 project, by a container outside compose or by something outside Docker. Staging sets none of these and keeps 8000/3002.
+
+The marker is written once, by hand, when the box is set up. Container labels
+alone cannot tell the app's directory from the landing's (the landing's own path
+and project name match its own labels, and a stack that was taken down leaves no
+containers), so the workflow deploys only into an empty directory or one that
+says it is the app's:
+
+```bash
+echo auto-author-app > /opt/auto-author-app/.deploy-project
+```
 
 On the box, `/opt/auto-author-app/bin/compose` wraps the same compose call (with
 a box-local `docker-compose.prod2.yml` that pins the same two host ports) for

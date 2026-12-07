@@ -42,9 +42,9 @@ name: Deploy Production (Containers)
 #
 # Box prerequisites mirror staging's (docs/STAGING-DEPLOYMENT.md): Docker + compose
 # plugin, the deploy path with a .env holding the secrets docker-compose.yml lists
-# (including BETTER_AUTH_URL, which the production overlay requires), the two host
-# ports free on loopback or already this project's, registry access, and nginx in
-# front.
+# (including BETTER_AUTH_URL, which the production overlay requires) and a
+# `.deploy-project` file holding the compose project's name, the two host ports
+# free on loopback or already this project's, registry access, and nginx in front.
 
 on:
   workflow_dispatch:
@@ -185,6 +185,11 @@ jobs:
 
       # The box also runs the autoauthor.app landing page as its own compose
       # project (#1339). Before anything is copied or started, stop if:
+      #   - the deploy path exists and is not empty but has no `.deploy-project`
+      #     marker naming this project. Labels alone cannot tell the app from the
+      #     landing (overrides set to the landing's own path and name match its
+      #     labels), and a stack taken down has no containers left to label. The
+      #     marker is written once when a box is set up (.github/DEPLOYMENT.md),
       #   - the deploy path (symlinks resolved) holds another project's containers
       #     (scp would overwrite that project's compose files),
       #   - this project already has containers in some other directory (the
@@ -201,6 +206,14 @@ jobs:
           deploy_path=$1 project=$2
           ports=("$3" "$4")
           want=$(realpath -m "$deploy_path")
+
+          if [ -d "$want" ] && [ -n "$(ls -A "$want")" ]; then
+            marker=$(cat "$want/.deploy-project" 2>/dev/null || true)
+            if [ "$marker" != "$project" ]; then
+              echo "::error::$deploy_path is not empty and its .deploy-project marker does not name $project; refusing to deploy there"
+              exit 1
+            fi
+          fi
 
           # Compose labels every container with its project and working directory.
           labels=$(docker ps -a --format '{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}')
@@ -222,7 +235,8 @@ jobs:
 
           published=$(docker ps --format '{{.Label "com.docker.compose.project"}}|{{.Ports}}')
           for port in "${ports[@]}"; do
-            owners=$( { grep -E ":$port->" <<< "$published" || true; } | cut -d'|' -f1 \
+            # TCP only: the app publishes TCP, and a UDP mapping does not clash.
+            owners=$( { grep -E ":$port->[0-9]+/tcp" <<< "$published" || true; } | cut -d'|' -f1 \
               | sed 's/^$/(a container outside compose)/' | sort -u)
             if [ -n "$owners" ]; then
               if [ "$owners" != "$project" ]; then
