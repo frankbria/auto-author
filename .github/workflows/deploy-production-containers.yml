@@ -3,7 +3,8 @@ name: Deploy Production (Containers)
 # Container deploy for production (#782), modelled on
 # deploy-staging-containers.yml. It replaced the Clerk-era deploy-production.tbd,
 # whose deploy step was an `echo`. Guarded by
-# scripts/test_deploy_production_workflow.py.
+# scripts/test_deploy_production_workflow.py and
+# scripts/test_deploy_production_guard.py.
 #
 # Differences from staging, each deliberate:
 #   - manual dispatch only, from main only: `environment: production` carries
