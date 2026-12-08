@@ -215,12 +215,24 @@ jobs:
           # A missing ss would read as "nothing listens".
           command -v ss >/dev/null || { echo '::error::ss is not installed on the box; cannot check the host ports'; exit 1; }
 
-          if [ -d "$want" ] && [ -n "$(ls -A "$want")" ]; then
-            marker=$(cat "$want/.deploy-project" 2>/dev/null || true)
-            if [ "$marker" != "$project" ]; then
-              echo "::error::$deploy_path is not empty and its .deploy-project marker does not name $project; refusing to deploy there"
-              exit 1
+          if [ -d "$want" ]; then
+            # On its own line: a failing ls inside the test would read as "empty".
+            entries=$(ls -A "$want") \
+              || { echo "::error::cannot list $deploy_path; refusing to deploy there"; exit 1; }
+            if [ -n "$entries" ]; then
+              marker=$(cat "$want/.deploy-project" 2>/dev/null || true)
+              if [ "$marker" != "$project" ]; then
+                echo "::error::$deploy_path is not empty and its .deploy-project marker does not name $project; refusing to deploy there"
+                exit 1
+              fi
             fi
+            # The upload writes through a symlink, so a linked compose file could be another app's.
+            for f in docker-compose.yml docker-compose.production.yml; do
+              if [ -L "$want/$f" ] || { [ -e "$want/$f" ] && [ ! -f "$want/$f" ]; }; then
+                echo "::error::$deploy_path/$f is a symlink or not a regular file; refusing to deploy there"
+                exit 1
+              fi
+            done
           fi
 
           # Compose labels every container with its project and working directory.

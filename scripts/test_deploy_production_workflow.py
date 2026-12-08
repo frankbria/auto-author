@@ -533,3 +533,25 @@ def test_guard_passes_a_range_that_misses_the_ports(steps: list[dict], tmp_path:
     result = _run_guard(steps, tmp_path, labels=PROD2_LABELS,
                         published=PROD2_PUBLISHED + "other|0.0.0.0:9000-9010->80-90/tcp\n")
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_guard_refuses_a_symlinked_compose_file(steps: list[dict], tmp_path: Path):
+    # scp would write through the link into the landing's compose file.
+    _prod2(tmp_path)
+    (tmp_path / "app" / "docker-compose.yml").unlink()
+    (tmp_path / "app" / "docker-compose.yml").symlink_to(tmp_path / "landing" / "docker-compose.yml")
+    result = _run_guard(steps, tmp_path, labels=PROD2_LABELS, published=PROD2_PUBLISHED)
+    assert result.returncode != 0 and "symlink or not a regular file" in result.stdout
+
+
+def test_guard_refuses_a_deploy_dir_it_cannot_list(steps: list[dict], tmp_path: Path):
+    import os
+    if os.geteuid() == 0:
+        pytest.skip("root can list any directory")
+    _prod2(tmp_path)
+    (tmp_path / "app").chmod(0o300)
+    try:
+        result = _run_guard(steps, tmp_path, labels="", published="")
+    finally:
+        (tmp_path / "app").chmod(0o755)
+    assert result.returncode != 0 and "cannot list" in result.stdout
