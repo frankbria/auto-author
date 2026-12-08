@@ -226,10 +226,11 @@ jobs:
                 exit 1
               fi
             fi
-            # The upload writes through a symlink, so a linked compose file could be another app's.
+            # The upload writes through a symlink or a hard link, so a linked
+            # compose file could be another app's.
             for f in docker-compose.yml docker-compose.production.yml; do
-              if [ -L "$want/$f" ] || { [ -e "$want/$f" ] && [ ! -f "$want/$f" ]; }; then
-                echo "::error::$deploy_path/$f is a symlink or not a regular file; refusing to deploy there"
+              if [ -L "$want/$f" ] || { [ -e "$want/$f" ] && { [ ! -f "$want/$f" ] || [ "$(stat -c %h "$want/$f")" -ne 1 ]; }; }; then
+                echo "::error::$deploy_path/$f is a link or not a regular file; refusing to deploy there"
                 exit 1
               fi
             done

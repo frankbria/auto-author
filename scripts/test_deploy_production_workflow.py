@@ -541,7 +541,7 @@ def test_guard_refuses_a_symlinked_compose_file(steps: list[dict], tmp_path: Pat
     (tmp_path / "app" / "docker-compose.yml").unlink()
     (tmp_path / "app" / "docker-compose.yml").symlink_to(tmp_path / "landing" / "docker-compose.yml")
     result = _run_guard(steps, tmp_path, labels=PROD2_LABELS, published=PROD2_PUBLISHED)
-    assert result.returncode != 0 and "symlink or not a regular file" in result.stdout
+    assert result.returncode != 0 and "a link or not a regular file" in result.stdout
 
 
 def test_guard_refuses_a_deploy_dir_it_cannot_list(steps: list[dict], tmp_path: Path):
@@ -555,3 +555,13 @@ def test_guard_refuses_a_deploy_dir_it_cannot_list(steps: list[dict], tmp_path: 
     finally:
         (tmp_path / "app").chmod(0o755)
     assert result.returncode != 0 and "cannot list" in result.stdout
+
+
+def test_guard_refuses_a_hard_linked_compose_file(steps: list[dict], tmp_path: Path):
+    # Overwriting a hard link rewrites the landing's file too.
+    import os
+    _prod2(tmp_path)
+    (tmp_path / "app" / "docker-compose.yml").unlink()
+    os.link(tmp_path / "landing" / "docker-compose.yml", tmp_path / "app" / "docker-compose.yml")
+    result = _run_guard(steps, tmp_path, labels=PROD2_LABELS, published=PROD2_PUBLISHED)
+    assert result.returncode != 0 and "a link or not a regular file" in result.stdout
