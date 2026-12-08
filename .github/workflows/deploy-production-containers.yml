@@ -247,9 +247,19 @@ jobs:
             # script, and would read as "nothing listens".
             listeners=$(ss -Hltn "sport = :$port") \
               || { echo "::error::ss could not list listeners on port $port; refusing to deploy"; exit 1; }
-            # TCP only: the app publishes TCP, and a UDP mapping does not clash.
-            owners=$( { grep -E ":$port->[0-9]+/tcp" <<< "$published" || true; } | cut -d'|' -f1 \
-              | sed 's/^$/(a container outside compose)/' | sort -u)
+            # Each mapping reads "[addr:]host->ctr/proto"; host may be a range
+            # ("8000-8001"). TCP only: the app publishes TCP, and a UDP mapping
+            # does not clash.
+            owners=$(awk -F'|' -v port="$port" '{
+                n = split($2, maps, ", ")
+                for (i = 1; i <= n; i++) {
+                  if (maps[i] !~ /->[0-9-]+\/tcp$/) continue
+                  host = maps[i]; sub(/->.*/, "", host); sub(/.*:/, "", host)
+                  lo = host; hi = host
+                  if (host ~ /-/) { split(host, r, "-"); lo = r[1]; hi = r[2] }
+                  if (port + 0 >= lo + 0 && port + 0 <= hi + 0) { print ($1 == "" ? "(a container outside compose)" : $1); break }
+                }
+              }' <<< "$published" | sort -u)
             if [ -n "$owners" ]; then
               if [ "$owners" != "$project" ]; then
                 echo "::error::host port $port is published by another owner ($(xargs <<< "$owners")); refusing to deploy"

@@ -518,3 +518,18 @@ def test_guard_refuses_when_ss_fails(steps: list[dict], tmp_path: Path):
         capture_output=True, text=True,
     )
     assert result.returncode != 0 and "ss could not list listeners" in result.stdout
+
+
+def test_guard_sees_a_port_inside_a_published_range(steps: list[dict], tmp_path: Path):
+    # Docker prints a range as "8000-8001->80-81/tcp"; 8000 is inside it.
+    _prod2(tmp_path)
+    result = _run_guard(steps, tmp_path, labels=PROD2_LABELS,
+                        published=PROD2_PUBLISHED + "other|0.0.0.0:7999-8001->80-82/tcp, [::]:7999-8001->80-82/tcp\n")
+    assert result.returncode != 0 and "published by another owner" in result.stdout and "other" in result.stdout
+
+
+def test_guard_passes_a_range_that_misses_the_ports(steps: list[dict], tmp_path: Path):
+    _prod2(tmp_path)
+    result = _run_guard(steps, tmp_path, labels=PROD2_LABELS,
+                        published=PROD2_PUBLISHED + "other|0.0.0.0:9000-9010->80-90/tcp\n")
+    assert result.returncode == 0, result.stdout + result.stderr
