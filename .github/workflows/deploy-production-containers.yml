@@ -243,6 +243,10 @@ jobs:
 
           published=$(docker ps --format '{{.Label "com.docker.compose.project"}}|{{.Ports}}')
           for port in "${ports[@]}"; do
+            # Outside the if: a failing ss in an elif condition would not stop the
+            # script, and would read as "nothing listens".
+            listeners=$(ss -Hltn "sport = :$port") \
+              || { echo "::error::ss could not list listeners on port $port; refusing to deploy"; exit 1; }
             # TCP only: the app publishes TCP, and a UDP mapping does not clash.
             owners=$( { grep -E ":$port->[0-9]+/tcp" <<< "$published" || true; } | cut -d'|' -f1 \
               | sed 's/^$/(a container outside compose)/' | sort -u)
@@ -251,7 +255,7 @@ jobs:
                 echo "::error::host port $port is published by another owner ($(xargs <<< "$owners")); refusing to deploy"
                 exit 1
               fi
-            elif ss -Hltn "sport = :$port" | grep -q .; then
+            elif [ -n "$listeners" ]; then
               echo "::error::host port $port is held by something outside Docker; refusing to deploy"
               exit 1
             fi

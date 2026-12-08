@@ -502,3 +502,19 @@ def test_guard_refuses_when_ss_is_missing(steps: list[dict], tmp_path: Path):
         capture_output=True, text=True,
     )
     assert result.returncode != 0 and "ss is not installed" in result.stdout
+
+
+def test_guard_refuses_when_ss_fails(steps: list[dict], tmp_path: Path):
+    # A failing ss must stop the guard, not read as a free port.
+    _prod2(tmp_path)
+    result = _run_guard(steps, tmp_path, labels=PROD2_LABELS, published=PROD2_PUBLISHED)
+    assert result.returncode == 0
+    (tmp_path / "fx" / "bin" / "ss").write_text("#!/bin/bash\nexit 1\n")
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c",
+         _step(steps, "Refuse to touch another app")["run"]],
+        env={"PATH": f"{tmp_path / 'fx' / 'bin'}:/usr/bin:/bin", "DEPLOY_PATH": str(tmp_path / "app"),
+             "COMPOSE_PROJECT": "auto-author-app", "BACKEND_HOST_PORT": "8000", "FRONTEND_HOST_PORT": "3003"},
+        capture_output=True, text=True,
+    )
+    assert result.returncode != 0 and "ss could not list listeners" in result.stdout

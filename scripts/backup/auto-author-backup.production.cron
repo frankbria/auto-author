@@ -7,6 +7,9 @@
 # The paths and container name are the deploy workflow's defaults; if the box
 # sets PRODUCTION_DEPLOY_PATH or PRODUCTION_COMPOSE_PROJECT, edit them to match
 # (the container is <project>-backend-1).
+# The scripts live outside the deploy directory, in a root-owned directory,
+# because root runs them: whoever owns the deploy directory must not be able
+# to swap them.
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-30 9 * * * root APP_ENV=/opt/auto-author-app/.env BACKUP_ENV=/opt/auto-author-app/backup.env BACKEND_CONTAINER=auto-author-app-backend-1 /opt/auto-author-app/backup/mongo_backup.sh >> /var/log/auto-author-backup.log 2>&1
+30 9 * * * root APP_ENV=/opt/auto-author-app/.env BACKUP_ENV=/opt/auto-author-app/backup.env BACKEND_CONTAINER=auto-author-app-backend-1 /usr/local/lib/auto-author-app-backup/mongo_backup.sh >> /var/log/auto-author-backup.log 2>&1

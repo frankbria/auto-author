@@ -137,13 +137,15 @@ Production (`app.autoauthor.app`) shares its box with the `autoauthor.app` landi
 page (#1339). The landing keeps `/opt/auto-author`, compose project `auto-author`,
 host port 3002; the app lives in **`/opt/auto-author-app`**, compose project
 `auto-author-app`, so its backend container is `auto-author-app-backend-1`. The
-scripts' defaults are staging's, so production installs into the app directory
-and its cron entry overrides `APP_ENV`, `BACKUP_ENV` and `BACKEND_CONTAINER`:
+scripts' defaults are staging's, so production's cron entry overrides `APP_ENV`,
+`BACKUP_ENV` and `BACKEND_CONTAINER`. Root runs the scripts, so on production
+they live in the root-owned `/usr/local/lib/auto-author-app-backup`, not under the deploy
+directory, whose owner could otherwise swap them:
 
 ```bash
-install -d -m 700 /opt/auto-author-app/backup
-install -m 700 scripts/backup/mongo_backup.sh scripts/backup/restore_drill.sh /opt/auto-author-app/backup/
-install -m 600 scripts/backup/lib.sh scripts/backup/s3_object.py scripts/backup/book_bundle.py /opt/auto-author-app/backup/
+install -d -o root -g root -m 700 /usr/local/lib/auto-author-app-backup
+install -o root -g root -m 700 scripts/backup/mongo_backup.sh scripts/backup/restore_drill.sh /usr/local/lib/auto-author-app-backup/
+install -o root -g root -m 600 scripts/backup/lib.sh scripts/backup/s3_object.py scripts/backup/book_bundle.py /usr/local/lib/auto-author-app-backup/
 install -m 644 scripts/backup/auto-author-backup.production.cron /etc/cron.d/auto-author-backup
 ```
 
@@ -154,8 +156,8 @@ variables the cron entry sets:
 ```bash
 export APP_ENV=/opt/auto-author-app/.env BACKUP_ENV=/opt/auto-author-app/backup.env \
        BACKEND_CONTAINER=auto-author-app-backend-1
-/opt/auto-author-app/backup/mongo_backup.sh
-/opt/auto-author-app/backup/restore_drill.sh
+/usr/local/lib/auto-author-app-backup/mongo_backup.sh
+/usr/local/lib/auto-author-app-backup/restore_drill.sh
 ```
 
 Never install production's scripts or `.env` into `/opt/auto-author` there: that

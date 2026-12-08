@@ -229,7 +229,7 @@ def test_the_production_cron_entry_points_at_the_app_not_the_landing():
         "BACKUP_ENV": "/opt/auto-author-app/backup.env",
         "BACKEND_CONTAINER": "auto-author-app-backend-1",
     }
-    assert fields[9] == "/opt/auto-author-app/backup/mongo_backup.sh"
+    assert fields[9] == "/usr/local/lib/auto-author-app-backup/mongo_backup.sh"
 
 
 def test_the_drill_removes_the_scratch_databases_volumes():
