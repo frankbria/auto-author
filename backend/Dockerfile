@@ -36,7 +36,7 @@ RUN apt-get update \
 # digest of both), but Dependabot can hold a new release back for the cooldown
 # only where the registry tells it when a tag was published. Measured: for
 # ghcr.io it reports "Cooldown was not applied" and carries on.
-FROM astral/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
+FROM astral/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
 
 # ---- build: resolve from uv.lock only
 FROM base AS build
