@@ -23,9 +23,14 @@ FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637e
 # OpenSSL likewise (3.5.10-1~deb13u1, CVE-2026-107494 and CVE-2026-124709, the
 # QUIC denial-of-service pair already patched in the frontend's Alpine base):
 # the pinned python:3.13-slim ships 3.5.7-1~deb13u3.
+# glibc likewise (2.41-12+deb13u6, CVE-2026-136270, AT_SECURE privilege
+# escalation through OUTPUT_CHARSET): the pinned base ships 2.41-12+deb13u4.
+# shadow likewise (1:4.17.5-0+deb13u1, CVE-2026-150246, local privilege
+# escalation): the pinned base ships login.defs and passwd 1:4.17.4-2.
 RUN apt-get update \
     && apt-get install --yes --only-upgrade --no-install-recommends \
         zlib1g libzstd1 openssl libssl3t64 openssl-provider-legacy \
+        libc6 libc-bin login.defs passwd \
     && rm -rf /var/lib/apt/lists/*
 
 # uv, by version and digest (#819). `:latest` was whatever was newest on the day
@@ -36,7 +41,7 @@ RUN apt-get update \
 # digest of both), but Dependabot can hold a new release back for the cooldown
 # only where the registry tells it when a tag was published. Measured: for
 # ghcr.io it reports "Cooldown was not applied" and carries on.
-FROM astral/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
+FROM astral/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
 
 # ---- build: resolve from uv.lock only
 FROM base AS build

@@ -1,4 +1,5 @@
 # backend/tests/test_services/test_ai_service.py
+import httpx
 import pytest
 from unittest.mock import Mock, patch
 from app.services.ai_service import AIService, ai_service
@@ -515,9 +516,8 @@ SUGGESTIONS: Add more concrete examples. Define target audience clearly. Include
         # Mock the retry mechanism to fail twice then succeed
         attempts = []
 
-        # Create proper mock response for OpenAI exception
-        mock_response = Mock()
-        mock_response.request = Mock()
+        # openai reads the request's headers to redact secrets, so a Mock will not do
+        mock_response = httpx.Response(429, request=httpx.Request("POST", "https://api.openai.com"))
 
         async def mock_func():
             attempts.append(len(attempts) + 1)
@@ -545,7 +545,7 @@ SUGGESTIONS: Add more concrete examples. Define target audience clearly. Include
         async def mock_func():
             attempts.append(len(attempts) + 1)
             if len(attempts) == 1:
-                raise openai.APITimeoutError("Request timeout")
+                raise openai.APITimeoutError(request=httpx.Request("POST", "https://api.openai.com"))
             return "success"
 
         result = await ai_service_instance._retry_with_backoff(mock_func)
@@ -559,9 +559,8 @@ SUGGESTIONS: Add more concrete examples. Define target audience clearly. Include
 
         ai_service_instance = AIService()
 
-        # Create proper mock response for OpenAI exception
-        mock_response = Mock()
-        mock_response.request = Mock()
+        # openai reads the request's headers to redact secrets, so a Mock will not do
+        mock_response = httpx.Response(500, request=httpx.Request("POST", "https://api.openai.com"))
 
         # Mock the retry mechanism to fail twice then succeed
         attempts = []
@@ -585,9 +584,8 @@ SUGGESTIONS: Add more concrete examples. Define target audience clearly. Include
 
         ai_service_instance = AIService()
 
-        # Create proper mock response for OpenAI exception
-        mock_response = Mock()
-        mock_response.request = Mock()
+        # openai reads the request's headers to redact secrets, so a Mock will not do
+        mock_response = httpx.Response(429, request=httpx.Request("POST", "https://api.openai.com"))
 
         # Mock the retry mechanism to always fail
         attempts = []
