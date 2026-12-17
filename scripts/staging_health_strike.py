@@ -82,7 +82,7 @@ def main():
     try:
         count = strike()
         print(f"failed probe {count} in a row; alerting at {ALERT_AT}")
-    except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as err:
+    except Exception as err:  # any surprise from GitHub must alert, not go quiet
         count = ALERT_AT
         print(f"could not read the earlier runs ({err}), so alerting as before")
     output = os.environ.get("GITHUB_OUTPUT")

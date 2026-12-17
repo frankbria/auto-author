@@ -51,7 +51,7 @@ def steps(kind=GREEN):
     ]
 
 
-def run(tmp_path, history, **extra):
+def run(tmp_path, history, runs_body=None, **extra):
     """Run the script as run 100, after `history`: earlier runs, latest first."""
     gh = tmp_path / "gh"
     gh.write_text(STUB)
@@ -63,7 +63,7 @@ def run(tmp_path, history, **extra):
         red = kind in (ALERTED, BROKEN)
         runs.append({"id": run_id, "conclusion": "failure" if red else "success"})
         (jobs / f"{run_id}.json").write_text(json.dumps({"jobs": [{"steps": steps(kind)}]}))
-    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": runs}))
+    (tmp_path / "runs.json").write_text(runs_body or json.dumps({"workflow_runs": runs}))
     out = tmp_path / "output"
     env = {
         **os.environ,
@@ -111,6 +111,10 @@ def test_a_red_run_for_another_reason_is_not_a_strike(tmp_path):
 
 def test_unreadable_history_alerts_as_before(tmp_path):
     assert run(tmp_path, [GREEN], FAKE_GH_FAILS="1") == "alert=yes\n"
+
+
+def test_a_malformed_api_reply_alerts(tmp_path):
+    assert run(tmp_path, [], runs_body="[]") == "alert=yes\n"
 
 
 def test_cancelled_and_current_runs_are_skipped():
