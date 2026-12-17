@@ -84,7 +84,7 @@ def test_health_probe_is_scheduled_ai_free_and_alerts_with_its_own_label():
 
 
 class Staging(BaseHTTPRequestHandler):
-    """Answers /health, / and /api/health from the server's `answers` script, one per hit."""
+    """Answers /health, /, /api/health and /trace from the server's `answers` script, one per hit."""
 
     def do_GET(self):
         script = self.server.answers[self.path]
@@ -117,13 +117,22 @@ def staging():
     server.shutdown()
 
 
-def probe(server, health, frontend, attempts=2, email=(EMAIL_OK,)):
-    server.answers = {"/health": list(health), "/": list(frontend), "/api/health": list(email)}
+TRACE = (200, "fl=1\nh=www.cloudflare.com\nip=203.0.113.7\ncolo=IAD\nloc=US\n")
+
+
+def probe(server, health, frontend, attempts=2, email=(EMAIL_OK,), control=(TRACE,)):
+    server.answers = {
+        "/health": list(health),
+        "/": list(frontend),
+        "/api/health": list(email),
+        "/trace": list(control),
+    }
     base = f"http://127.0.0.1:{server.server_address[1]}"
     env = {
         **os.environ,
         "API_HEALTH_URL": f"{base}/health",
         "FRONTEND_URL": f"{base}/",
+        "CONTROL_URL": f"{base}/trace",
         "PROBE_ATTEMPTS": str(attempts),
         "PROBE_DELAY": "0",
     }
@@ -189,8 +198,31 @@ def test_probe_fails_when_staging_is_unreachable():
         **os.environ,
         "API_HEALTH_URL": "http://127.0.0.1:9/health",
         "FRONTEND_URL": "http://127.0.0.1:9/",
+        "CONTROL_URL": "http://127.0.0.1:9/trace",
         "PROBE_ATTEMPTS": "1",
         "PROBE_DELAY": "0",
     }
     result = subprocess.run([sys.executable, str(PROBE)], env=env, capture_output=True, text=True)
     assert result.returncode == 1
+    assert "runner's own network is down" in result.stdout
+
+
+def test_a_failed_probe_names_the_runner_ip_from_the_control_site(staging):
+    # #1371: most failures are timeouts from some runners while the box is
+    # healthy; the address is what the hosting provider needs.
+    result = probe(staging, [UNHEALTHY], [PAGE])
+    assert result.returncode == 1
+    assert "control site reachable: runner ip=203.0.113.7 colo=IAD" in result.stdout
+    assert staging.hits["/trace"] == 1, "asked once, after the last attempt"
+
+
+def test_a_failed_control_site_says_the_runner_network_is_down(staging):
+    result = probe(staging, [UNHEALTHY], [PAGE], control=[(503, "down")])
+    assert result.returncode == 1
+    assert "runner's own network is down" in result.stdout
+
+
+def test_a_healthy_probe_does_not_ask_the_control_site(staging):
+    result = probe(staging, [HEALTHY], [PAGE])
+    assert result.returncode == 0
+    assert "/trace" not in staging.hits
