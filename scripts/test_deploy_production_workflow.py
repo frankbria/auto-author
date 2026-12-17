@@ -133,15 +133,9 @@ def test_secrets_never_fall_back_to_staging_names():
     assert all(n.startswith("PRODUCTION_") or n == "GITHUB_TOKEN" for n in names), sorted(names)
 
 
-# The box layout (#1339): optional variables, each with a default in the job's
-# env, which the preflight checks for shape instead of presence.
-LAYOUT = {
-    "PRODUCTION_DEPLOY_PATH": ("DEPLOY_PATH", "/opt/auto-author-app"),
-    "PRODUCTION_COMPOSE_PROJECT": ("COMPOSE_PROJECT", "auto-author-app"),
-    "PRODUCTION_BACKEND_PORT": ("BACKEND_HOST_PORT", "8000"),
-    "PRODUCTION_FRONTEND_PORT": ("FRONTEND_HOST_PORT", "3003"),
-}
 PREFLIGHT = "Require main and production configuration"
+WRAPPER = "sudo -n /usr/local/sbin/prod-deploy-auto-author"
+INBOX = "/var/lib/prod-deploy/auto-author"
 
 
 def test_preflight_requires_main_and_every_production_setting(steps: list[dict]):
@@ -150,102 +144,99 @@ def test_preflight_requires_main_and_every_production_setting(steps: list[dict])
     referenced = set(re.findall(r"(?:secrets|vars)\.([A-Z0-9_]+)", WORKFLOW.read_text()))
     # GITHUB_TOKEN is automatic; there is nothing for the owner to set.
     referenced.discard("GITHUB_TOKEN")
-    required = referenced - set(LAYOUT)
-    assert required <= set(preflight["env"]), required - set(preflight["env"])
+    assert referenced <= set(preflight["env"]), referenced - set(preflight["env"])
 
 
-def test_layout_defaults_to_the_app_side_of_prod2(job: dict):
-    # prod2 serves the autoauthor.app landing page from /opt/auto-author, project
-    # auto-author, host port 3002. The app's defaults must be none of those.
-    for var, (env_name, default) in LAYOUT.items():
-        assert job["env"][env_name] == f"${{{{ vars.{var} || '{default}' }}}}", env_name
-    defaults = {env: d for env, d in LAYOUT.values()}
-    assert defaults["DEPLOY_PATH"] != "/opt/auto-author"
-    assert defaults["COMPOSE_PROJECT"] != "auto-author"
-    assert "3002" not in (defaults["BACKEND_HOST_PORT"], defaults["FRONTEND_HOST_PORT"])
-
-
-def _run_preflight(steps: list[dict], **layout: str) -> subprocess.CompletedProcess:
-    env = {"PATH": "/usr/bin:/bin", "GITHUB_REF": "refs/heads/main"}
+def _run_preflight(steps: list[dict], **env: str) -> subprocess.CompletedProcess:
+    base = {"PATH": "/usr/bin:/bin", "GITHUB_REF": "refs/heads/main", "DEPLOY_USER": "deploy"}
     for var in re.findall(r"^\s*(PRODUCTION_[A-Z0-9_]+):", WORKFLOW.read_text(), re.M):
-        env[var] = "set"
-    env.update({e: d for e, d in LAYOUT.values()})
-    env.update(layout)
+        base[var] = "set"
     return subprocess.run(
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", _step(steps, PREFLIGHT)["run"]],
-        env=env, capture_output=True, text=True,
+        env={**base, **env}, capture_output=True, text=True,
     )
 
 
-def test_preflight_accepts_the_default_layout(steps: list[dict]):
+def test_preflight_accepts_the_deploy_user(steps: list[dict]):
     result = _run_preflight(steps)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize(
-    "layout",
-    [
-        {"DEPLOY_PATH": "relative/path"},
-        {"DEPLOY_PATH": "/opt/../etc"},
-        # Other spellings of a directory would slip past a label comparison.
-        {"DEPLOY_PATH": "/opt/auto-author/"},
-        {"DEPLOY_PATH": "/opt//auto-author"},
-        {"DEPLOY_PATH": "/opt/./auto-author"},
-        {"DEPLOY_PATH": "/"},
-        {"DEPLOY_PATH": "/opt/app'; rm -rf /'"},
-        {"DEPLOY_PATH": "/opt/app $(id)"},
-        {"COMPOSE_PROJECT": "Auto-Author"},
-        {"COMPOSE_PROJECT": "app' -p 'auto-author"},
-        {"BACKEND_HOST_PORT": "80a"},
-        {"FRONTEND_HOST_PORT": "70000"},
-        {"FRONTEND_HOST_PORT": "0"},
-        {"FRONTEND_HOST_PORT": "8000"},  # same as the backend
-    ],
-)
-def test_preflight_rejects_a_bad_layout(steps: list[dict], layout: dict):
-    result = _run_preflight(steps, **layout)
-    assert result.returncode != 0, f"accepted {layout!r}"
+@pytest.mark.parametrize("user", ["", "root", "deploy; id", "Deploy", "deploy\nroot"])
+def test_preflight_refuses_root_or_an_odd_login_user(steps: list[dict], user: str):
+    result = _run_preflight(steps, DEPLOY_USER=user)
+    assert result.returncode != 0, f"accepted {user!r}"
     assert "::error::" in result.stdout
 
 
-def test_every_compose_call_names_the_project(steps: list[dict]):
-    # Without -p, compose takes the directory's name as the project; pointed at
-    # the landing's directory, `up --remove-orphans` would replace the landing.
+def test_logs_in_as_the_deploy_user_from_the_repository_variable(steps: list[dict]):
+    # Not a secret: an unset environment secret would fall back to staging's
+    # repository-level USER, and the value is not sensitive.
+    assert _step(steps, "Setup SSH")["env"]["SSH_USER"] == "${{ vars.DEPLOY_USER }}"
+    assert "PRODUCTION_SSH_USER" not in WORKFLOW.read_text()
+
+
+def test_ci_runs_no_docker_command_on_the_box(steps: list[dict]):
+    # `deploy` is not in the docker group; everything docker is the wrapper's.
     for s in steps:
-        for line in s.get("run", "").splitlines():
-            if "docker compose" in line:
-                assert "docker compose -p '$COMPOSE_PROJECT' " in line, (s.get("name"), line)
-    assert "docker compose down" not in WORKFLOW.read_text()
+        assert "docker " not in s.get("run", "").replace("docker-compose", ""), s.get("name")
 
 
-def test_every_compose_call_carries_the_host_ports(steps: list[dict]):
-    for s in steps:
-        if "docker compose" in s.get("run", ""):
-            assert "BACKEND_HOST_PORT='$BACKEND_HOST_PORT' FRONTEND_HOST_PORT='$FRONTEND_HOST_PORT'" in s["run"], s["name"]
+def test_the_wrapper_is_the_only_privileged_call_and_takes_no_arguments(steps: list[dict]):
+    sudo_lines = [line.strip() for s in steps for line in s.get("run", "").splitlines() if "sudo" in line]
+    assert sudo_lines == [f"| ssh production '{WRAPPER}' | tee \"$out\" || status=$?"], sudo_lines
 
 
-def test_health_check_probes_the_configured_ports(steps: list[dict]):
-    run = _step(steps, "Health check")["run"]
-    assert "127.0.0.1:$BACKEND_HOST_PORT/api/v1/health" in run
-    assert "127.0.0.1:$FRONTEND_HOST_PORT/" in run
-    assert "3002" not in run and ":8000" not in run
-
-
-def test_the_other_app_guard_runs_before_anything_changes(steps: list[dict]):
+def test_ships_into_the_wrapper_inbox_then_requests_the_tag_then_deploys(steps: list[dict]):
     names = [s.get("name") for s in steps]
-    guard = names.index("Refuse to touch another app")
-    assert guard < names.index("Ship compose files") < names.index("Pull and start")
-    run = _step(steps, "Refuse to touch another app")["run"]
-    # The script is a quoted heredoc: nothing in it expands on the runner, and
-    # the values reach it only as arguments the preflight checked.
-    assert ('ssh production bash -s -- "$DEPLOY_PATH" "$COMPOSE_PROJECT" '
-            '"$BACKEND_HOST_PORT" "$FRONTEND_HOST_PORT" <<\'GUARD\'') in run
-    assert 'realpath -m' in run and "ss -Hltn" in run
-    # Same daemon as "Pull and start", which runs docker with an empty config.
-    assert "DOCKER_CONFIG=$(mktemp -d)" in run and "DOCKER_CONFIG=\\$(mktemp -d)" in _step(steps, "Pull and start")["run"]
-    # Read-only: it starts, stops and copies nothing.
-    for verb in ("docker compose", "docker rm", "docker stop", "scp", " up ", " down"):
-        assert verb not in run, verb
+    order = ["Setup SSH", "Ship compose files", "Request the tag", "Deploy through the box's wrapper", "Summary"]
+    assert [n for n in names if n in order] == order
+    ship = _step(steps, "Ship compose files")["run"]
+    assert f'docker-compose.yml docker-compose.production.yml "production:{INBOX}/incoming/"' in ship
+    request = _step(steps, "Request the tag")["run"]
+    assert request == f"printf '%s\\n' \"$IMAGE_TAG\" | ssh production 'cat > {INBOX}/tag'"
+
+
+def _run_deploy(steps: list[dict], tmp_path: Path, wrapper_out: str, wrapper_rc: int = 0):
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (tmp_path / "wrapper-out").write_text(wrapper_out)
+    (stubs / "ssh").write_text(
+        f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" > {tmp_path}/args\ncat > {tmp_path}/stdin\n"
+        f"cat {tmp_path}/wrapper-out\nexit {wrapper_rc}\n"
+    )
+    (stubs / "ssh").chmod(0o755)
+    out = tmp_path / "output"
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", _step(steps, "Deploy through the box's wrapper")["run"]],
+        env={"PATH": f"{stubs}:/usr/bin:/bin", "GHCR_USER": "frankbria",
+             "GHCR_TOKEN": "placeholder-token-0000000000000000", "GITHUB_OUTPUT": str(out)},
+        capture_output=True, text=True,
+    )
+    return result, out.read_text() if out.exists() else "", (tmp_path / "args").read_text(), (tmp_path / "stdin").read_text()
+
+
+def test_the_token_goes_to_the_wrapper_on_stdin_only(steps: list[dict], tmp_path: Path):
+    result, output, args, stdin = _run_deploy(steps, tmp_path, "previous-tag=sha-02c2fd1\n")
+    assert result.returncode == 0, result.stderr
+    assert output == "tag=sha-02c2fd1\n"
+    assert args.strip() == f"production {WRAPPER}"
+    assert stdin == "frankbria\nplaceholder-token-0000000000000000\n"
+    assert "placeholder-token" not in result.stdout + result.stderr
+
+
+def test_the_previous_tag_is_recorded_and_a_failed_wrapper_fails_the_step(steps: list[dict], tmp_path: Path):
+    result, output, _, _ = _run_deploy(steps, tmp_path, "previous-tag=sha-02c2fd1\nREFUSED\n", wrapper_rc=1)
+    assert result.returncode == 1
+    assert output == "tag=sha-02c2fd1\n"
+
+
+@pytest.mark.parametrize("line", ["previous-tag=", "previous-tag=latest", "previous-tag=sha-02c2fd1\n- result: success x"])
+def test_an_odd_previous_tag_is_not_recorded(steps: list[dict], tmp_path: Path, line: str):
+    _, output, _, _ = _run_deploy(steps, tmp_path, line + "\n")
+    # Only the first line counts, and only a valid tag is written.
+    assert output in ("", "tag=sha-02c2fd1\n")
+    assert "success" not in output
 
 
 def test_host_key_is_pinned_not_trusted_on_first_use(steps: list[dict]):
@@ -254,54 +245,11 @@ def test_host_key_is_pinned_not_trusted_on_first_use(steps: list[dict]):
     assert "accept-new" not in WORKFLOW.read_text()
 
 
-def test_every_compose_call_is_production(steps: list[dict]):
-    compose_steps = [s for s in steps if "docker compose" in s.get("run", "")]
-    assert len(compose_steps) >= 3, "pull/up, health logs and the env check all use compose"
-    for s in compose_steps:
-        run = s["run"]
-        # docker-compose.yml requires ENVIRONMENT with no default (#777).
-        assert "export ENVIRONMENT=production" in run, s["name"]
-        for line in run.splitlines():
-            if "docker compose" in line:
-                assert "-f docker-compose.production.yml" in line, (s["name"], line)
-    assert "docker-compose.staging.yml" not in WORKFLOW.read_text()
-
-
-def test_ships_the_production_overlay(steps: list[dict]):
-    run = _step(steps, "Ship compose files")["run"]
-    assert "docker-compose.yml docker-compose.production.yml" in run
-
-
-def test_health_check_then_secret_check_then_prune(steps: list[dict]):
-    names = [s.get("name") for s in steps]
-    order = ["Pull and start", "Health check", "Frontend carries no backend secret", "Prune old images"]
-    assert [n for n in names if n in order] == order
-
-
-def test_frontend_secret_check_cannot_pass_vacuously(steps: list[dict]):
-    # Same check as staging (#781): read names only, and fail if the read is empty.
-    run = _step(steps, "Frontend carries no backend secret")["run"]
-    assert "grep -qx DATABASE_URL" in run
-    assert "OPENAI|STRIPE|AWS|CLOUDINARY" in run
-
-
-def test_frontend_secret_check_matches_staging():
-    # Two copies of one pattern: production's missed AI_API_KEY when staging
-    # gained it (#917). They must name the same backend-only variables.
-    def pattern(workflow: str) -> str:
-        text = (WORKFLOW.parent / workflow).read_text()
-        found = re.findall(r"leaked=.*grep -E '([^']+)'", text)
-        assert len(found) == 1, f"{workflow}: expected one leak pattern, got {found}"
-        return found[0]
-
-    assert pattern(WORKFLOW.name) == pattern("deploy-staging-containers.yml")
-
-
 def test_summary_names_the_rollback_target(steps: list[dict]):
     summary = _step(steps, "Summary")
     assert summary["if"] == "always()"
-    record = _step(steps, "Record running tag")
-    assert record["id"] in summary["env"]["PREVIOUS_TAG"]
+    deploy = _step(steps, "Deploy through the box's wrapper")
+    assert summary["env"]["PREVIOUS_TAG"] == f"${{{{ steps.{deploy['id']}.outputs.tag }}}}"
     assert "PREVIOUS_TAG" in summary["run"] and "rollback" in summary["run"]
 
 

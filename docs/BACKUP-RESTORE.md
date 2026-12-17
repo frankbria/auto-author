@@ -163,9 +163,9 @@ export APP_ENV=/opt/auto-author-app/.env BACKUP_ENV=/opt/auto-author-app/backup.
 Never install production's scripts or `.env` into `/opt/auto-author` there: that
 directory is the landing page's.
 
-These paths are the deploy workflow's defaults. If the box sets the
-`PRODUCTION_DEPLOY_PATH` or `PRODUCTION_COMPOSE_PROJECT` variables, edit the cron
-entry to match before installing it (the container is `<project>-backend-1`).
+These paths are the ones the box's deploy wrapper (`/usr/local/sbin/prod-deploy-auto-author`)
+fixes. If the layout ever changes there, edit the cron entry to match before
+installing it (the container is `<project>-backend-1`).
 
 ## Full restore into a scratch database (the drill)
 
