@@ -10,6 +10,12 @@ without one nobody can finish signing up and nothing else shows it. Each
 attempt checks all three; it exits 0 on the first fully healthy attempt and 1
 after the last.
 
+After the last failed attempt it also asks a control site unrelated to staging
+(Cloudflare's trace page) for the runner's public IP and nearest Cloudflare
+location (#1371). Most failures are timeouts from some GitHub runners while the
+box is healthy; that line says whether the runner could reach anything at all,
+and which address to give the hosting provider.
+
 Run: python3 scripts/staging_health_probe.py
 """
 
@@ -25,6 +31,7 @@ FRONTEND = os.environ.get("FRONTEND_URL", "https://dev.autoauthor.app/")
 FRONTEND_HEALTH = FRONTEND.rstrip("/") + "/api/health"
 ATTEMPTS = int(os.environ.get("PROBE_ATTEMPTS", "3"))
 DELAY = float(os.environ.get("PROBE_DELAY", "20"))
+CONTROL = os.environ.get("CONTROL_URL", "https://www.cloudflare.com/cdn-cgi/trace")
 
 
 def fetch(url):
@@ -68,6 +75,17 @@ def problems():
     return found
 
 
+def egress():
+    """One line on the runner's own network, from the control site's trace page."""
+    status, body = fetch(CONTROL)
+    if status is None:
+        return f"control site {CONTROL} failed too ({body[:200]!r}): the runner's own network is down"
+    if status != 200:
+        return f"control site {CONTROL} answered {status}, so the runner's network works; no IP from it"
+    trace = dict(line.split("=", 1) for line in body.splitlines() if "=" in line)
+    return f"control site reachable: runner ip={trace.get('ip')} colo={trace.get('colo')}"
+
+
 def main():
     for attempt in range(1, ATTEMPTS + 1):
         found = problems()
@@ -77,6 +95,7 @@ def main():
         print(f"attempt {attempt}/{ATTEMPTS} failed: " + "; ".join(found))
         if attempt < ATTEMPTS:
             time.sleep(DELAY)
+    print(egress())
     return 1
 
 
