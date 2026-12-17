@@ -23,9 +23,12 @@ FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637e
 # OpenSSL likewise (3.5.10-1~deb13u1, CVE-2026-107494 and CVE-2026-124709, the
 # QUIC denial-of-service pair already patched in the frontend's Alpine base):
 # the pinned python:3.13-slim ships 3.5.7-1~deb13u3.
+# glibc likewise (2.41-12+deb13u6, CVE-2026-136270, AT_SECURE privilege
+# escalation through OUTPUT_CHARSET): the pinned base ships 2.41-12+deb13u4.
 RUN apt-get update \
     && apt-get install --yes --only-upgrade --no-install-recommends \
         zlib1g libzstd1 openssl libssl3t64 openssl-provider-legacy \
+        libc6 libc-bin \
     && rm -rf /var/lib/apt/lists/*
 
 # uv, by version and digest (#819). `:latest` was whatever was newest on the day
