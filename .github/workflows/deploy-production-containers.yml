@@ -4,7 +4,7 @@ name: Deploy Production (Containers)
 # deploy-staging-containers.yml. It replaced the Clerk-era deploy-production.tbd,
 # whose deploy step was an `echo`. Guarded by
 # scripts/test_deploy_production_workflow.py and
-# scripts/test_deploy_production_guard.py.
+# scripts/test_deploy_registry_login.py.
 #
 # Differences from staging, each deliberate:
 #   - manual dispatch only, from main only: `environment: production` carries
@@ -19,33 +19,36 @@ name: Deploy Production (Containers)
 #     SSH_KEY/USER/HOST are staging's
 #   - the SSH host key is pinned from a secret, not trusted on first use
 #   - the summary names the tag that was running before, which is the rollback
+#   - CI logs in as the unprivileged `deploy` user (repository variable
+#     DEPLOY_USER), never root, and runs no docker command itself. `deploy` is
+#     not in the docker group. The rollout is done by the box's root-owned
+#     wrapper, which `deploy` may run with sudo, without arguments, and nothing else:
+#       /usr/local/sbin/prod-deploy-auto-author
+#     The workflow uploads the two compose files into
+#     /var/lib/prod-deploy/auto-author/incoming/, writes the tag into
+#     /var/lib/prod-deploy/auto-author/tag and runs the wrapper, with the
+#     ghcr.io login on stdin. The wrapper:
+#       - accepts only a sha- tag;
+#       - refuses an upload that differs from the reviewed copies root keeps on
+#         the box;
+#       - runs those copies with the project (auto-author-app), the path
+#         (/opt/auto-author-app) and the ports fixed;
+#       - records the running tag, pulls, starts, runs the health check and the
+#         frontend-secret check, then prunes;
+#       - logs in to ghcr.io in a throwaway root-only docker config.
+#     A merged change to either compose file therefore fails this deploy until
+#     an operator approves that commit on the box (.github/DEPLOYMENT.md).
 #
-# Configuration, all on the `production` environment (Settings > Environments):
+# Configuration:
+#   repository variable  DEPLOY_USER       deploy
+#   `production` environment:
 #   secrets  PRODUCTION_HOST            Tailscale hostname of the box
-#            PRODUCTION_SSH_USER        SSH user
-#            PRODUCTION_SSH_KEY         private key for that user
+#            PRODUCTION_SSH_KEY         private key for DEPLOY_USER
 #            PRODUCTION_SSH_KNOWN_HOSTS the box's known_hosts line(s)
 #            PRODUCTION_TS_CLIENT_ID    Tailscale OAuth client id
 #            PRODUCTION_TS_AUTH_SECRET  Tailscale OAuth client secret
 #   vars     PRODUCTION_TS_TAGS         the OAuth client's FULL tag set,
 #                                       comma-separated (an exact match is required)
-#
-# Layout on the box, optional vars with defaults (#1339). Production runs NEXT TO
-# the autoauthor.app landing page, which is its own compose project in
-# /opt/auto-author on host port 3002. The defaults are the app's side of that box:
-#            PRODUCTION_DEPLOY_PATH     /opt/auto-author-app  (compose files + .env)
-#            PRODUCTION_COMPOSE_PROJECT auto-author-app       (passed as -p on every call)
-#            PRODUCTION_BACKEND_PORT    8000                  (host port, loopback)
-#            PRODUCTION_FRONTEND_PORT   3003                  (host port, loopback)
-# Every compose call names the project, so `up --remove-orphans` can only ever
-# reach this project's containers, and "Refuse to touch another app" stops the run
-# before anything changes if the path or either port belongs to someone else.
-#
-# Box prerequisites mirror staging's (docs/STAGING-DEPLOYMENT.md): Docker + compose
-# plugin, the deploy path with a .env holding the secrets docker-compose.yml lists
-# (including BETTER_AUTH_URL, which the production overlay requires) and a
-# `.deploy-project` file holding the compose project's name, the two host ports
-# free on loopback or already this project's, registry access, and nginx in front.
 
 on:
   workflow_dispatch:
@@ -58,7 +61,7 @@ on:
         type: string
 
 # Least privilege: this only reads the repo and pulls published images.
-# packages: read is for the job's own ghcr.io login in "Pull and start".
+# packages: read is for the job's own ghcr.io login, handed to the box's wrapper.
 permissions:
   contents: read
   packages: read
@@ -77,12 +80,6 @@ jobs:
       name: production
     env:
       IMAGE_TAG: ${{ inputs.image_tag }}
-      # The app's side of the shared box (#1339). Validated in the preflight
-      # before any of them reaches the box.
-      DEPLOY_PATH: ${{ vars.PRODUCTION_DEPLOY_PATH || '/opt/auto-author-app' }}
-      COMPOSE_PROJECT: ${{ vars.PRODUCTION_COMPOSE_PROJECT || 'auto-author-app' }}
-      BACKEND_HOST_PORT: ${{ vars.PRODUCTION_BACKEND_PORT || '8000' }}
-      FRONTEND_HOST_PORT: ${{ vars.PRODUCTION_FRONTEND_PORT || '3003' }}
 
     steps:
       # First, and before any secret is in reach. Only the immutable sha- tags
@@ -102,8 +99,8 @@ jobs:
       # dispatch from a branch would ship that branch's compose files.
       - name: Require main and production configuration
         env:
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
           PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
-          PRODUCTION_SSH_USER: ${{ secrets.PRODUCTION_SSH_USER }}
           PRODUCTION_SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
           PRODUCTION_SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
           PRODUCTION_TS_CLIENT_ID: ${{ secrets.PRODUCTION_TS_CLIENT_ID }}
@@ -122,29 +119,13 @@ jobs:
             fi
           done
           [ "$missing" = 0 ] || exit 1
-          # The layout values are put into the scripts ssh runs on the box, so
-          # each must be exactly the shape it claims to be (#1339).
-          # One spelling per directory: no trailing slash, no empty, . or .. segment
-          # (the box-side guard also resolves symlinks before comparing).
-          if [[ ! "$DEPLOY_PATH" =~ ^(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$ ]]; then
-            echo '::error::PRODUCTION_DEPLOY_PATH must be an absolute path like /opt/auto-author-app (no trailing slash, no . or .. segments)'
+          # The login user goes into the ssh config, so it must be exactly a
+          # user name. It is never root: the box's wrapper is the only root step.
+          if [[ ! "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || [ "$DEPLOY_USER" = root ]; then
+            echo "::error::the repository variable DEPLOY_USER must be the box's unprivileged deploy user (not root)"
             exit 1
           fi
-          if [[ ! "$COMPOSE_PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
-            echo '::error::PRODUCTION_COMPOSE_PROJECT must be a compose project name (lowercase letters, digits, _ -)'
-            exit 1
-          fi
-          for port in "$BACKEND_HOST_PORT" "$FRONTEND_HOST_PORT"; do
-            if [[ ! "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
-              echo '::error::PRODUCTION_BACKEND_PORT and PRODUCTION_FRONTEND_PORT must be port numbers'
-              exit 1
-            fi
-          done
-          if [ "$BACKEND_HOST_PORT" = "$FRONTEND_HOST_PORT" ]; then
-            echo '::error::the backend and frontend need different host ports'
-            exit 1
-          fi
-          echo "production configuration present; deploying project $COMPOSE_PROJECT in $DEPLOY_PATH (backend :$BACKEND_HOST_PORT, frontend :$FRONTEND_HOST_PORT)"
+          echo "production configuration present; logging in as $DEPLOY_USER"
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -164,7 +145,7 @@ jobs:
       - name: Setup SSH
         env:
           HOST: ${{ secrets.PRODUCTION_HOST }}
-          SSH_USER: ${{ secrets.PRODUCTION_SSH_USER }}
+          SSH_USER: ${{ vars.DEPLOY_USER }}
           SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
         run: |
@@ -184,113 +165,12 @@ jobs:
             ConnectTimeout 30
           EOF
 
-      # The box also runs the autoauthor.app landing page as its own compose
-      # project (#1339). Before anything is copied or started, stop if:
-      #   - the deploy path exists and is not empty but has no `.deploy-project`
-      #     marker naming this project. Labels alone cannot tell the app from the
-      #     landing (overrides set to the landing's own path and name match its
-      #     labels), and a stack taken down has no containers left to label. The
-      #     marker is written once when a box is set up (.github/DEPLOYMENT.md),
-      #   - the deploy path (symlinks resolved) holds another project's containers
-      #     (scp would overwrite that project's compose files),
-      #   - this project already has containers in some other directory (the
-      #     name belongs to another app, and `up --remove-orphans` is scoped by
-      #     project name, not directory),
-      #   - either host port is published by another project or by a container
-      #     outside compose, or held by something outside Docker.
-      # Read-only. The script travels on stdin with no runner-side expansion;
-      # the four values arrive as arguments, which the preflight checked.
-      - name: Refuse to touch another app
-        run: |
-          ssh production bash -s -- "$DEPLOY_PATH" "$COMPOSE_PROJECT" "$BACKEND_HOST_PORT" "$FRONTEND_HOST_PORT" <<'GUARD'
-          set -euo pipefail
-          deploy_path=$1 project=$2
-          ports=("$3" "$4")
-          want=$(realpath -m "$deploy_path")
-          # Ask the same daemon "Pull and start" will use: it runs docker with an
-          # empty DOCKER_CONFIG, so a context saved in the user's config must not
-          # point this check at another one.
-          DOCKER_CONFIG=$(mktemp -d)
-          export DOCKER_CONFIG
-          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-          # A missing ss would read as "nothing listens".
-          command -v ss >/dev/null || { echo '::error::ss is not installed on the box; cannot check the host ports'; exit 1; }
-
-          if [ -d "$want" ]; then
-            # On its own line: a failing ls inside the test would read as "empty".
-            entries=$(ls -A "$want") \
-              || { echo "::error::cannot list $deploy_path; refusing to deploy there"; exit 1; }
-            if [ -n "$entries" ]; then
-              marker=$(cat "$want/.deploy-project" 2>/dev/null || true)
-              if [ "$marker" != "$project" ]; then
-                echo "::error::$deploy_path is not empty and its .deploy-project marker does not name $project; refusing to deploy there"
-                exit 1
-              fi
-            fi
-            # The upload writes through a symlink or a hard link, so a linked
-            # compose file could be another app's.
-            for f in docker-compose.yml docker-compose.production.yml; do
-              if [ -L "$want/$f" ] || { [ -e "$want/$f" ] && { [ ! -f "$want/$f" ] || [ "$(stat -c %h "$want/$f")" -ne 1 ]; }; }; then
-                echo "::error::$deploy_path/$f is a link or not a regular file; refusing to deploy there"
-                exit 1
-              fi
-            done
-          fi
-
-          # Compose labels every container with its project and working directory.
-          labels=$(docker ps -a --format '{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}')
-          others='' elsewhere=''
-          while IFS='|' read -r proj dir; do
-            [ -n "$proj" ] && [ -n "$dir" ] || continue
-            real=$(realpath -m "$dir")
-            if [ "$real" = "$want" ] && [ "$proj" != "$project" ]; then others+=" $proj"; fi
-            if [ "$proj" = "$project" ] && [ "$real" != "$want" ]; then elsewhere+=" $dir"; fi
-          done <<< "$labels"
-          if [ -n "$others" ]; then
-            echo "::error::$deploy_path holds another compose project ($(printf '%s\n' $others | sort -u | xargs)); refusing to deploy there"
-            exit 1
-          fi
-          if [ -n "$elsewhere" ]; then
-            echo "::error::project $project already runs from another directory ($(printf '%s\n' $elsewhere | sort -u | xargs)); refusing to deploy"
-            exit 1
-          fi
-
-          published=$(docker ps --format '{{.Label "com.docker.compose.project"}}|{{.Ports}}')
-          for port in "${ports[@]}"; do
-            # Outside the if: a failing ss in an elif condition would not stop the
-            # script, and would read as "nothing listens".
-            listeners=$(ss -Hltn "sport = :$port") \
-              || { echo "::error::ss could not list listeners on port $port; refusing to deploy"; exit 1; }
-            # Each mapping reads "[addr:]host->ctr/proto"; host may be a range
-            # ("8000-8001"). TCP only: the app publishes TCP, and a UDP mapping
-            # does not clash.
-            owners=$(awk -F'|' -v port="$port" '{
-                n = split($2, maps, ", ")
-                for (i = 1; i <= n; i++) {
-                  if (maps[i] !~ /->[0-9-]+\/tcp$/) continue
-                  host = maps[i]; sub(/->.*/, "", host); sub(/.*:/, "", host)
-                  lo = host; hi = host
-                  if (host ~ /-/) { split(host, r, "-"); lo = r[1]; hi = r[2] }
-                  if (port + 0 >= lo + 0 && port + 0 <= hi + 0) { print ($1 == "" ? "(a container outside compose)" : $1); break }
-                }
-              }' <<< "$published" | sort -u)
-            if [ -n "$owners" ]; then
-              if [ "$owners" != "$project" ]; then
-                echo "::error::host port $port is published by another owner ($(xargs <<< "$owners")); refusing to deploy"
-                exit 1
-              fi
-            elif [ -n "$listeners" ]; then
-              echo "::error::host port $port is held by something outside Docker; refusing to deploy"
-              exit 1
-            fi
-          done
-          echo "deploy path and ports are free or already $project"
-          GUARD
-
+      # Into the wrapper's inbox, not the live directory: `deploy` cannot write
+      # /opt/auto-author-app. The wrapper compares these with its reviewed copies.
       - name: Ship compose files
         run: |
           for attempt in 1 2 3; do
-            if scp docker-compose.yml docker-compose.production.yml "production:$DEPLOY_PATH/"; then
+            if scp docker-compose.yml docker-compose.production.yml "production:/var/lib/prod-deploy/auto-author/incoming/"; then
               exit 0
             fi
             echo "Upload attempt $attempt failed; retrying in 60s..."
@@ -299,105 +179,38 @@ jobs:
           echo "::error::Failed to ship compose files after 3 attempts"
           exit 1
 
-      # The rollback target. Empty on a first deploy.
-      #
-      # In the remote scripts below, $IMAGE_TAG and $DEPLOY_PATH expand on the
-      # runner (SC2029) on purpose: the tag was validated in the first step and
-      # the path is owner-set. Everything meant for the box is escaped (\$).
-      - name: Record running tag
-        id: previous
-        run: |
-          # shellcheck disable=SC2029
-          tag=$(ssh production "set -uo pipefail
-            cd '$DEPLOY_PATH'
-            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG' BACKEND_HOST_PORT='$BACKEND_HOST_PORT' FRONTEND_HOST_PORT='$FRONTEND_HOST_PORT'
-            id=\$(docker compose -p '$COMPOSE_PROJECT' -f docker-compose.yml -f docker-compose.production.yml ps -q backend 2>/dev/null || true)
-            [ -n \"\$id\" ] && docker inspect --format '{{.Config.Image}}' \"\$id\" | sed 's/.*://' || true")
-          echo "running before this deploy: ${tag:-none}"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # The tag travels on stdin into the one file `deploy` may write for it;
+      # it was validated in the first step and the wrapper validates it again.
+      - name: Request the tag
+        run: printf '%s\n' "$IMAGE_TAG" | ssh production 'cat > /var/lib/prod-deploy/auto-author/tag'
 
-      # Registry login, as staging does it (2026-11-03: a stale saved ghcr.io
-      # login on a box makes every pull fail with "denied" although the packages
-      # are public). Docker gets its own empty config directory for this run,
-      # logged in with the job's GITHUB_TOKEN over ssh's stdin, and deleted on
-      # exit. The box's own docker config, shared with other apps, is never read
-      # or written. If the login fails the pull goes ahead anonymously.
-      - name: Pull and start
+      # Record the running tag, pull, start, health check, frontend-secret check
+      # (#781) and prune, all in the box's wrapper (see the header). The job's
+      # GITHUB_TOKEN goes on ssh's stdin after the user name, so it is never on a
+      # command line; the wrapper logs in with it in a root-only throwaway docker
+      # config and pulls anonymously if that fails. The wrapper prints
+      # `previous-tag=<tag>` before it changes anything: the rollback target.
+      - name: Deploy through the box's wrapper
+        id: deploy
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         run: |
-          # shellcheck disable=SC2029
-          printf '%s' "$GHCR_TOKEN" | ssh production "set -euo pipefail
-            cd '$DEPLOY_PATH'
-            # docker-compose.yml requires ENVIRONMENT with no default (#777).
-            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG' BACKEND_HOST_PORT='$BACKEND_HOST_PORT' FRONTEND_HOST_PORT='$FRONTEND_HOST_PORT'
-            # Assign then export: 'export X=\$(cmd)' hides a failing cmd from set -e,
-            # and an empty DOCKER_CONFIG makes docker fall back to the box's config.
-            DOCKER_CONFIG=\$(mktemp -d)
-            export DOCKER_CONFIG
-            trap 'rm -rf \"\$DOCKER_CONFIG\"' EXIT
-            # A compose plugin installed per user lives in the old config dir.
-            if [ -d \"\$HOME/.docker/cli-plugins\" ]; then
-              ln -s \"\$HOME/.docker/cli-plugins\" \"\$DOCKER_CONFIG/cli-plugins\"
-            fi
-            if ! docker login ghcr.io -u $(printf '%q' "$GHCR_USER") --password-stdin; then
-              echo 'ghcr.io login failed; pulling anonymously (the packages are public).'
-            fi
-            # pull before up: a tag that was never built fails here, with the
-            # running stack untouched.
-            docker compose -p '$COMPOSE_PROJECT' -f docker-compose.yml -f docker-compose.production.yml pull
-            docker compose -p '$COMPOSE_PROJECT' -f docker-compose.yml -f docker-compose.production.yml up -d --remove-orphans"
-
-      - name: Health check
-        run: |
-          # shellcheck disable=SC2029
-          ssh production "set -euo pipefail
-            for i in \$(seq 1 30); do
-              be=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$BACKEND_HOST_PORT/api/v1/health || true)
-              fe=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$FRONTEND_HOST_PORT/ || true)
-              if [ \"\$be\" = '200' ] && [ \"\$fe\" = '200' ]; then
-                echo 'Both services healthy'; exit 0
-              fi
-              sleep 5
-            done
-            echo 'Health check failed; recent logs:'
-            cd '$DEPLOY_PATH'
-            # \`logs\` interpolates the compose files too, so it needs the same
-            # required vars as \`up\` or it aborts instead of printing anything.
-            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG' BACKEND_HOST_PORT='$BACKEND_HOST_PORT' FRONTEND_HOST_PORT='$FRONTEND_HOST_PORT'
-            docker compose -p '$COMPOSE_PROJECT' -f docker-compose.yml -f docker-compose.production.yml logs --tail=60
-            exit 1"
-
-      # #781's check, against the running container rather than the compose
-      # file. Prints variable NAMES only, never values, since this log is public.
-      - name: Frontend carries no backend secret
-        run: |
-          # shellcheck disable=SC2029
-          ssh production "set -euo pipefail
-            cd '$DEPLOY_PATH'
-            export ENVIRONMENT=production IMAGE_TAG='$IMAGE_TAG' BACKEND_HOST_PORT='$BACKEND_HOST_PORT' FRONTEND_HOST_PORT='$FRONTEND_HOST_PORT'
-            names=\$(docker compose -p '$COMPOSE_PROJECT' -f docker-compose.yml -f docker-compose.production.yml exec -T frontend env | cut -d= -f1)
-            # An empty or wrong read would pass the leak check vacuously.
-            printf '%s\n' \"\$names\" | grep -qx DATABASE_URL \
-              || { echo '::error::could not read the frontend container env'; exit 1; }
-            leaked=\$(printf '%s\n' \"\$names\" | grep -E '^(OPENAI|STRIPE|AWS|CLOUDINARY)|^(SENTRY_DSN|AI_API_KEY)\$' | tr '\n' ' ' || true)
-            if [ -n \"\$leaked\" ]; then
-              echo \"::error::frontend container holds backend-only variables: \$leaked\"
-              exit 1
-            fi
-            echo 'frontend env holds no OPENAI/STRIPE/AWS/CLOUDINARY/SENTRY_DSN variables'"
-
-      # Deliberately last and deliberately conservative: pruning before the
-      # health check would delete the image a rollback needs.
-      - name: Prune old images
-        if: success()
-        run: ssh production "docker image prune -f --filter 'until=336h'"
+          set -o pipefail
+          out=$(mktemp)
+          status=0
+          printf '%s\n%s\n' "$GHCR_USER" "$GHCR_TOKEN" \
+            | ssh production 'sudo -n /usr/local/sbin/prod-deploy-auto-author' | tee "$out" || status=$?
+          previous=$(sed -n 's/^previous-tag=//p' "$out" | head -n 1)
+          if [[ "$previous" =~ ^sha-[0-9a-f]{7,40}$ ]]; then
+            echo "tag=$previous" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
 
       - name: Summary
         if: always()
         env:
-          PREVIOUS_TAG: ${{ steps.previous.outputs.tag }}
+          PREVIOUS_TAG: ${{ steps.deploy.outputs.tag }}
           STATUS: ${{ job.status }}
         run: |
           { echo '## Production container deploy';

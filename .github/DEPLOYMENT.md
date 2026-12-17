@@ -62,17 +62,51 @@ secret falls back to the repository secret of the same name, and the repo-level
 
 | Kind | Name | Value |
 |---|---|---|
+| repository variable | `DEPLOY_USER` | `deploy`: the box's unprivileged login (not root, not in the docker group) |
 | secret | `PRODUCTION_HOST` | Tailscale hostname of the production box |
-| secret | `PRODUCTION_SSH_USER` | SSH user on that box |
 | secret | `PRODUCTION_SSH_KEY` | Private key for that user |
 | secret | `PRODUCTION_SSH_KNOWN_HOSTS` | The box's `known_hosts` line(s); the host key is pinned, not trusted on first use |
 | secret | `PRODUCTION_TS_CLIENT_ID` | Tailscale OAuth client id (its own client, not staging's) |
 | secret | `PRODUCTION_TS_AUTH_SECRET` | Tailscale OAuth client secret |
 | variable | `PRODUCTION_TS_TAGS` | That client's **full** tag set, comma-separated (#490: a subset is rejected) |
-| variable (optional) | `PRODUCTION_DEPLOY_PATH` | Directory holding the compose files and `.env`. Default `/opt/auto-author-app` |
-| variable (optional) | `PRODUCTION_COMPOSE_PROJECT` | Compose project, passed as `-p` on every call. Default `auto-author-app` |
-| variable (optional) | `PRODUCTION_BACKEND_PORT` | Backend host port on loopback. Default `8000` |
-| variable (optional) | `PRODUCTION_FRONTEND_PORT` | Frontend host port on loopback. Default `3003` |
+
+`DEPLOY_USER` is the one repository-level value. It is not secret, and it is a
+variable, so it can never fall back to staging's repository secret `USER`. The
+old `PRODUCTION_SSH_USER` secret and the `PRODUCTION_DEPLOY_PATH`,
+`PRODUCTION_COMPOSE_PROJECT`, `PRODUCTION_BACKEND_PORT` and
+`PRODUCTION_FRONTEND_PORT` variables are no longer read: the box fixes the layout.
+
+**CI is not root on the box.** The workflow logs in as `deploy` and runs no
+docker command. It uploads the two compose files to
+`/var/lib/prod-deploy/auto-author/incoming/`, writes the tag to
+`/var/lib/prod-deploy/auto-author/tag` and runs
+`sudo -n /usr/local/sbin/prod-deploy-auto-author`, with no arguments and the
+job's ghcr.io login on stdin. That is the only thing sudo lets `deploy` run for
+this app (`/etc/sudoers.d/deploy`). The root-owned wrapper:
+
+- accepts only a `sha-` tag;
+- refuses the run if either upload differs byte for byte from the reviewed
+  copies in `/usr/local/lib/prod-deploy/auto-author/approved/`;
+- puts those copies in `/opt/auto-author-app`;
+- runs compose there as project `auto-author-app`, with the box-local
+  `docker-compose.prod2.yml` port overlay;
+- prints `previous-tag=<tag>` (the summary's rollback target), pulls, starts,
+  health-checks backend `:8000` and frontend `:3003`, checks the frontend env
+  for backend secrets (#781, the same pattern as staging) and prunes;
+- logs in to ghcr.io in a throwaway root-only docker config, falling back to an
+  anonymous pull.
+
+**A merged change to `docker-compose.yml` or `docker-compose.production.yml`
+fails the next production deploy** until an operator, as root on the box,
+reviews and approves that merged commit:
+
+```bash
+prod-deploy-approve auto-author <40-hex commit on main>         # shows the diff
+prod-deploy-approve auto-author <40-hex commit on main> --yes   # installs it
+```
+
+The approve tool fetches the files from GitHub at that commit and requires the
+commit to be on `main`. CI's upload never becomes root's copy.
 
 **Side-by-side layout (#1339).** The production box also serves the
 `autoauthor.app` landing page, as its own compose project `auto-author` in
@@ -85,26 +119,9 @@ secret falls back to the repository secret of the same name, and the repo-level
 | Host ports | 3002 | frontend 3003, backend 8000 |
 | Served at | `autoauthor.app` | `app.autoauthor.app`, `api.app.autoauthor.app` |
 
-The four optional variables' defaults are the app's column, so leave them unset
-unless the layout changes. The workflow never touches the landing: every compose
-call names the app's project (so `up --remove-orphans` cannot reach another
-project's containers), the host ports reach `docker-compose.yml` as
-`BACKEND_HOST_PORT` / `FRONTEND_HOST_PORT`, and its "Refuse to touch another app"
-step stops the run before anything is copied or started if the deploy directory
-is not empty and lacks a `.deploy-project` marker naming the project, if it
-(symlinks resolved) holds another compose project's containers, if the app's project name
-already runs from another directory, or if either port is held by another
-project, by a container outside compose or by something outside Docker. Staging sets none of these and keeps 8000/3002.
-
-The marker is written once, by hand, when the box is set up. Container labels
-alone cannot tell the app's directory from the landing's (the landing's own path
-and project name match its own labels, and a stack that was taken down leaves no
-containers), so the workflow deploys only into an empty directory or one that
-says it is the app's:
-
-```bash
-echo auto-author-app > /opt/auto-author-app/.deploy-project
-```
+The wrapper hard-codes the app's column. CI cannot point it at the landing's
+directory, project or port, which is why the workflow no longer needs its own
+"Refuse to touch another app" check.
 
 On the box, `/opt/auto-author-app/bin/compose` wraps the same compose call (with
 a box-local `docker-compose.prod2.yml` that pins the same two host ports) for

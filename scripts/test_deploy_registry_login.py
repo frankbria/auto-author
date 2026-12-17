@@ -26,7 +26,11 @@ import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 WORKFLOWS = REPO / ".github" / "workflows"
-DEPLOYS = ["deploy-staging-containers.yml", "deploy-production-containers.yml"]
+# Production logs in as the unprivileged `deploy` user and runs no docker itself: the
+# same fresh-config login happens inside the box's root-owned wrapper, with the
+# token handed over on stdin. That handover is tested in
+# test_deploy_production_workflow.py (test_the_token_goes_to_the_wrapper_on_stdin_only).
+DEPLOYS = ["deploy-staging-containers.yml"]
 # A placeholder, not a credential: low entropy so secret scanners pass it.
 TOKEN = "placeholder-token-" + "0" * 16
 STALE = '{"auths": {"ghcr.io": {"auth": "c3RhbGU6c3RhbGU="}}}\n'
@@ -91,8 +95,6 @@ def _run(deploy, tmp_path, login_works=True, mktemp_works=True):
             "IMAGE_TAG": "sha-3931169",
             "GHCR_TOKEN": TOKEN,
             "GHCR_USER": "frankbria",
-            # Production names its deploy path in a variable; staging hardcodes it.
-            "DEPLOY_PATH": "/opt/auto-author",
         },
         capture_output=True,
         text=True,
