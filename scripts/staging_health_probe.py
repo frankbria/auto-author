@@ -78,8 +78,10 @@ def problems():
 def egress():
     """One line on the runner's own network, from the control site's trace page."""
     status, body = fetch(CONTROL)
+    if status is None:
+        return f"control site {CONTROL} failed too ({body[:200]!r}): the runner's own network is down"
     if status != 200:
-        return f"control site {CONTROL} failed too ({status} {body[:200]!r}): the runner's own network is down"
+        return f"control site {CONTROL} answered {status}, so the runner's network works; no IP from it"
     trace = dict(line.split("=", 1) for line in body.splitlines() if "=" in line)
     return f"control site reachable: runner ip={trace.get('ip')} colo={trace.get('colo')}"
 

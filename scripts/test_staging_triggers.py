@@ -216,10 +216,12 @@ def test_a_failed_probe_names_the_runner_ip_from_the_control_site(staging):
     assert staging.hits["/trace"] == 1, "asked once, after the last attempt"
 
 
-def test_a_failed_control_site_says_the_runner_network_is_down(staging):
+def test_a_control_site_error_status_is_not_a_network_outage(staging):
+    # Any HTTP answer proves the runner reached the internet.
     result = probe(staging, [UNHEALTHY], [PAGE], control=[(503, "down")])
     assert result.returncode == 1
-    assert "runner's own network is down" in result.stdout
+    assert "answered 503, so the runner's network works" in result.stdout
+    assert "network is down" not in result.stdout
 
 
 def test_a_healthy_probe_does_not_ask_the_control_site(staging):
