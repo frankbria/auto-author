@@ -25,10 +25,12 @@ FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637e
 # the pinned python:3.13-slim ships 3.5.7-1~deb13u3.
 # glibc likewise (2.41-12+deb13u6, CVE-2026-136270, AT_SECURE privilege
 # escalation through OUTPUT_CHARSET): the pinned base ships 2.41-12+deb13u4.
+# shadow likewise (1:4.17.5-0+deb13u1, CVE-2026-150246, local privilege
+# escalation): the pinned base ships login.defs and passwd 1:4.17.4-2.
 RUN apt-get update \
     && apt-get install --yes --only-upgrade --no-install-recommends \
         zlib1g libzstd1 openssl libssl3t64 openssl-provider-legacy \
-        libc6 libc-bin \
+        libc6 libc-bin login.defs passwd \
     && rm -rf /var/lib/apt/lists/*
 
 # uv, by version and digest (#819). `:latest` was whatever was newest on the day
