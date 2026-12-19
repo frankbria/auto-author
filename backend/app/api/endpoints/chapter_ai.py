@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 
 from app.api.dependencies import (
     audit_after_commit, get_rate_limiter, get_ai_usage_quota,
-    get_entitlement_checker, claim_trial_draft_chapter,
+    get_entitlement_checker, claim_trial_draft_chapter, release_trial_draft_chapter,
 )
 from app.core.security import get_current_user_from_session
 from app.db.database import get_book_metadata_by_id, get_book_owner_id
@@ -23,7 +23,7 @@ from app.schemas.ai_input import (
     TransformStyleRequest,
 )
 from app.services.ai_errors import AIServiceError
-from app.services.ai_service import ai_service
+from app.services.ai_service import ai_service, refused_over_our_account
 from app.services.content_enhancement import (
     available_enhancements,
     is_valid_enhancement,
@@ -108,7 +108,7 @@ async def generate_chapter_draft(
     # The free trial drafts one chapter. Claimed only now, once the book is the
     # caller's and the request is valid, so a refused request never uses it up.
     # A 402 here hands the quota charge back: no model call was attempted.
-    await claim_trial_draft_chapter(current_user, book_id, chapter_id)
+    hold = await claim_trial_draft_chapter(current_user, book_id, chapter_id)
 
     try:
         # Generate draft using AI service
@@ -180,6 +180,8 @@ async def generate_chapter_draft(
     # AIServiceError into a dict, a rate limit would have surfaced as an opaque
     # 500 with no retry_after (#352).
     except AIServiceError as e:
+        if refused_over_our_account(e):
+            await release_trial_draft_chapter(current_user, book_id, chapter_id, hold)
         raise ai_error_http_exception(e)
     except Exception:
         logger.error("Error generating draft", exc_info=True)

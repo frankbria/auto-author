@@ -5,6 +5,7 @@ from typing import Dict, List, Optional, Any
 from app.schemas.ai_input import MAX_QUESTION_CHARS
 from app.services.ai_errors import (
     AIProviderAuthError,
+    AIProviderModelError,
     AIProviderQuotaError,
     AIServiceError,
 )
@@ -34,6 +35,7 @@ class TocFlowsMixin:
         Raises:
             AIProviderQuotaError: If the provider refuses for billing.
             AIProviderAuthError: If the provider rejects our credential.
+            AIProviderModelError: If the configured model is gone.
 
         Any other failure comes back as a dict with an ``error`` key.
         """
@@ -64,7 +66,7 @@ class TocFlowsMixin:
 
             return analysis
 
-        except (AIProviderQuotaError, AIProviderAuthError):
+        except (AIProviderQuotaError, AIProviderAuthError, AIProviderModelError):
             # "Please try again" would be untrue until an operator acts (#1407).
             raise
         except Exception as e:

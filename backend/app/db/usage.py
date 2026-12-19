@@ -66,8 +66,9 @@ async def increment_usage(user_id: str, period_key: str, ttl_seconds: Optional[i
 
 
 async def refund_usage(user_id: str, period_key: str) -> None:
-    """Hand back one unit charged by ``increment_usage`` (#798): the request it
-    was charged for never reached the model."""
+    """Hand back one unit charged by ``increment_usage``: the request it was
+    charged for never reached the model (#798), or the provider refused it over
+    our own account (#1413)."""
     coll = await _usage_collection()
     await coll.update_one({"_id": f"{user_id}:{period_key}"}, {"$inc": {"count": -1}})
 

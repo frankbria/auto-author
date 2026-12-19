@@ -190,6 +190,31 @@ class AIProviderAuthError(AIServiceUnavailableError):
         self.retry_after = None
 
 
+class AIProviderModelError(AIServiceUnavailableError):
+    """
+    Raised when the provider says the model we configured doesn't exist or isn't
+    open to our key: a 404 ``model_not_found`` (#1413). OpenAI answers this once
+    it retires a model (#1205).
+
+    The model is our setting, so every request that uses it fails until an
+    operator changes it. Not retryable, and a 503.
+    """
+
+    def __init__(
+        self,
+        original_exception: Optional[Exception] = None,
+        correlation_id: Optional[str] = None
+    ):
+        super().__init__(
+            message="The AI service is unavailable right now. Please try again later.",
+            original_exception=original_exception,
+            correlation_id=correlation_id
+        )
+        self.error_code = "AI_PROVIDER_MODEL_UNAVAILABLE"
+        self.retryable = False
+        self.retry_after = None
+
+
 class AIInvalidRequestError(AIServiceError):
     """
     Raised when the request to the AI service is invalid.

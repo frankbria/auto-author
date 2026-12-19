@@ -10,6 +10,7 @@ import httpx
 import openai
 import pytest
 
+from tests.test_api.test_ai_quota_charging import _charged
 from tests.test_services.openai_autospec import make_chat_completion
 
 pytestmark = pytest.mark.asyncio
@@ -67,27 +68,67 @@ async def test_the_route_reports_the_outage(author, caplog, route, body):
     _assert_one_critical_line(caplog)
 
 
-async def test_summary_analysis_reports_a_rejected_key_the_same_way(author, caplog):
-    api, book, create = author
+def _rejected_key():
     request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
-    create.side_effect = openai.AuthenticationError(
+    return openai.AuthenticationError(
         "Error code: 401 - Incorrect API key provided: sk-stub",
         response=httpx.Response(401, request=request),
         body={"message": "Incorrect API key provided: sk-stub", "type": "invalid_request_error",
               "param": None, "code": "invalid_api_key"},
     )
 
+
+def _model_gone(code="model_not_found"):
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    message = "The model `stub-model` does not exist or you do not have access to it."
+    return openai.NotFoundError(
+        f"Error code: 404 - {message}",
+        response=httpx.Response(404, request=request),
+        body={"message": message, "type": "invalid_request_error", "param": None, "code": code},
+    )
+
+
+@pytest.mark.parametrize("route, body", PLAIN_ROUTES, ids=[r.split("/")[-1] for r, _ in PLAIN_ROUTES])
+@pytest.mark.parametrize(
+    "refusal, error_code, logged",
+    [
+        (_rejected_key(), "AI_PROVIDER_AUTH_FAILED", "status=401 code=invalid_api_key"),
+        (_model_gone(), "AI_PROVIDER_MODEL_UNAVAILABLE", "status=404 code=model_not_found"),
+    ],
+    ids=["rejected key", "model gone"],
+)
+async def test_the_route_reports_our_other_outages_the_same_way(
+    author, caplog, refusal, error_code, logged, route, body
+):
+    api, book, create = author
+    create.side_effect = refusal
+
     with caplog.at_level(logging.WARNING):
-        response = await api.post(f"{book}/analyze-summary")
+        response = await api.post(f"{book}/{route}", json=body)
 
     assert response.status_code == 503, response.text
     detail = response.json()["detail"]
-    assert detail["error_code"] == "AI_PROVIDER_AUTH_FAILED"
+    assert detail["error_code"] == error_code
     assert detail["message"] == OUTAGE
     assert detail["retryable"] is False
-    assert "sk-stub" not in response.text
+    assert "stub" not in response.text
     assert create.call_count == 1
-    _assert_one_critical_line(caplog)
+    [critical] = [r.getMessage() for r in caplog.records if r.levelname == "CRITICAL"]
+    assert f"{logged} type=invalid_request_error" in critical
+    assert await _charged() == 0
+
+
+async def test_any_other_404_is_still_an_unexpected_error(author, caplog):
+    api, book, create = author
+    create.side_effect = _model_gone(code=None)
+
+    with caplog.at_level(logging.WARNING):
+        response = await api.post(f"{book}/generate-questions")
+
+    assert response.status_code == 500, response.text
+    assert response.json()["detail"]["error_code"] == "AI_UNEXPECTED_ERROR"
+    assert [r for r in caplog.records if r.levelname == "CRITICAL"] == []
+    assert await _charged() == 1
 
 
 QUESTIONS = "\n".join(f"{n}. What should a reader learn from part {n} of this chapter?" for n in range(1, 4))
@@ -105,6 +146,7 @@ async def test_a_chapter_question_route_carries_the_outage_in_its_own_envelope(a
         create.reset_mock()
         if route == "regenerate one":
             path = f"{chapter}/questions/{made.json()['questions'][0]['id']}/regenerate"
+    before = await _charged()
     create.side_effect = _no_credit()
 
     with caplog.at_level(logging.WARNING):
@@ -120,3 +162,4 @@ async def test_a_chapter_question_route_carries_the_outage_in_its_own_envelope(a
     assert "credits" not in response.text
     assert create.call_count == 1
     _assert_one_critical_line(caplog)
+    assert await _charged() == before
