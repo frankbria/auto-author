@@ -91,6 +91,48 @@ for (const { how, width, height } of [
   });
 }
 
+/** The height of the blank space above the page. */
+const spaceAbove = (page: Page) => page.evaluate(() => {
+  const space = document.querySelector<HTMLElement>('main [aria-hidden="true"]:has(+ .container)');
+  if (!space) throw new Error('no space above the page');
+  return space.offsetHeight;
+});
+
+for (const { how, width, height } of [{ how: 'on a desktop', width: 1440, height: 900 }, { how: 'on a 360px phone', width: 360, height: 740 }]) {
+  test(`the page never bounces back when the blank space closes at the bottom, ${how} (#1445)`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width, height });
+    await signUpAndVerify(page, `bounce-${Date.now()}@example.com`);
+    const { id } = await bookWith(page, ['A', 'B', 'C']);
+    for (const [way, go] of [
+      ['End', () => page.keyboard.press('End')],
+      ['a jump to the bottom', () => page.evaluate(() => window.scrollTo({ top: 1e6, behavior: 'instant' }))],
+      ['Add Chapter', () => page.getByRole('button', { name: 'Add Chapter' }).click()],
+    ] as const) {
+      await openOutline(page, id, 'A');
+      await pressInPlace(page, 'C', 'up', 2, (x, y) => page.mouse.click(x, y));
+      expect(await spaceAbove(page), `${way}: there is space to close`).toBeGreaterThan(50);
+
+      // Going down the page, what is on it only ever moves up the screen.
+      await page.evaluate(() => {
+        const title = document.querySelector('input[aria-label="Chapter title"]')!;
+        const seen: number[] = [];
+        Object.assign(window, { seen });
+        const look = () => { seen.push(title.getBoundingClientRect().top); requestAnimationFrame(look); };
+        look();
+      });
+      await go();
+      await expect.poll(() => spaceAbove(page), `${way}: the space closes`).toBe(0);
+      await page.waitForTimeout(500);
+      const back = await page.evaluate(() => {
+        const { seen } = window as unknown as { seen: number[] };
+        return Math.max(...seen.map((at, i) => at - seen[Math.max(0, i - 1)]));
+      });
+      expect(back, `${way}: how far the page came back`).toBeLessThan(1.5);
+    }
+  });
+}
+
 test('a title and a description behave like any text box, and the handle still drags', async ({ page }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1440, height: 1200 });

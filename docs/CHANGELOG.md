@@ -3,6 +3,7 @@
 Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep that file small. Newest entries first (some dates appear out of order — entries were appended as work landed).
 
 ### 2026-12-19
+- **The outline page no longer bounces back at the bottom (#1445)**: after moving a chapter up opened blank space above the page (#1439), jumping to the very bottom (End, Add Chapter, a long scroll) moved it back by about 250px. Closing the space made the browser pull the page up, and `useHeldPosition` then scrolled by the same amount again. It now works out where to be first and scrolls to exactly that.
 - **Moving chapters feels right, and is easy to find (#1439, #1440).**
   - **Pressing in one spot moves one chapter:** after Move up or Move down by mouse or touch, the page scrolls by the distance the chapter moved. Where it has no room left to scroll, blank space makes up the difference, and goes only once it is out of sight (`useHeldPosition`). From the keyboard the row is kept in view, as before. The moved chapter is outlined for 1.5 seconds.
   - **Titles behave like any text box:** only the handle starts a drag, so clicking, double-clicking and selecting work in Chromium and Firefox.
