@@ -6,6 +6,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe, toHaveNoViolations } from 'jest-axe';
 import { useRouter, usePathname } from 'next/navigation';
+import { browser } from '@/lib/api/unauthorized';
 import { acceptTerms, useSession } from '@/lib/auth-client';
 import { signOutOrNotify } from '@/lib/sign-out';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
@@ -170,24 +171,27 @@ describe('Terms re-acceptance gate (#961)', () => {
   });
 
   it('lets a user who does not accept sign out to the home page', async () => {
+    const go = jest.spyOn(browser, 'go').mockImplementation(() => {});
     signedInWith(undefined);
     (signOutOrNotify as jest.Mock).mockResolvedValue(true);
     renderPage();
 
     await userEvent.click(screen.getByRole('button', { name: /sign out/i }));
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/'));
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/'));
     expect(acceptTerms).not.toHaveBeenCalled();
   });
 
   it('stays put when the sign-out fails', async () => {
     signedInWith(undefined);
     (signOutOrNotify as jest.Mock).mockResolvedValue(false);
+    const go = jest.spyOn(browser, 'go').mockImplementation(() => {});
     renderPage();
 
     await userEvent.click(screen.getByRole('button', { name: /sign out/i }));
 
     await waitFor(() => expect(signOutOrNotify).toHaveBeenCalled());
+    expect(go).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });
 

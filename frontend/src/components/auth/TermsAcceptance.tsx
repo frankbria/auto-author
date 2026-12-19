@@ -1,9 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { browser } from '@/lib/api/unauthorized';
 import { acceptTerms } from '@/lib/auth-client';
 import { TERMS_LAST_UPDATED } from '@/lib/constants/legal';
 import { signOutOrNotify } from '@/lib/sign-out';
@@ -33,7 +33,6 @@ export function TermsAcceptance({ userId, sessionId, onAccepted }: TermsAcceptan
   // The navigation that follows re-renders the guard, which then finds the grant.
   const openExits = () => openTermsExits(sessionId);
 
-  const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
   const acceptRef = useRef<HTMLButtonElement>(null);
@@ -65,7 +64,8 @@ export function TermsAcceptance({ userId, sessionId, onAccepted }: TermsAcceptan
   }
 
   async function signOut() {
-    if (await signOutOrNotify()) router.push('/');
+    // A full load, as in user-button.tsx: this screen sits under ProtectedRoute (#1391).
+    if (await signOutOrNotify({ leavePage: true })) browser.go('/');
   }
 
   return (

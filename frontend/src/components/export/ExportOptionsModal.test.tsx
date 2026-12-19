@@ -52,6 +52,19 @@ describe('ExportOptionsModal', () => {
     jest.clearAllMocks();
   });
 
+  it('fits the window and scrolls inside, so the Export button can be reached (#1381)', async () => {
+    render(
+      <ExportOptionsModal
+        bookId={mockBookId}
+        isOpen={true}
+        onOpenChange={mockOnOpenChange}
+        onExport={mockOnExport}
+      />
+    );
+    // jsdom has no layout; e2e/real-auth/export-dialog-reachable.spec.ts checks the real one.
+    expect(await screen.findByRole('dialog')).toHaveClass('max-h-[90dvh]', 'overflow-y-auto');
+  });
+
   it('should render format selection options', async () => {
     render(
       <ExportOptionsModal

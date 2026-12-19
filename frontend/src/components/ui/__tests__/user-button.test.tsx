@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useRouter } from 'next/navigation';
 
 import { UserButton } from '@/components/ui/user-button';
+import { browser } from '@/lib/api/unauthorized';
 import { authClient, useSession } from '@/lib/auth-client';
 import { toast } from '@/lib/toast';
 
@@ -25,6 +26,7 @@ const mockToast = toast as unknown as jest.Mock;
  */
 describe('UserButton sign out', () => {
   const push = jest.fn();
+  let go: jest.SpyInstance;
 
   const signOut = async () => {
     const user = userEvent.setup();
@@ -35,6 +37,7 @@ describe('UserButton sign out', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    go = jest.spyOn(browser, 'go').mockImplementation(() => {});
     (useRouter as jest.Mock).mockReturnValue({ push });
     (useSession as jest.Mock).mockReturnValue({
       data: { user: { id: 'u1', name: 'Ann Author', email: 'ann@example.com' }, session: { token: 't' } },
@@ -46,7 +49,9 @@ describe('UserButton sign out', () => {
 
     await signOut();
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/'));
+    // A full load: a slow router.push lost to the page guard's redirect (#1391).
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/'));
+    expect(push).not.toHaveBeenCalled();
     expect(mockToast).not.toHaveBeenCalled();
   });
 
@@ -64,6 +69,7 @@ describe('UserButton sign out', () => {
         expect.objectContaining({ title: 'Could not sign out', variant: 'destructive' })
       )
     );
+    expect(go).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });
 });

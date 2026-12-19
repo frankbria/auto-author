@@ -119,18 +119,10 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
         setBook({
           ...bookData,
           description: bookData.description || 'No description available',
-          subtitle: bookData.subtitle,
-          genre: bookData.genre,
-          target_audience: bookData.target_audience,
-          created_at: bookData.created_at,
-          updated_at: bookData.updated_at,
-          published: bookData.published,
-          collaborators: bookData.collaborators,
-          owner_id: bookData.owner_id,
-          chapters: chapters,
+          chapters,
           // Not `bookData.progress`: the book route does not return one.
           progress,
-          summary: summary,
+          summary,
         });
         setError(null);
       } catch (err: unknown) {
@@ -467,7 +459,7 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
           </>
         )}
       </div>      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-8">
-        <div className="bg-card border border-border p-5 rounded-lg lg:col-span-3">          {book.chapters.length > 0 ? (
+        <div className="bg-card border border-border p-2 md:p-5 rounded-lg lg:col-span-3">          {book.chapters.length > 0 ? (
             /* Chapter Tabs Interface */
             <ChapterTabs
               bookId={book.id}
@@ -477,7 +469,7 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
             />
           ) : (
             /* No chapters placeholder */
-            <NoChaptersPlaceholder hasSummary={!!book.summary && book.summary.length >= 30} />
+            <NoChaptersPlaceholder bookId={bookId} summary={book.summary} />
           )}
         </div>
         <BookStatsPanel progress={statsProgress} chapters={statsChapters} onExport={handleExportClick} />

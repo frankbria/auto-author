@@ -1,6 +1,8 @@
 import Link from 'next/link';
+import { getSummaryReadinessError } from '@/lib/constants/summary-readiness';
 
-export function NoChaptersPlaceholder({ hasSummary }: { hasSummary: boolean }) {
+export function NoChaptersPlaceholder({ bookId, summary }: { bookId: string; summary?: string }) {
+  const ready = !getSummaryReadinessError(summary ?? '');
   return (
     <div className="flex flex-col items-center justify-center h-64 text-center">
       <div className="mb-4">
@@ -12,19 +14,12 @@ export function NoChaptersPlaceholder({ hasSummary }: { hasSummary: boolean }) {
           Complete your book summary and generate a Table of Contents to start writing chapters.
         </p>
       </div>
-      {hasSummary ? (
-        <Link href={`./generate-toc`}>
-          <button className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-md">
-            Generate Table of Contents
-          </button>
-        </Link>
-      ) : (
-        <Link href={`./summary`}>
-          <button className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-md">
-            Complete Book Summary
-          </button>
-        </Link>
-      )}
+      <Link
+        href={`/dashboard/books/${bookId}/${ready ? 'generate-toc' : 'summary'}`}
+        className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-md"
+      >
+        {ready ? 'Generate Table of Contents' : 'Complete Book Summary'}
+      </Link>
     </div>
   );
 }

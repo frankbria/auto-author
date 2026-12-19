@@ -261,6 +261,31 @@ def test_each_base_image_is_one_dependabot_can_read_and_is_pinned_to_a_digest(di
         assert ":latest" not in ref, f"{ref}: `latest` is not a version"
 
 
+# A package the base-layer upgrade names, with the lowest version it accepts:
+# `'busybox>=1.37.0-r35'` for apk, `zlib1g (>= 1:1.3)` for apt-get satisfy.
+_MINIMUM = re.compile(r"[a-z][\w.+-]*(?:>=| \(>= )\d[\w.+:~-]*\)?")
+
+
+def _base_upgrade(text):
+    """What the RUN that upgrades the base image's own packages asks for."""
+    text = re.sub(r"^#.*\n", "", text, flags=re.M).replace("\\\n", " ")
+    steps = re.findall(r"^RUN .*?(?:apk (?:add|upgrade)|apt-get (?:install|satisfy))(.*)$", text, re.M)
+    assert len(steps) == 1, f"expected one base package upgrade, found {len(steps)}"
+    wanted = re.sub(r"\s--[\w-]+", "", steps[0].split("&&")[0])
+    return [part.strip() for part in re.split(r"[',\"]+", wanted) if part.strip()]
+
+
+@pytest.mark.parametrize("directory", DOCKERFILES)
+def test_the_base_upgrade_names_a_minimum_version_for_every_package(directory):
+    """#1397: `apk upgrade busybox` names no version, so when a newer fix came out the line
+    had not changed and the build reused the layer from before it. Raising a minimum changes
+    the line, which rebuilds the layer, and the build fails if the version cannot be had."""
+    wanted = _base_upgrade((REPO / directory.lstrip("/") / "Dockerfile").read_text())
+
+    assert wanted, f"{directory}/Dockerfile upgrades nothing; delete this guard with the step"
+    assert not [w for w in wanted if not _MINIMUM.fullmatch(w)], f"no minimum version: {wanted}"
+
+
 @pytest.mark.parametrize("directory", DOCKERFILES)
 def test_nothing_is_copied_out_of_an_image_the_dockerfile_does_not_pin(directory):
     """#819: the backend copied the uv binary `--from=ghcr.io/astral-sh/uv:latest`, whatever
