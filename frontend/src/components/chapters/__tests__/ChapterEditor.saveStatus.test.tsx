@@ -37,9 +37,11 @@ describe('ChapterEditor save status indicators', () => {
   });
 
   describe('Initial state', () => {
+    const ids = { book_id: defaultProps.bookId, chapter_id: defaultProps.chapterId };
+
     it('says a reopened chapter is saved, until it is changed (#1427)', async () => {
       const user = userEvent.setup({ delay: null });
-      mockBookClient.getChapterContent.mockResolvedValue({ content: '<p>Initial content</p>' });
+      mockBookClient.getChapterContent.mockResolvedValue({ ...ids, content: '<p>Initial content</p>' });
 
       render(<ChapterEditor {...defaultProps} />);
 
@@ -56,7 +58,7 @@ describe('ChapterEditor save status indicators', () => {
     });
 
     it('says nothing about an empty chapter', async () => {
-      mockBookClient.getChapterContent.mockResolvedValue({ content: '' });
+      mockBookClient.getChapterContent.mockResolvedValue({ ...ids, content: '' });
       render(<ChapterEditor {...defaultProps} initialContent="" />);
       await screen.findByRole('textbox');
       expect(screen.getByTestId('save-status-indicator')).toBeEmptyDOMElement();
@@ -67,7 +69,7 @@ describe('ChapterEditor save status indicators', () => {
         chapterBackupKey(defaultProps.bookId, defaultProps.chapterId),
         JSON.stringify({ content: '<p>Never sent</p>', timestamp: Date.now(), error: 'offline' })
       );
-      mockBookClient.getChapterContent.mockResolvedValue({ content: '<p>Initial content</p>' });
+      mockBookClient.getChapterContent.mockResolvedValue({ ...ids, content: '<p>Initial content</p>' });
       render(<ChapterEditor {...defaultProps} />);
       await screen.findByText(/local backup of your content is available/);
       expect(screen.getByTestId('save-status-indicator')).toBeEmptyDOMElement();

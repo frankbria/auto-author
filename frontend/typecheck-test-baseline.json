@@ -6,8 +6,8 @@
       "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2540 ×44 — assigns to a read-only property (mocking a getter or a frozen global)."
     },
     "src/components/chapters/__tests__/ChapterEditor.saveStatus.test.tsx": {
-      "errors": 18,
-      "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2345 ×18 — argument type mismatch — usually a partial fixture passed where the full shape is required."
+      "errors": 17,
+      "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2345 ×17 — argument type mismatch — usually a partial fixture passed where the full shape is required."
     },
     "src/__tests__/ChapterQuestionsPerformance.test.tsx": {
       "errors": 11,
