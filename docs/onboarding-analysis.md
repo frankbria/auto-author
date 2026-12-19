@@ -57,7 +57,7 @@ Engineering reported the following isolated probes. The underlying traces are un
 1. **Trial exhausted.** “Free trial used up” explains the limit but offers no action. The probe found an undefined action. The quota branch sets a permanent error with no suggested actions (`lib/api/aiErrorHandler.ts` 238–259). The entitlement branch supplies Upgrade (`components/errors/ErrorNotification.tsx` 99–109). A clear benefit loses its direct route to purchase.
 2. **Late confirmation.** The success query triggers “Payment received” while the profile is fetched independently (`app/dashboard/settings/page.tsx` 56–78, 104–116). Engineering changed the plan after the initial read and advanced a simulated clock two minutes. One read occurred and Upgrade remained visible. A reload can recover after webhook processing. This was a simulated delay, not measured Stripe latency.
 
-The staging script expires checkout and subscribes and cancels via API (`scripts/staging_billing_box.py` 172–196). This describes the script only. No evidence here covers hosted payment or portal cancellation.
+The [19 December staging sandbox run](https://github.com/frankbria/auto-author/actions/runs/50426607563) passed steps 57–63 and cleanup. Trial export and a second chapter draft returned 402. The script verified the $49 monthly Checkout session, expired it and subscribed via API (`scripts/staging_billing_box.py` 172–196). The webhook granted Pro and PDF export worked. Scheduled cancellation preserved Pro until the script ended the subscription, then trial access resumed. All three subscription events received 2xx responses. This test generated no revenue. Hosted payment and clicking Cancel in the portal remain unverified.
 
 ## Smallest useful measurement
 
