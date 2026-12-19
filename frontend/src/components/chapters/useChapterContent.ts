@@ -185,6 +185,8 @@ export function useChapterContent({
   // Warn user before leaving page with unsaved changes
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      // Signing out already asked about this text, and loads the home page next (#1391).
+      if (signOutCount() !== sessionRef.current) return;
       if (hasUnsavedChanges && autoSavePending) {
         e.preventDefault();
         e.returnValue = 'You have unsaved changes. Are you sure you want to leave?';

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { WEB } from '../../../playwright.real-auth.config';
 import { signUpAndVerify } from './helpers';
 
@@ -17,6 +17,27 @@ test('signing out from the dashboard lands on the home page', async ({ page }) =
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
 
   await expect(page).toHaveURL(`${WEB}/`);
+});
+
+test('signing out on a slow connection still lands on the home page (#1391)', async ({ page }) => {
+  await signUpAndVerify(page, `sign-out-slow-${Date.now()}@example.com`);
+
+  // Real answers, only late: the session check after the 5 s the guards used to
+  // be held for, and the home page after that, so the old page is still up.
+  const late = (ms: number) => async (route: Route) => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    await route.continue().catch(() => {}); // the page may have moved on
+  };
+  await page.route('**/api/auth/get-session*', late(7_000));
+  await page.route((url) => url.origin === WEB && url.pathname === '/', late(10_000));
+  const visited: string[] = [];
+  page.on('framenavigated', (frame) => visited.push(new URL(frame.url()).pathname));
+
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+
+  await expect(page).toHaveURL(`${WEB}/`, { timeout: 30_000 });
+  expect(visited).not.toContain('/auth/sign-in');
 });
 
 test('deleting the account from the profile page lands on the home page', async ({ page }) => {

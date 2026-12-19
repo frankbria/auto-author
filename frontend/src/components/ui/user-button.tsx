@@ -2,6 +2,7 @@
 
 import { useSession } from "@/lib/auth-client";
 import { useRouter } from "next/navigation";
+import { browser } from "@/lib/api/unauthorized";
 import { signOutOrNotify } from "@/lib/sign-out";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,8 +37,10 @@ export function UserButton() {
     .toUpperCase() || "U";
 
   async function handleSignOut() {
-    // Go home only once the session is really gone (#796).
-    if (await signOutOrNotify()) router.push("/");
+    // Go home only once the session is really gone (#796). A full load, not
+    // router.push: on a slow connection that outlasts any guard timer, and
+    // ProtectedRoute then sends the still-mounted page to sign-in (#1391).
+    if (await signOutOrNotify({ leavePage: true })) browser.go("/");
   }
 
   return (
