@@ -45,6 +45,25 @@ describe('Landing page', () => {
     expect(within(how).getAllByRole('listitem')).toHaveLength(7);
   });
 
+  // #1387: pricing says "No export" for the trial, so the promise beside the
+  // free button has to name the plan in the same sentence.
+  test('says export needs Pro in the hero, and everywhere else it mentions export', () => {
+    const { container } = render(<HomePage />);
+    const hero = screen.getByRole('heading', { level: 1 }).closest('section') as HTMLElement;
+    expect(hero).toHaveTextContent('With Pro, you can export it as DOCX, EPUB or PDF.');
+
+    const mentions = [...container.querySelectorAll('p, li')].filter((el) => /export/i.test(el.textContent ?? ''));
+    expect(mentions).toHaveLength(3);
+    for (const el of mentions) expect(el).toHaveTextContent(/\bPro\b/);
+  });
+
+  test('keeps AI in capitals in the comparison headings', () => {
+    render(<HomePage />);
+    for (const name of ['a general AI chat', 'one-shot AI book generators', 'a ghostwriter']) {
+      expect(screen.getByText(`Compared with ${name}`)).toBeInTheDocument();
+    }
+  });
+
   test('shows screenshots of the product', () => {
     render(<HomePage />);
     const screens = screen.getByRole('heading', { name: 'See it at work' }).closest('section') as HTMLElement;

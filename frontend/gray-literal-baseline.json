@@ -1,5 +1,5 @@
 {
-  "_comment": "Files still carrying theme-blind `*-gray-N` Tailwind literals, as of #620. This is the repo's theme-token debt ledger, not an ignore-list to grow: `src/__tests__/theme/core-authoring-pages-tokens.test.ts` fails when any file not listed here gains a gray literal, and when a listed file exceeds its allowance for any single literal. Counts are per distinct literal, not one total per file, so swapping one shade for another (text-gray-500 -> text-gray-300) fails rather than netting out. Dropping a count does NOT fail \u2014 shrink these freely, and delete the entry when it empties. Never raise a count to make CI pass; use a theme token (text-foreground / text-muted-foreground / bg-muted / border-border) instead.",
+  "_comment": "Files still carrying theme-blind `*-gray-N` Tailwind literals, as of #620. This is the repo's theme-token debt ledger, not an ignore-list to grow: `src/__tests__/theme/core-authoring-pages-tokens.test.ts` fails when any file not listed here gains a gray literal, and when a listed file exceeds its allowance for any single literal. Counts are per distinct literal, not one total per file, so swapping one shade for another (text-gray-500 -> text-gray-300) fails rather than netting out. Dropping a count does NOT fail — shrink these freely, and delete the entry when it empties. Never raise a count to make CI pass; use a theme token (text-foreground / text-muted-foreground / bg-muted / border-border) instead.",
   "files": {
     "src/app/auth/forgot-password/page.tsx": {
       "literals": {
@@ -34,18 +34,6 @@
         "text-gray-500": 1,
         "text-gray-600": 1,
         "text-gray-700": 1
-      },
-      "reason": "Pre-#331 auth screen, off the core authoring flow. Convert when auth is next themed."
-    },
-    "src/app/auth/sign-up/page.tsx": {
-      "literals": {
-        "bg-gray-50": 1,
-        "bg-gray-900": 1,
-        "text-gray-200": 2,
-        "text-gray-400": 4,
-        "text-gray-500": 3,
-        "text-gray-600": 1,
-        "text-gray-700": 2
       },
       "reason": "Pre-#331 auth screen, off the core authoring flow. Convert when auth is next themed."
     },
