@@ -9,6 +9,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Editor } from '@tiptap/react';
 import { ChapterEditor } from '@/components/chapters/ChapterEditor';
+import { resetNewDraftsForTests } from '@/components/chapters/chapterContentSave';
 import bookClient from '@/lib/api/bookClient';
 import { reportDraftSeen, resetMilestonesForTests } from '@/lib/api/milestones';
 
@@ -38,6 +39,7 @@ class FakeObserver {
     watched.set(element, () => tell(true));
     tell(false); // a real one always answers once, seen or not
   }
+  unobserve() {}
   disconnect() {
     if (this.element) watched.delete(this.element);
   }
@@ -63,6 +65,7 @@ beforeEach(() => {
   sessionStorage.clear();
   watched.clear();
   resetMilestonesForTests();
+  resetNewDraftsForTests();
   global.fetch = fetchMock.mockResolvedValue({ ok: true, status: 204 });
   window.IntersectionObserver = FakeObserver as unknown as typeof IntersectionObserver;
   client.getChapterContent.mockResolvedValue({ content: '<p>Mine</p>' } as never);
@@ -108,6 +111,20 @@ describe.each(PLACES)('a draft from the %s', (_, generate) => {
     expect(reports()).toEqual([PREVIEW]);
   });
 
+  it('is not reported while the writer is in another tab, only once they are back', async () => {
+    const { user } = await open();
+    await generate(user);
+    await screen.findByText('A drafted paragraph.');
+    const tab = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await comesIntoView('A drafted paragraph.');
+    expect(reports()).toEqual([]);
+
+    tab.mockRestore();
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await comesIntoView('A drafted paragraph.');
+    expect(reports()).toEqual([PREVIEW]);
+  });
+
   it('is not reported when it has no text', async () => {
     const { user } = await open({ draft: '<p> </p>' });
     await generate(user);
@@ -144,6 +161,61 @@ describe('the save after using a draft', () => {
     await edit(' typed');
     await save(user);
     expect(marks()).toEqual([undefined]);
+  });
+
+  const useDraft = async (user: User) => {
+    await draftFromToolbar(user);
+    await user.click(await screen.findByRole('button', { name: 'Use This Draft' }));
+  };
+
+  it('is not marked when the draft was undone and something else typed', async () => {
+    const { user } = await open();
+    await useDraft(user);
+    await act(async () => { editor().commands.undo(); });
+    expect(editor().getText()).not.toContain('drafted');
+    await edit(' typed');
+    await save(user);
+    expect(marks()).toEqual([undefined]);
+  });
+
+  it('is marked when the draft was undone and redone', async () => {
+    const { user } = await open();
+    await useDraft(user);
+    await act(async () => { editor().commands.undo(); });
+    await act(async () => { editor().commands.redo(); });
+    await save(user);
+    expect(marks()).toEqual([true]);
+  });
+
+  it('is not marked when the draft was written over', async () => {
+    const { user } = await open();
+    await useDraft(user);
+    await act(async () => { editor().commands.setContent('<p>All my own words</p>'); });
+    await save(user);
+    expect(marks()).toEqual([undefined]);
+  });
+
+  it('is marked when only part of the draft was kept', async () => {
+    const sentence = 'One two three four five six seven eight nine ten eleven twelve thirteen.';
+    const { user } = await open({ draft: `<p>${sentence}</p><p>Cut this part &amp; that.</p>` });
+    await useDraft(user);
+    await act(async () => { editor().commands.setContent(`<p>Mine</p><p>${sentence} And more.</p>`); });
+    await save(user);
+    expect(marks()).toEqual([true]);
+  });
+
+  it('is marked when it restores a draft that could not be saved before a reload', async () => {
+    const first = await open();
+    await useDraft(first.user);
+    client.saveChapterContent.mockRejectedValueOnce(new Error('offline'));
+    first.view.unmount();
+    await waitFor(() => expect(localStorage.getItem('chapter-backup-b-c1')).toContain('"hasNewDraft":true'));
+
+    resetNewDraftsForTests(); // what a reload forgets
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: /restore/i }));
+    await save(user);
+    expect(marks()).toEqual([true, true]);
   });
 
   it('is marked again after a failure, and not once one has worked', async () => {
