@@ -1,7 +1,7 @@
 import asyncio
 
 from fastapi import APIRouter, Depends, Response, status
-from app.api.endpoints import users, account_export, webhooks, books, book_cover, chapters, chapter_questions, chapter_content, chapter_ai, book_summary, book_toc, book_questions, export, billing
+from app.api.endpoints import users, account_export, milestones, webhooks, books, book_cover, chapters, chapter_questions, chapter_content, chapter_ai, book_summary, book_toc, book_questions, export, billing
 from app.core.config import settings, is_production_env
 from app.core.security import require_current_terms
 from app.db.base import get_database
@@ -17,6 +17,7 @@ router = APIRouter()
 # Include sub-routers
 router.include_router(users.router, prefix="/users", tags=["users"])
 router.include_router(account_export.router, prefix="/users", tags=["users"])
+router.include_router(milestones.router, prefix="/users", tags=["users"])
 router.include_router(webhooks.router, prefix="/webhooks", tags=["webhooks"])
 # The Service needs the current Terms (#1316); users, account export, webhooks
 # and billing stay open.

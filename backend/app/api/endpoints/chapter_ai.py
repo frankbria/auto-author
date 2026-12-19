@@ -18,6 +18,7 @@ from app.api.trial_chapter import (
     chapter_needs_pro, claim_trial_draft_chapter, release_trial_draft_chapter,
 )
 from app.core.security import get_current_user_from_session
+from app.db.milestones import note_trial_limit
 from app.db.database import get_book_metadata_by_id, get_book_owner_id
 from app.schemas.ai_input import (
     EnhanceTextRequest,
@@ -53,6 +54,17 @@ async def get_chapter_trial(
     if owner_id != current_user.get("auth_id"):
         raise HTTPException(status_code=403, detail="Not authorized to access this book")
     return {"needs_pro": chapter_needs_pro(current_user, book_id, chapter_id)}
+
+
+@router.post("/{book_id}/chapters/{chapter_id}/trial/seen", status_code=204)
+async def note_trial_notice_seen(
+    current_user: Dict = Depends(get_current_user_from_session),
+    trial: Dict[str, bool] = Depends(get_chapter_trial),
+) -> None:
+    """The page showed that this chapter needs Pro, in place of a request that
+    would be refused (#1418), so the caller has met that trial limit (#1385)."""
+    if trial["needs_pro"]:
+        note_trial_limit(current_user, "second_chapter")
 
 
 @router.post("/{book_id}/chapters/{chapter_id}/generate-draft", response_model=dict, dependencies=[Depends(get_ai_usage_quota()), Depends(get_entitlement_checker("generate_draft"))])

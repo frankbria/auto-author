@@ -17,6 +17,7 @@ import { LoadingStateManager } from '@/components/loading';
 import { createProgressTracker } from '@/lib/loading';
 import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { recheckTrialChapter } from '@/hooks/useChapterNeedsPro';
+import { DraftText } from './DraftText';
 import { TrialChapterUsed } from './TrialChapterUsed';
 import { WRITING_STYLES, isWritingStyle } from '@/lib/constants/writing-styles';
 
@@ -266,7 +267,7 @@ export function DraftGenerator({
               />
             </div>
           ) : needsPro ? (
-            <TrialChapterUsed onWriteMyself={() => setIsOpen(false)} />
+            <TrialChapterUsed bookId={bookId} chapterId={chapterId} onWriteMyself={() => setIsOpen(false)} />
           ) : !generatedDraft ? (
             <div className="space-y-6">
               {/* Writing Style Selection */}
@@ -398,9 +399,9 @@ export function DraftGenerator({
                   </div>
                 </div>
                 <div className="border rounded-lg p-4 max-h-96 overflow-y-auto bg-muted/30">
-                  <div
+                  <DraftText
                     className="text-sm leading-relaxed whitespace-pre-wrap"
-                    dangerouslySetInnerHTML={{ __html: sanitizedDraft || '' }}
+                    html={sanitizedDraft || ''}
                   />
                 </div>
               </div>

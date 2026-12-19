@@ -140,6 +140,8 @@ Group new production accounts by UTC signup week. Compare distinct accounts reac
 | Checkout attempt | Distinct actors with `billing.renewal_consent` are an upper bound on progression from that consent to checkout. Session creation can fail. Current session IDs can be cleared. |
 | Paid and entitled | Reconcile the first positive live paid Pro subscription invoice per customer to `users.stripe_customer_id` internally. Exclude test, zero-value and void invoices. Report refunds separately. Compare current `users.plan` and subscription status for access. Neither consent, a customer ID, a success URL nor current Pro establishes historical payment. Flag unmatched customers. |
 
+**Built for #1385, with one change:** first book and checkout are recorded as their own dates too, not read from the audit log or the renewal consent. The privacy policy gives those records narrower purposes. The report and its limits are in [`STAGING-DEPLOYMENT.md`](STAGING-DEPLOYMENT.md) → Sign-up to payment report.
+
 Keep joins internal and project only the needed IDs, dates and states. Publish aggregate counts only, suppress small groups, honor deletions and disclose incomplete history. Review purpose and retention against the privacy notice before adding first-occurrence fields. No manuscript text, prompts, names, email addresses, raw audit details, new cookies or third-party tracking. Never treat test activity as revenue.
 
 ## Ranked fixes

@@ -9,6 +9,7 @@ from app.api.dependencies import _is_exempt_e2e_user
 from app.core.config import settings
 from app.core.reporting import report_failure
 from app.core.security import get_current_user_from_session
+from app.db.milestones import note_trial_limit
 from app.db.trial_draft import claim_chapter, release_chapter
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ async def require_trial_chapter(
     from app.utils.error_handlers import handle_entitlement_denied
 
     if chapter_needs_pro(current_user, book_id, chapter_id):
+        note_trial_limit(current_user, "second_chapter")
         raise handle_entitlement_denied(
             feature="chapter_questions",
             plan=current_user.get("plan") or DEFAULT_PLAN,
@@ -81,6 +83,7 @@ async def claim_trial_draft_chapter(
 
     hold = await claim_chapter(current_user["auth_id"], f"{book_id}:{chapter_id}", cap)
     if hold is None:
+        note_trial_limit(current_user, "second_chapter")
         raise handle_entitlement_denied(
             feature="generate_draft",
             plan=plan,

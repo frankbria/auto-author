@@ -26,6 +26,19 @@ export interface PendingChapterEdit {
  */
 export type SeenChapters = Map<string, { lastModified?: string | null; content: string }>;
 
+// Chapters an AI draft was put in that haven't been saved since (#1385).
+const newDrafts = new Set<string>();
+
+/** An AI draft was put in the chapter: the next save that works says so. */
+export function noteDraftUsed(bookId: string, chapterId: string): void {
+  newDrafts.add(chapterBackupKey(bookId, chapterId));
+}
+
+/** The draft was taken out again before it was ever saved. */
+export function forgetDraftUsed(bookId: string, chapterId: string): void {
+  newDrafts.delete(chapterBackupKey(bookId, chapterId));
+}
+
 export const isChapterConflict = (err: unknown): err is ChapterSaveConflict =>
   (err as { statusCode?: unknown } | null)?.statusCode === 409;
 
@@ -43,9 +56,12 @@ export async function saveChapterEdit(
 ) {
   const key = chapterBackupKey(edit.bookId, edit.chapterId);
   const known = seen.get(key);
+  // Read now: a draft used while this save is on its way isn't in it.
+  const hasNewDraft = newDrafts.has(key);
   const send = (expectedLastModified: string | null | undefined) =>
     bookClient.saveChapterContent(edit.bookId, edit.chapterId, edit.content, true, {
       ...options,
+      ...(hasNewDraft && { hasNewDraft }),
       expectedLastModified,
     });
   let result;
@@ -58,6 +74,7 @@ export async function saveChapterEdit(
     if (!known || !isChapterConflict(err) || err.currentContent !== known.content) throw err;
     result = await send(err.currentLastModified);
   }
+  if (hasNewDraft) newDrafts.delete(key);
   seen.set(key, { lastModified: result.last_modified, content: edit.content });
   const { word_count, estimated_reading_time, status, last_modified } = result;
   if (word_count !== undefined) {

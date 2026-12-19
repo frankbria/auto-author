@@ -1093,7 +1093,8 @@ export class BookClient {
     // expectedLastModified (#760) makes the save conditional: echo the token
     // verbatim from GET content, a save result, or a conflict. Left undefined,
     // the key is dropped and the save is unconditional; null is sent.
-    options: { keepalive?: boolean; expectedLastModified?: string | null } = {}
+    // hasNewDraft: an AI draft was put in since the last save (#1385).
+    options: { keepalive?: boolean; expectedLastModified?: string | null; hasNewDraft?: boolean } = {}
   ): Promise<{
     book_id: string;
     chapter_id: string;
@@ -1110,6 +1111,7 @@ export class BookClient {
       content,
       auto_update_metadata: autoUpdateMetadata,
       expected_last_modified: options.expectedLastModified,
+      has_new_draft: options.hasNewDraft,
     });
     const response = await apiFetch(`${this.baseUrl}/books/${bookId}/chapters/${chapterId}/content`, {
       method: 'PATCH',

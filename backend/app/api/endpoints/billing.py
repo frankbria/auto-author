@@ -28,6 +28,7 @@ from app.core.entitlements import (
 from app.core.security import get_current_user_from_session
 from app.db.audit_log import RENEWAL_CONSENT_ACTION
 from app.api.endpoints.billing_stripe import _get_or_create_portal_config
+from app.db.milestones import note_milestone
 from app.db.user import swap_checkout_session, update_user
 
 logger = logging.getLogger(__name__)
@@ -386,6 +387,7 @@ async def create_checkout_session(
             status_code=502, detail="Payment provider error — please try again"
         ) from None
 
+    note_milestone(auth_id, "checkout")
     return CheckoutResponse(url=session.url)
 
 

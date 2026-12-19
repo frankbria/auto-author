@@ -361,7 +361,7 @@ export default function QuestionContainer({
     if (needsPro && !(error && errorType)) {
       return (
         <div className="p-4">
-          <TrialChapterUsed onWriteMyself={onSwitchToEditor} />
+          <TrialChapterUsed bookId={bookId} chapterId={chapterId} onWriteMyself={onSwitchToEditor} />
         </div>
       );
     }

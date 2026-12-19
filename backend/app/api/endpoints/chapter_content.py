@@ -18,6 +18,7 @@ from app.db.database import (
     get_book_fields, get_book_metadata_by_id, get_book_owner_and_chapter,
     apply_chapter_content_update,
 )
+from app.db.milestones import note_milestone
 from app.schemas.book import ChapterContentUpdate, MAX_CHAPTER_CONTENT_BYTES
 from app.services.chapter_status_service import chapter_status_service
 
@@ -213,6 +214,8 @@ async def update_chapter_content(
     if not persisted:
         # Deleted/moved since the read above (404), or saved elsewhere (409).
         raise await _chapter_save_rejected(book_id, chapter_id)
+    if body.has_new_draft:
+        note_milestone(current_user["auth_id"], "used")
 
     return {
         "book_id": book_id,
