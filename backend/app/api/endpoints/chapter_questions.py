@@ -12,8 +12,9 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from app.api.dependencies import (
     audit_after_commit, get_rate_limiter, get_ai_usage_quota,
-    get_entitlement_checker, require_trial_chapter,
+    get_entitlement_checker,
 )
+from app.api.trial_chapter import require_trial_chapter
 from app.core.security import get_current_user_from_session
 from app.db.database import (
     get_book_owner_id,
