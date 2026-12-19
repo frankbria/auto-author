@@ -187,11 +187,24 @@ change.
 
 Things that differ by provider:
 
-- **Out of credit.** OpenAI's 429 `insufficient_quota` and the HTTP 402 that
-  OpenAI-compatible providers send (Ollama cloud, OpenRouter) both map to
-  `AI_PROVIDER_QUOTA_EXHAUSTED` (503, not retried). A provider that signals
-  billing some other way surfaces as `AI_UNEXPECTED_ERROR`; check the backend
-  log for its message. A retired or unknown model name is the same.
+- **Out of credit, or over a spend limit.** These map to
+  `AI_PROVIDER_QUOTA_EXHAUSTED` (503, not retried), with one CRITICAL log line,
+  `AI provider refused for billing (status=… code=… type=…)`:
+  - an OpenAI 429 whose `code` or `type` is `insufficient_quota`, or whose `code`
+    is `credit_balance_exhausted`, `organization_spend_limit_exceeded`,
+    `project_spend_limit_exceeded`, `api_key_spend_limit_exceeded` or
+    `organization_usage_limit_exceeded`
+    ([OpenAI's list](https://developers.openai.com/api/docs/guides/spend-limits.md));
+    with no credit it sends `code=credit_balance_exhausted type=insufficient_quota`
+  - the HTTP 402 that OpenAI-compatible providers send (Ollama cloud, OpenRouter)
+
+  The fix is on the provider's side: add credit or raise the limit. A 429 with
+  any other code is treated as a rate limit: it is retried and ends as
+  `AI_RATE_LIMIT`. If that goes on for hours, look for `Rate limit hit` in the
+  backend log, which names the code and type; a billing code missing from the
+  list belongs in `BILLING_REFUSAL_CODES` (`app/services/ai/transport.py`).
+  Any other status surfaces as `AI_UNEXPECTED_ERROR`, with the provider's
+  message in the log. A retired or unknown model name is the same.
 - **Reasoning models** (Nemotron, Qwen3, GLM thinking modes) spend part of
   `max_tokens` on hidden reasoning. Each flow's own budget is fixed in code
   (analysis 1000, clarifying questions 800, chapter questions 2000, rewrites

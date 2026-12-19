@@ -77,5 +77,7 @@ export interface WizardState {
   error?: string;
   /** HTTP status of the failure, when known — 402 marks an entitlement denial (issue #247). */
   errorStatusCode?: number;
+  /** True when AI is down until we fix it, so trying again cannot help (#1407). */
+  errorIsOutage?: boolean;
   isLoading: boolean;
 }

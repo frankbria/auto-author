@@ -138,6 +138,41 @@ describe('aiErrorHandler', () => {
       );
     });
 
+    it('says an outage only we can fix is unavailable, with no retry (#1407)', async () => {
+      const error = Object.assign(
+        new Error('Question generation failed: The AI service is unavailable right now. Please try again later.'),
+        { statusCode: 503, retryable: false }
+      );
+
+      const result = await handleAIServiceError(error, jest.fn());
+
+      const message = 'The AI service is unavailable right now. Please try again later.';
+      expect(result).toEqual({ error: message, canRetry: false });
+      expect(ErrorNotification.showErrorNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: ErrorType.PERMANENT,
+          message: 'AI Service Unavailable',
+          details: message,
+          retryable: false,
+          suggestedActions: [],
+        }),
+        expect.not.objectContaining({ onRetry: expect.anything() })
+      );
+    });
+
+    it('still offers a retry for a 503 the backend calls retryable', async () => {
+      const onRetry = jest.fn();
+      const error = Object.assign(new Error('AI service temporarily unavailable'), { statusCode: 503, retryable: true });
+
+      const result = await handleAIServiceError(error, onRetry);
+
+      expect(result.canRetry).toBe(true);
+      expect(ErrorNotification.showErrorNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ retryable: true }),
+        expect.objectContaining({ onRetry })
+      );
+    });
+
     it('should handle validation errors as non-retryable', async () => {
       const error = new Error('Failed: 422 {"message":"Invalid input","status_code":422,"error_type":"validation"}');
 

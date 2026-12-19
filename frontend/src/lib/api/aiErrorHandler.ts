@@ -15,6 +15,8 @@ export interface AIErrorResponse {
   estimated_retry_after?: number; // seconds
   /** "day", "month" or "trial" when the 429 is an exhausted AI allowance (X-AI-Quota-Period). */
   quota_period?: string;
+  /** False when the backend says trying again cannot help (#1407). */
+  retryable?: boolean;
   error_type?: 'rate_limit' | 'network' | 'service_unavailable' | 'validation' | 'entitlement' | 'unknown';
 }
 
@@ -40,6 +42,16 @@ export function isQuotaCapMessage(message: string | undefined): boolean {
   return /^AI usage limit reached/.test(message ?? '');
 }
 
+/**
+ * True for an outage only we can fix (no credit with the provider, a rejected
+ * key): the backend answers 503 and says trying again cannot help (#1407).
+ */
+export function isAiOutage(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { statusCode, retryable } = error as Error & { statusCode?: number; retryable?: boolean };
+  return statusCode === 503 && retryable === false;
+}
+
 /** True when the allowance that ran out is the free trial's, which never resets. */
 function isTrialUsedUp({ quota_period, message }: Partial<AIErrorResponse>): boolean {
   return quota_period ? quota_period === 'trial' : /^AI usage limit reached \(.*in the free trial\)/.test(message ?? '');
@@ -54,7 +66,7 @@ function extractErrorDetails(error: unknown): Partial<AIErrorResponse> {
     const message = error.message;
     // Callers (e.g. bookClient.aiError) may attach the HTTP status directly,
     // with the retry time and the allowance period the response carried.
-    const attached = error as Error & { statusCode?: number; retryAfter?: number; quotaPeriod?: string };
+    const attached = error as Error & { statusCode?: number; retryAfter?: number; quotaPeriod?: string; retryable?: boolean };
     const attachedStatus = attached.statusCode;
 
     // Try to parse JSON from error message
@@ -85,6 +97,7 @@ function extractErrorDetails(error: unknown): Partial<AIErrorResponse> {
       status_code: statusCode,
       estimated_retry_after: attached.retryAfter,
       quota_period: attached.quotaPeriod,
+      retryable: attached.retryable,
       error_type: determineErrorType(statusCode, message),
     };
   }
@@ -268,6 +281,28 @@ export async function handleAIServiceError<T>(
     );
 
     return { error: errorDetails.message, canRetry: false };
+  }
+
+  // An outage only we can fix (no credit with the provider, a rejected key):
+  // "try again in a moment" and a Retry button would be untrue (#1407).
+  if (errorDetails.error_type === 'service_unavailable' && errorDetails.retryable === false) {
+    const unavailable = 'The AI service is unavailable right now. Please try again later.';
+    showErrorNotification(
+      {
+        type: ErrorType.PERMANENT,
+        severity: ErrorSeverity.HIGH,
+        message: 'AI Service Unavailable',
+        details: unavailable,
+        statusCode: errorDetails.status_code,
+        retryable: false,
+        correlationId: requestIdOf(error) ?? `ai-outage-${Date.now()}`,
+        timestamp: new Date(),
+        suggestedActions: [],
+      },
+      { duration: 12000 }
+    );
+
+    return { error: unavailable, canRetry: false };
   }
 
   // Show error notification

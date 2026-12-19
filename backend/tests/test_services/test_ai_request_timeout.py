@@ -126,6 +126,14 @@ async def test_a_refused_credential_is_an_outage_not_something_to_retry(error, c
 
 
 @pytest.mark.asyncio
+async def test_summary_analysis_passes_on_a_rejected_key():
+    service = _service(_status_error(openai.AuthenticationError, 401, "invalid_api_key"))
+
+    with pytest.raises(AIProviderAuthError):
+        await service.analyze_summary_for_toc("s" * 200)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "error",
     [

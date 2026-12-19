@@ -5,9 +5,11 @@ interface ErrorDisplayProps {
   onRetry: () => void;
   /** HTTP status of the failure — 402 renders the upgrade panel instead of retry (issue #247). */
   statusCode?: number;
+  /** AI is down until we fix it: no retry, and no tips the user could act on (#1407). */
+  isOutage?: boolean;
 }
 
-export default function ErrorDisplay({ error, onRetry, statusCode }: ErrorDisplayProps) {
+export default function ErrorDisplay({ error, onRetry, statusCode, isOutage }: ErrorDisplayProps) {
   const isEntitlementError = statusCode === 402;
 
   // Plan quota cap (#766): the message states the cap and reset time. Retrying
@@ -27,6 +29,19 @@ export default function ErrorDisplay({ error, onRetry, statusCode }: ErrorDispla
           >
             View plan limits
           </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (isOutage) {
+    return (
+      <div className="bg-muted border border-border rounded-lg p-8">
+        <div className="text-center">
+          <h2 className="text-xl font-semibold text-foreground mb-3">
+            AI Service Unavailable
+          </h2>
+          <p className="text-muted-foreground max-w-md mx-auto">{error}</p>
         </div>
       </div>
     );

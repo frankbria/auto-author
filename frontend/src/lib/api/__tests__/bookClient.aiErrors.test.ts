@@ -80,6 +80,35 @@ describe.each(METHODS)('%s', (_name, call) => {
     expect(error.errorCode).toBe('AI_RATE_LIMIT');
   });
 
+  it.each([
+    [
+      'the AI error itself',
+      {
+        message: 'The AI service is unavailable right now. Please try again later.',
+        error_code: 'AI_PROVIDER_QUOTA_EXHAUSTED',
+        retry_after: null,
+        retryable: false,
+      },
+    ],
+    [
+      "the chapter questions' envelope",
+      {
+        error: 'Question generation failed: The AI service is unavailable right now. Please try again later.',
+        error_code: 'QUESTION_GENERATION_FAILED',
+        details: [
+          { message: 'The AI service is unavailable right now. Please try again later.', code: 'AI_PROVIDER_QUOTA_EXHAUSTED' },
+          { field: 'retryable', message: 'This error is not retryable', value: false },
+        ],
+      },
+    ],
+  ])('says an outage is not worth retrying, from %s (#1407)', async (_shape, detail) => {
+    const error = await thrownBy(call, { status: 503, body: { detail } });
+
+    expect(error.statusCode).toBe(503);
+    expect(error.retryable).toBe(false);
+    expect(error.message).toContain('The AI service is unavailable right now. Please try again later.');
+  });
+
   it('says how long a text may be when the backend refuses it for length', async () => {
     const error = await thrownBy(call, {
       status: 422,
