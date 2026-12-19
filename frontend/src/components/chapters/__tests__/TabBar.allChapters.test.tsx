@@ -16,7 +16,6 @@ function setup(onTabSelect = jest.fn()) {
       activeChapterId="c1"
       tabOrder={['c1', 'c3']}
       onTabSelect={onTabSelect}
-      onTabReorder={jest.fn()}
       onTabClose={jest.fn()}
     />,
   );

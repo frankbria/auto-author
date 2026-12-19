@@ -11,7 +11,6 @@ import { ChapterTabMetadata, ChapterStatus } from '@/types/chapter-tabs';
 interface ChapterTabProps {
   chapter: ChapterTabMetadata;
   isActive: boolean;
-  isDragging?: boolean;
   onSelect: () => void;
   onClose: () => void;
   orientation?: 'horizontal' | 'vertical';
@@ -105,7 +104,7 @@ const ACTIVE_ACCENT_VERTICAL = 'border-r-2 border-r-primary dark:border-r-indigo
 const ACTIVE_ACCENT_HORIZONTAL = 'border-b-2 border-b-primary dark:border-b-indigo-400';
 
 export const ChapterTab = forwardRef<HTMLDivElement, ChapterTabProps>(
-  ({ chapter, isActive, isDragging, onSelect, onClose, orientation = 'vertical', ...props }, ref) => {
+  ({ chapter, isActive, onSelect, onClose, orientation = 'vertical', ...props }, ref) => {
     const config = statusConfig[chapter.status];
     const statusIcon = config.icon;
     const truncatedTitle = orientation === 'horizontal' && chapter.title.length > 20
@@ -131,7 +130,6 @@ export const ChapterTab = forwardRef<HTMLDivElement, ChapterTabProps>(
               isActive
                 ? "bg-background text-foreground"
                 : "bg-muted hover:bg-background text-muted-foreground hover:text-foreground",
-              isDragging && "opacity-50",
               chapter.error && ERROR_TAB,
               chapter.has_unsaved_changes && UNSAVED_TAB,
               // After the state classes, deliberately — see ACTIVE_ACCENT_* (#640).

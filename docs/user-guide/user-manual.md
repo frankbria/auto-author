@@ -323,7 +323,7 @@ See [Security Settings](#security-settings) below.
 1. Open your book
 2. Use the chapter tabs (see [Chapter Tabs](chapter-tabs.md))
 3. Click between tabs to switch chapters
-4. Drag tabs to reorder them
+4. To reorder chapters, click "Edit TOC" on the book page: the tabs follow your table of contents
 5. Close tabs when done with a chapter
 
 #### Local Backup & Recovery

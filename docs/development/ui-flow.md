@@ -87,7 +87,7 @@ Auto-Author is a web application for AI-assisted book writing. The application g
 **Components**:
 - **ChapterTabs**: Vertical tab navigation
   - Keyboard shortcuts (Ctrl+1-9)
-  - Drag-and-drop reordering
+  - Follows the outline's order; chapters are reordered on the Edit TOC page
   - Status indicators
   - Context menu for status updates
 - **ChapterEditor**: Rich text editor

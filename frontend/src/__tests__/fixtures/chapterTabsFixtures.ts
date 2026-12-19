@@ -48,7 +48,6 @@ export const mockChapterTabsState = (overrides = {}) => ({
   },
   actions: {
     setActiveChapter: jest.fn(),
-    reorderTabs: jest.fn(),
     closeTab: jest.fn(),
     updateChapterStatus: jest.fn(),
     saveTabState: jest.fn(),

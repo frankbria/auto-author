@@ -551,27 +551,6 @@ describe('ChapterTab keyboard accessibility', () => {
       expect(mockOnSelect).toHaveBeenCalled();
     });
 
-    it('maintains accessibility when tab is dragging', async () => {
-      const user = userEvent.setup();
-      render(
-        <TestWrapper>
-          <ChapterTab
-            chapter={mockChapter}
-            isActive={false}
-            isDragging={true}
-            onSelect={mockOnSelect}
-            onClose={mockOnClose}
-          />
-        </TestWrapper>
-      );
-
-      const tabElement = screen.getByRole('button', { name: /open chapter test chapter/i });
-      await focusElement(tabElement);
-
-      await user.keyboard('{Enter}');
-
-      expect(mockOnSelect).toHaveBeenCalled();
-    });
   });
 
   describe('Orientation support', () => {

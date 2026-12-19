@@ -74,7 +74,6 @@ describe('ChapterTabs TOC Integration', () => {
       actions: {
         setActiveChapter: jest.fn(),
         openTab: jest.fn(),
-        reorderTabs: jest.fn(),
         closeTab: jest.fn(),
         updateChapterStatus: jest.fn(),
         saveTabState: jest.fn(),
@@ -107,7 +106,6 @@ describe('ChapterTabs TOC Integration', () => {
       },      actions: {
         setActiveChapter: jest.fn(),
         openTab: jest.fn(),
-        reorderTabs: jest.fn(),
         closeTab: jest.fn(),
         updateChapterStatus: jest.fn(),
         saveTabState: jest.fn(),
@@ -137,7 +135,6 @@ describe('ChapterTabs TOC Integration', () => {
       },      actions: {
         setActiveChapter: jest.fn(),
         openTab: jest.fn(),
-        reorderTabs: jest.fn(),
         closeTab: jest.fn(),
         updateChapterStatus: jest.fn(),
         saveTabState: jest.fn(),

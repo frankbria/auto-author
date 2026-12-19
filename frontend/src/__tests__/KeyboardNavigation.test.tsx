@@ -40,7 +40,6 @@ describe('Keyboard Navigation', () => {
       actions: {
         setActiveChapter: setActiveChapterMock,
         openTab: jest.fn(),
-        reorderTabs: jest.fn(),
         closeTab: jest.fn(),
         updateChapterStatus: jest.fn(),
         saveTabState: saveTabStateMock,
@@ -79,7 +78,6 @@ describe('Keyboard Navigation', () => {
       actions: {
         setActiveChapter: setActiveChapterMock,
         openTab: jest.fn(),
-        reorderTabs: jest.fn(),
         closeTab: jest.fn(),
         updateChapterStatus: jest.fn(),
         saveTabState: jest.fn(),
@@ -117,7 +115,6 @@ describe('Keyboard Navigation', () => {
       actions: {
         setActiveChapter: setActiveChapterMock,
         openTab: jest.fn(),
-        reorderTabs: jest.fn(),
         closeTab: jest.fn(),
         updateChapterStatus: jest.fn(),
         saveTabState: jest.fn(),
