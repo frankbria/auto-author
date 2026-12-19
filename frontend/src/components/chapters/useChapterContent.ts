@@ -599,6 +599,7 @@ export function useChapterContent({
     conflict,
     resolveConflict,
     lastSaved,
+    hasUnsavedChanges,
     isSaving,
     handleSave,
     hasBackup,

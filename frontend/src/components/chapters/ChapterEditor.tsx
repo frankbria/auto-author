@@ -77,6 +77,7 @@ export function ChapterEditor({
     conflict,
     resolveConflict,
     lastSaved,
+    hasUnsavedChanges,
     isSaving,
     handleSave,
     hasBackup,
@@ -472,9 +473,12 @@ export function ChapterEditor({
                 Saved {lastSaved.toLocaleTimeString()}
               </span>
             )}
-            {!isSaving && !error && !lastSaved && (
+            {/* Nothing saved in this visit. Text as it was loaded is saved
+                already (#1427); an empty chapter, or one with a backup on
+                offer above, gets no claim either way. */}
+            {!isSaving && !error && !lastSaved && (hasUnsavedChanges || (!!characters && !hasBackup)) && (
               <span className="text-xs text-muted-foreground">
-                Not saved yet
+                {hasUnsavedChanges ? 'Not saved yet' : 'Saved'}
               </span>
             )}
           </div>

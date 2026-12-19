@@ -3,6 +3,7 @@
 Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep that file small. Newest entries first (some dates appear out of order — entries were appended as work landed).
 
 ### 2026-12-19
+- **A reopened chapter no longer says "Not saved yet" (#1427)**: the editor said so whenever nothing had been saved in that visit. It now says "Saved" for text as it was loaded and "Not saved yet" only once there is unsaved text. An empty chapter, or one with an unsaved backup on offer, makes no claim.
 - **Opening a chapter no longer moves it to the bottom of the desktop list (#1425)**: `setActiveChapter` took a chapter being opened for the first time out of `tab_order` and put it at the end, and that order was saved. The list now follows the outline, including when the outline changes, until the writer drags a chapter; the saved tab state records that as `custom_order`. A list saved before this has no such mark and cannot be told from the fault, so it goes back to the outline's order once, and an order someone had dragged before needs dragging again. Only the list changes: outlines, text and exports never read it.
 - **Every dialog can be scrolled on a short screen (#1424)**: Create New Book was 800px tall with no scrolling, so at 360x560 a new user could not reach its button, and Delete Book hid its Cancel. `DialogContent` and `AlertDialogContent` now stop at 90% of the visible height and scroll, in place of a limit set on six dialogs one by one.
 
