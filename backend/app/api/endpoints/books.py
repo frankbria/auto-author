@@ -25,6 +25,7 @@ from app.db.database import (
     get_books_by_user,
     update_book, delete_book
 )
+from app.db.milestones import note_milestone
 from app.api.dependencies import (
     audit_after_commit, get_rate_limiter
 )
@@ -58,6 +59,8 @@ async def create_new_book(
             book_data=book_data,
             user_auth_id=current_user.get("auth_id")
         )
+
+        note_milestone(current_user["auth_id"], "book")
 
         # Log the book creation
         await audit_after_commit(

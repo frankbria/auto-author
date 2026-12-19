@@ -306,6 +306,7 @@ EXPECTED_RATE_LIMITED_ROUTES = {
     ("PATCH", "/api/v1/users/me"),
     ("DELETE", "/api/v1/users/me"),
     ("POST", "/api/v1/users/me/export/token"),
+    ("POST", "/api/v1/users/me/milestones"),
     ("POST", "/api/v1/users/me/avatar"),
     # export.py (mounted under /api/v1/books)
     ("GET", "/api/v1/books/{book_id}/export/pdf"),
@@ -338,7 +339,7 @@ EXPECTED_RATE_LIMITED_ROUTES = {
     ("POST", "/api/v1/books/{book_id}/chapters/{chapter_id}/enhance-transcription"),
 }
 
-assert len(EXPECTED_RATE_LIMITED_ROUTES) == 28
+assert len(EXPECTED_RATE_LIMITED_ROUTES) == 29
 
 
 class TestRateLimiterWiringCompleteness:

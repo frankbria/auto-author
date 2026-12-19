@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 EXPORTED_PROFILE_FIELDS = (
     "email", "first_name", "last_name", "display_name", "bio", "avatar_url",
     "preferences", "plan", "stripe_subscription_status", "created_at",
-    "updated_at", "terms_version", "terms_accepted_at",
+    "updated_at", "terms_version", "terms_accepted_at", "milestones",
 )
 
 # The resource types of audit rows whose target_id is an account's auth_id. Any

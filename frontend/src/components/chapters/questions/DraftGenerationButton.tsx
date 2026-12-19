@@ -15,7 +15,8 @@ import DOMPurify from 'dompurify';
 import { cn } from '@/lib/utils';
 import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { recheckTrialChapter } from '@/hooks/useChapterNeedsPro';
-import { UpgradeToProLink } from '../TrialChapterUsed';
+import { DraftText } from '../DraftText';
+import { UpgradeToProLink, useTrialNotice } from '../TrialChapterUsed';
 import { WRITING_STYLES, isWritingStyle } from '@/lib/constants/writing-styles';
 
 interface DraftGenerationButtonProps {
@@ -65,6 +66,8 @@ export function DraftGenerationButton({
   minimumResponses = 3,
   needsPro = false
 }: DraftGenerationButtonProps) {
+  const trialNoticeRef = useTrialNotice(bookId, chapterId);
+
   // Dialog state
   const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState<'options' | 'generating' | 'preview'>('options');
@@ -221,6 +224,7 @@ export function DraftGenerationButton({
   if (needsPro) {
     return (
       <div
+        ref={trialNoticeRef}
         className={cn("flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4", className)}
         data-slot="draft-generation"
       >
@@ -377,9 +381,9 @@ export function DraftGenerationButton({
 
               {/* Draft content */}
               <div className="border rounded-lg p-4 max-h-96 overflow-y-auto bg-muted/30">
-                <div
+                <DraftText
                   className="prose prose-sm max-w-none dark:prose-invert"
-                  dangerouslySetInnerHTML={{ __html: sanitizedDraft || '' }}
+                  html={sanitizedDraft || ''}
                 />
               </div>
 

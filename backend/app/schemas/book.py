@@ -317,6 +317,8 @@ class ChapterContentUpdate(BaseModel):
     # even as null (never saved), the save only lands if the chapter is still
     # at that value; otherwise 409.
     expected_last_modified: Optional[str] = None
+    # An AI draft was put in the chapter since its last save (#1385).
+    has_new_draft: bool = False
 
 
 class TabStateRequest(BaseModel):

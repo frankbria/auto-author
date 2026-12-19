@@ -8,11 +8,13 @@ export const metadata = {
   description: 'How Auto Author collects, uses, and protects your data.',
 };
 
-// Counsel signed off on this copy (#791). References the account-deletion /
+// Counsel signed off on this copy (#791), except the progress milestones text in
+// sections 2, 3 and 8 (#1385): the owner approved its wording on 2026-12-19 and
+// nobody legal has read it. What is recorded must match it (app/db/milestones.py). References the account-deletion /
 // cascade-delete path (#179) and the 18-month deactivated record (#954):
 // deleting your account deletes your books at once and keeps the account and
 // billing record.
-const LAST_UPDATED = 'November 26, 2026';
+const LAST_UPDATED = 'December 19, 2026';
 
 export default function PrivacyPage() {
   return (
@@ -71,6 +73,12 @@ export default function PrivacyPage() {
                 <strong>Usage data</strong> — basic technical and diagnostic
                 information needed to operate and secure the Service.
               </li>
+              <li>
+                <strong>Progress milestones</strong> — the dates on which you
+                first created a book, saw and used an AI draft, reached a limit
+                of the free trial (and which one), and started a checkout, if
+                these happen in your first 30 days.
+              </li>
             </ul>
           </section>
 
@@ -96,8 +104,10 @@ export default function PrivacyPage() {
               <li>
                 <strong>Legitimate interests</strong> — to keep the Service
                 secure, prevent abuse, keep the audit log described below,
-                diagnose errors, and handle complaints and payment disputes
-                after an account is closed (section 8).
+                diagnose errors, handle complaints and payment disputes after
+                an account is closed (section 8), and count how many people
+                reach each step from sign-up to payment, so that we can improve
+                the Service.
               </li>
               <li>
                 <strong>Legal obligation</strong> — to keep billing and tax
@@ -256,6 +266,10 @@ export default function PrivacyPage() {
               contacting us using the details below. You can sign up again with
               the same email address at any time; a new account is not connected
               to the old record.
+            </p>
+            <p className="mt-3">
+              Progress milestones are deleted 180 days after you sign up, or at
+              once if you delete your account.
             </p>
             <p className="mt-3">
               Deleting your account also cancels any active subscription.

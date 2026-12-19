@@ -207,6 +207,7 @@ async def lifespan(app: FastAPI):
     from app.db.audit_log import ensure_audit_log_indexes
     from app.db.base import get_database
     from app.db.indexing_strategy import ChapterTabIndexManager
+    from app.db.milestones import purge_old_milestones, start_recording
     from app.db.questions import ensure_question_indexes
     from app.db.usage import ensure_usage_indexes
     from app.db.user import (
@@ -283,6 +284,14 @@ async def lifespan(app: FastAPI):
             logger.error("Marking existing accounts as verified failed", exc_info=True)
             report_failure("startup-verify-accounts", error)
 
+        # Progress milestones, for accounts made from now on (#1385). Never fatal:
+        # until this has worked, none are recorded.
+        try:
+            await start_recording()
+        except Exception as error:
+            logger.error("Progress milestones are not being recorded", exc_info=True)
+            report_failure("startup-milestones", error)
+
         # Books stored before #754 may hold duplicate chapter ids (#885). Never fatal.
         try:
             repaired = await repair_duplicate_chapter_ids()
@@ -315,6 +324,12 @@ async def lifespan(app: FastAPI):
             except Exception as error:
                 logger.error("Finishing stranded identity erasures failed", exc_info=True)
                 report_failure("stranded-identities", error)
+            try:
+                await purge_old_milestones()
+            except Exception as error:
+                # Milestones past their 180 days are still held (#1385).
+                logger.error("Deleting old progress milestones failed", exc_info=True)
+                report_failure("purge-milestones", error)
             await asyncio.sleep(24 * 60 * 60)
 
     purge_task = asyncio.create_task(purge_daily())

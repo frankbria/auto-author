@@ -24,6 +24,7 @@ import {
   isChapterConflict,
   isChapterTooLarge,
   keepDroppedChapterText,
+  noteDraftUsed,
   reportSaveFailure,
   saveSucceeded,
   PendingChapterEdit,
@@ -267,6 +268,7 @@ export function useChapterContent({
     if (draft?.key !== loaded.key) return;
     // Appended, not inserted at the cursor: setContent left none the writer chose.
     editor.commands.insertContentAt(editor.state.doc.content.size, draft.html);
+    noteDraftUsed(bookId, chapterId, draft.html);
     unsavedRef.current = { bookId, chapterId, content: editor.getHTML() };
     setAutoSavePending(true);
     setHasUnsavedChanges(true);
@@ -559,6 +561,7 @@ export function useChapterContent({
       setOlderBackup(null);
       try {
         editor.commands.setContent(backup.content);
+        if (backup.hasNewDraft) noteDraftUsed(bookId, chapterId, backup.content);
         setAutoSavePending(true); // Trigger auto-save of recovered content
         setHasUnsavedChanges(true);
         noteBackupWrite();
@@ -587,6 +590,7 @@ export function useChapterContent({
     }
     // Insert the draft at the current cursor position
     editor.chain().focus().insertContent(draft).run();
+    noteDraftUsed(bookId, chapterId, draft);
     setAutoSavePending(true);
   };
 

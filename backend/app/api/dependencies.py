@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timezone
 
 from app.db.database import create_audit_log
+from app.db.milestones import note_trial_limit
 from app.db.usage import increment_usage, refund_usage
 from app.services.ai_service import model_call_may_be_billed
 from app.core.config import settings, is_production_env
@@ -267,6 +268,8 @@ def get_ai_usage_quota():
                         "AI quota exceeded: subject=%s path=%s period=%s limit=%s count=%s",
                         user_id, path, period, limit, count,
                     )
+                    if period == "trial":  # the day and month windows reset
+                        note_trial_limit(current_user, "allowance")
                     raise HTTPException(
                         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                         detail=_quota_exceeded_detail(plan, limit, period),
@@ -315,7 +318,10 @@ def get_entitlement_checker(feature: str):
 
         plan = current_user.get("plan")
         if not is_feature_allowed(plan, feature):
-            from app.core.entitlements import TRIAL_DENIAL_MESSAGES
+            from app.core.entitlements import EXPORT_FEATURE, TRIAL_DENIAL_MESSAGES
+
+            if feature == EXPORT_FEATURE:
+                note_trial_limit(current_user, "export")
 
             # Free is denied only what the trial leaves out: say so, and what
             # Pro adds. A restricted or unknown plan gets the generic text.

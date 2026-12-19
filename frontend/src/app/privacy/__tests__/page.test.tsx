@@ -15,7 +15,7 @@ describe('Privacy Policy page', () => {
   it('documents the account-deletion / cascade-delete path (#179) via the profile page', () => {
     render(<PrivacyPage />);
     // Must tell users how to delete their data and that it cascades to books.
-    expect(screen.getByText(/delete your account/i)).toBeInTheDocument();
+    expect(screen.getByText(/delete your account at any time/i)).toBeInTheDocument();
     const profileLink = screen.getByRole('link', { name: /profile/i });
     expect(profileLink).toHaveAttribute('href', '/profile');
   });
@@ -124,6 +124,20 @@ describe('Privacy Policy page', () => {
     );
     expect(rights).toHaveTextContent(/someone else acted on your account[^.]*not who or from where/i);
     expect(rights).not.toHaveTextContent(/activity and security logs, or payment records/i);
+  });
+
+  it('carries the owner-approved progress milestones wording, word for word (#1385)', () => {
+    render(<PrivacyPage />);
+    expect(section(/information we collect/i)).toHaveTextContent(
+      'Progress milestones — the dates on which you first created a book, saw and used an AI draft, reached a limit of the free trial (and which one), and started a checkout, if these happen in your first 30 days.'
+    );
+    expect(section(/lawful bas/i)).toHaveTextContent(
+      'count how many people reach each step from sign-up to payment, so that we can improve the Service.'
+    );
+    expect(section(/data retention and deletion/i)).toHaveTextContent(
+      'Progress milestones are deleted 180 days after you sign up, or at once if you delete your account.'
+    );
+    expect(screen.getByText('Last updated: December 19, 2026')).toBeInTheDocument();
   });
 
   it('says billing records stay with the payment processor after deletion (#784)', () => {
