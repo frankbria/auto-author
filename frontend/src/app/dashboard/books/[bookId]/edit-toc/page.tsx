@@ -485,13 +485,13 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
         onDragLeave={handleDragLeave}
         onDrop={(e) => handleDrop(e, chapter.id)}
       >
-        <div className="bg-muted p-3 rounded-t-lg flex items-center justify-between">
-          <div className="flex items-center gap-2 flex-1">
+        <div className="bg-muted p-3 rounded-t-lg flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 flex-1">
             <input
               type="text"
               value={chapter.title}
               onChange={(e) => updateChapter(chapter.id, 'title', e.target.value)}
-              className="bg-muted border-none focus:ring-1 focus:ring-indigo-500 outline-hidden text-foreground font-medium flex-1"
+              className="bg-muted border-none focus:ring-1 focus:ring-indigo-500 outline-hidden text-foreground font-medium min-w-0 flex-1"
             />
             {chapter.status && (
               <ChapterStatusIndicator
@@ -501,7 +501,7 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
               />
             )}
           </div>
-          <div className="flex items-center space-x-2">
+          <div className="flex shrink-0 items-center space-x-2">
             <button
               onClick={() => addSubchapter(chapter.id)}
               className="text-muted-foreground hover:text-indigo-700 dark:hover:text-indigo-400 p-1"
@@ -590,7 +590,7 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
         </button>
       </div>
 
-      <div className="bg-muted border border-border rounded-lg p-6">
+      <div className="bg-muted border border-border rounded-lg p-3 sm:p-6">
         <div className="space-y-3">
           {toc.map(chapter => (
             <div key={chapter.id}>

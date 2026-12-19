@@ -32,20 +32,21 @@ export function MobileChapterTabs({
         <SelectTrigger className="w-full">
           <SelectValue placeholder="Select a chapter">
             {activeChapter && (
-              <div className="flex items-center gap-2">
-                <div className={cn("w-2 h-2 rounded-full", getStatusColor(activeChapter.status))} />
+              <div className="flex min-w-0 items-center gap-2">
+                <div className={cn("w-2 h-2 shrink-0 rounded-full", getStatusColor(activeChapter.status))} />
                 <span className="truncate">{activeChapter.title}</span>
               </div>
             )}
           </SelectValue>
         </SelectTrigger>
-        <SelectContent>
+        {/* popper: as wide as the button, where the default grows with the longest title (#1426). */}
+        <SelectContent position="popper" className="w-(--radix-select-trigger-width)">
           {chapters.map((chapter) => (
-            <SelectItem key={chapter.id} value={chapter.id}>
-              <div className="flex items-center gap-2 w-full">
-                <div className={cn("w-2 h-2 rounded-full", getStatusColor(chapter.status))} />
-                <span className="truncate">{chapter.title}</span>
-                <span className="text-xs text-muted-foreground ml-auto">
+            <SelectItem key={chapter.id} value={chapter.id} className="min-h-11 *:[span]:last:min-w-0 *:[span]:last:flex-1">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <div className={cn("w-2 h-2 shrink-0 rounded-full", getStatusColor(chapter.status))} />
+                <span className="min-w-0 break-words">{chapter.title}</span>
+                <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                   {chapter.word_count}w
                 </span>
               </div>
