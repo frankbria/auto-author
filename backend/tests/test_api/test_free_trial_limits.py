@@ -17,6 +17,7 @@ import pytest
 from fastapi import HTTPException
 
 import app.api.dependencies as deps
+from app.api.trial_chapter import claim_trial_draft_chapter
 from app.core.entitlements import TRIAL_DENIAL_MESSAGES
 from app.db.usage import increment_usage
 from tests.yield_dependencies import completes
@@ -147,10 +148,10 @@ async def _drafted(auth_id):
 async def test_first_drafted_chapter_is_the_trial_chapter(reinit_db):
     user = await _seed_user("draft-1")
     with trial():
-        await deps.claim_trial_draft_chapter(user, "b1", "ch1")
-        await deps.claim_trial_draft_chapter(user, "b1", "ch1")  # redraft: fine
+        await claim_trial_draft_chapter(user, "b1", "ch1")
+        await claim_trial_draft_chapter(user, "b1", "ch1")  # redraft: fine
         with pytest.raises(HTTPException) as exc:
-            await deps.claim_trial_draft_chapter(user, "b1", "ch2")
+            await claim_trial_draft_chapter(user, "b1", "ch2")
 
     assert exc.value.status_code == 402
     assert exc.value.detail["error"] == TRIAL_DENIAL_MESSAGES["generate_draft"]
@@ -161,18 +162,18 @@ async def test_first_drafted_chapter_is_the_trial_chapter(reinit_db):
 async def test_the_same_chapter_id_in_another_book_is_another_chapter(reinit_db):
     user = await _seed_user("draft-2")
     with trial():
-        await deps.claim_trial_draft_chapter(user, "b1", "ch1")
+        await claim_trial_draft_chapter(user, "b1", "ch1")
         with pytest.raises(HTTPException):
-            await deps.claim_trial_draft_chapter(user, "b2", "ch1")
+            await claim_trial_draft_chapter(user, "b2", "ch1")
 
 
 async def test_draft_cap_is_configurable(reinit_db):
     user = await _seed_user("draft-3")
     with trial(AI_QUOTA_FREE_DRAFT_CHAPTERS=2):
-        await deps.claim_trial_draft_chapter(user, "b1", "ch1")
-        await deps.claim_trial_draft_chapter(user, "b1", "ch2")
+        await claim_trial_draft_chapter(user, "b1", "ch1")
+        await claim_trial_draft_chapter(user, "b1", "ch2")
         with pytest.raises(HTTPException):
-            await deps.claim_trial_draft_chapter(user, "b1", "ch3")
+            await claim_trial_draft_chapter(user, "b1", "ch3")
     assert sorted(await _drafted("draft-3")) == ["b1:ch1", "b1:ch2"]
 
 
@@ -182,7 +183,7 @@ async def test_concurrent_drafts_cannot_both_take_the_last_slot(reinit_db):
     user = await _seed_user("draft-4")
     with trial():
         results = await asyncio.gather(
-            *(deps.claim_trial_draft_chapter(user, "b1", f"ch{i}") for i in range(5)),
+            *(claim_trial_draft_chapter(user, "b1", f"ch{i}") for i in range(5)),
             return_exceptions=True,
         )
     assert sum(not isinstance(r, Exception) for r in results) == 1
@@ -202,7 +203,7 @@ async def test_draft_cap_skipped(reinit_db, plan, overrides):
     user = await _seed_user(f"draft-skip-{plan}", plan=plan)
     with trial(**overrides):
         for chapter in ("ch1", "ch2", "ch3"):
-            await deps.claim_trial_draft_chapter(user, "b1", chapter)
+            await claim_trial_draft_chapter(user, "b1", chapter)
     assert await _drafted(user["auth_id"]) == []
 
 
@@ -211,7 +212,7 @@ async def test_draft_cap_skips_the_staging_e2e_account(reinit_db):
     with trial(E2E_EXEMPT_EMAILS="e2e@example.com"), \
          patch.object(deps, "is_production_env", return_value=False):
         for chapter in ("ch1", "ch2"):
-            await deps.claim_trial_draft_chapter(user, "b1", chapter)
+            await claim_trial_draft_chapter(user, "b1", chapter)
 
 
 # --- The draft endpoint uses the cap after its own checks -------------------

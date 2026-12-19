@@ -14,6 +14,8 @@ import { createProgressTracker } from '@/lib/loading';
 import DOMPurify from 'dompurify';
 import { cn } from '@/lib/utils';
 import { useUserPreferences } from '@/hooks/useUserPreferences';
+import { recheckTrialChapter } from '@/hooks/useChapterNeedsPro';
+import { UpgradeToProLink } from '../TrialChapterUsed';
 import { WRITING_STYLES, isWritingStyle } from '@/lib/constants/writing-styles';
 
 interface DraftGenerationButtonProps {
@@ -26,6 +28,8 @@ interface DraftGenerationButtonProps {
   onSwitchToEditor?: () => void;
   className?: string;
   minimumResponses?: number;
+  /** The free trial was used on another chapter (#1418). */
+  needsPro?: boolean;
 }
 
 const TARGET_LENGTHS = [
@@ -58,7 +62,8 @@ export function DraftGenerationButton({
   onDraftGenerated,
   onSwitchToEditor,
   className,
-  minimumResponses = 3
+  minimumResponses = 3,
+  needsPro = false
 }: DraftGenerationButtonProps) {
   // Dialog state
   const [isOpen, setIsOpen] = useState(false);
@@ -184,6 +189,7 @@ export function DraftGenerationButton({
       setStep('options');
     } finally {
       setIsGenerating(false);
+      recheckTrialChapter();
     }
   };
 
@@ -211,6 +217,18 @@ export function DraftGenerationButton({
     setSuggestions([]);
     setError(null);
   };
+
+  if (needsPro) {
+    return (
+      <div
+        className={cn("flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4", className)}
+        data-slot="draft-generation"
+      >
+        <p className="text-sm text-foreground">Your answers are saved. Drafting this chapter needs Pro.</p>
+        <UpgradeToProLink />
+      </div>
+    );
+  }
 
   return (
     <>

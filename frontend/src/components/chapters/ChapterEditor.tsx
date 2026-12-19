@@ -32,6 +32,7 @@ import {
 import { EditorToolbar } from './EditorToolbar';
 import { DraftGenerator } from './DraftGenerator';
 import { InterviewPointer } from './InterviewPointer';
+import { useChapterNeedsPro } from '@/hooks/useChapterNeedsPro';
 import { StyleTransformer } from './StyleTransformer';
 import { ContentEnhancer } from './ContentEnhancer';
 import { VoiceEnhancer } from './VoiceEnhancer';
@@ -134,6 +135,8 @@ export function ChapterEditor({
 
   const router = useRouter();
   const questionsTabRef = useRef<HTMLButtonElement>(null);
+  const editorTabRef = useRef<HTMLButtonElement>(null);
+  const needsPro = useChapterNeedsPro(bookId, chapterId);
 
   // useEditor does not re-render on transactions, so a count read straight off
   // the editor in render froze at the first keystroke (#855).
@@ -315,6 +318,7 @@ export function ChapterEditor({
             Interview Questions
           </TabsTrigger>
           <TabsTrigger
+            ref={editorTabRef}
             value="editor"
             data-testid="chapter-tab"
             data-tab="draft"
@@ -330,7 +334,11 @@ export function ChapterEditor({
             chapterId={chapterId}
             chapterTitle={chapterTitle}
             onDraftGenerated={handleDraftGenerated}
-            onSwitchToEditor={() => handleViewChange('editor')}
+            needsPro={needsPro}
+            onSwitchToEditor={() => {
+              handleViewChange('editor');
+              if (needsPro) editorTabRef.current?.focus(); // "Write it myself" is about to go
+            }}
           />
         </TabsContent>
 
@@ -353,6 +361,7 @@ export function ChapterEditor({
           chapterId={chapterId}
           chapterTitle={chapterTitle}
           onDraftGenerated={handleDraftGenerated}
+          needsPro={needsPro === true}
         />
 
         {/* AI Style Transformer (#58) */}
@@ -405,13 +414,15 @@ export function ChapterEditor({
       </div>
       )}
 
-      <InterviewPointer
-        empty={!!editor?.isEmpty && !loadFailed && !conflict && !hasBackup}
-        onOpen={() => {
-          handleViewChange('questions');
-          questionsTabRef.current?.focus(); // the button is about to go
-        }}
-      />
+      {needsPro === false && (
+        <InterviewPointer
+          empty={!!editor?.isEmpty && !loadFailed && !conflict && !hasBackup}
+          onOpen={() => {
+            handleViewChange('questions');
+            questionsTabRef.current?.focus(); // the button is about to go
+          }}
+        />
+      )}
 
       {/* Editor Content */}
       <div className="flex-1 p-4 bg-white overflow-auto">

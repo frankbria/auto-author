@@ -7,7 +7,6 @@ import re
 from datetime import datetime, timezone
 
 from app.db.database import create_audit_log
-from app.db.trial_draft import claim_chapter, release_chapter
 from app.db.usage import increment_usage, refund_usage
 from app.services.ai_service import model_call_may_be_billed
 from app.core.config import settings, is_production_env
@@ -330,61 +329,6 @@ def get_entitlement_checker(feature: str):
             )
 
     return check_entitlement
-
-
-async def claim_trial_draft_chapter(
-    current_user: Dict, book_id: str, chapter_id: str
-) -> Optional[str]:
-    """Hold a free trial to AI drafts for one chapter (owner decision 2026-10-28).
-
-    The first chapter a free account drafts is recorded on the user; a draft for
-    any other chapter is refused with 402 and an upgrade message. Redrafting a
-    recorded chapter is allowed (the trial's AI allowance still meters it).
-    Returns this request's hold, for ``release_trial_draft_chapter``; see
-    ``app.db.trial_draft``.
-
-    Called by the draft endpoint once ownership and the request are checked.
-    Skipped, returning None, like the entitlement gate: BYPASS_AUTH,
-    PLAN_ENFORCEMENT_ENABLED off, and the staging E2E account. Paid plans have
-    no cap.
-    """
-    from app.core.entitlements import (
-        DEFAULT_PLAN, TRIAL_DENIAL_MESSAGES, draft_chapter_cap_for_plan,
-    )
-    from app.utils.error_handlers import handle_entitlement_denied
-
-    if settings.BYPASS_AUTH or not settings.PLAN_ENFORCEMENT_ENABLED:
-        return None
-    if _is_exempt_e2e_user(current_user):
-        return None
-    plan = current_user.get("plan") or DEFAULT_PLAN
-    cap = draft_chapter_cap_for_plan(plan)
-    if cap <= 0:
-        return None
-
-    hold = await claim_chapter(current_user["auth_id"], f"{book_id}:{chapter_id}", cap)
-    if hold is None:
-        raise handle_entitlement_denied(
-            feature="generate_draft",
-            plan=plan,
-            message=TRIAL_DENIAL_MESSAGES["generate_draft"],
-        )
-    return hold
-
-
-async def release_trial_draft_chapter(
-    current_user: Dict, book_id: str, chapter_id: str, hold: Optional[str]
-) -> None:
-    """Let the trial choose again after an outage on our side refused its draft
-    (#1413). A failure is reported, not raised: the user needs to hear about the
-    outage, and keeping the chapter is the safe way to be wrong."""
-    if hold is None:
-        return
-    try:
-        await release_chapter(current_user["auth_id"], f"{book_id}:{chapter_id}", hold)
-    except Exception as error:
-        logger.error("Could not release a trial draft chapter", exc_info=True)
-        report_failure("trial-draft-release", error)
 
 
 async def audit_request(

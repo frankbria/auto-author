@@ -17,6 +17,7 @@ import openai
 import pytest
 
 import app.api.dependencies as deps
+import app.api.trial_chapter as trial
 from app.db import base
 from app.db.user import user_key
 from app.services.ai_service import ai_service
@@ -392,8 +393,8 @@ async def test_a_release_that_fails_keeps_the_chapter_and_still_reports_the_outa
     async def fails(*_):
         raise ConnectionError("database went away")
 
-    monkeypatch.setattr(deps, "release_chapter", fails)
-    monkeypatch.setattr(deps, "report_failure", lambda kind, *_: reported.append(kind))
+    monkeypatch.setattr(trial, "release_chapter", fails)
+    monkeypatch.setattr(trial, "report_failure", lambda kind, *_: reported.append(kind))
 
     response = await _draft(api, book, "ch1")
 

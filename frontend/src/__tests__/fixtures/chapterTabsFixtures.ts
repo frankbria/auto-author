@@ -103,6 +103,10 @@ export const setupTestEnvironment = () => {
   if (!jest.isMockFunction(bookClient.getChapterContent) && typeof bookClient.getChapterContent === 'function') {
     jest.spyOn(bookClient, 'getChapterContent').mockResolvedValue({ content: '<p>Chapter text.</p>' } as never);
   }
+  // The editor also asks whether the trial covers the chapter (#1418).
+  if (!jest.isMockFunction(bookClient.chapterNeedsPro) && typeof bookClient.chapterNeedsPro === 'function') {
+    jest.spyOn(bookClient, 'chapterNeedsPro').mockResolvedValue(false);
+  }
 };
 
 describe('chapterTabsFixtures', () => {

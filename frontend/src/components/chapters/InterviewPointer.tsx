@@ -5,7 +5,7 @@ import { useState } from 'react';
  * that leads to a first draft (#1409).
  *
  * Decided once, when the editor view opens: going on the first keystroke would
- * move the text under the cursor.
+ * move the text under the cursor. Not rendered where the questions need Pro (#1418).
  */
 export function InterviewPointer({ empty, onOpen }: { empty: boolean; onOpen: () => void }) {
   const [shown] = useState(empty);
