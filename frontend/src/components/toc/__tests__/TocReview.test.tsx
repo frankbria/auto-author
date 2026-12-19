@@ -56,33 +56,47 @@ describe('TocReview Accept button loading state', () => {
   });
 });
 
-describe('TocReview replace warning (#753)', () => {
-  const render_ = (replaces_drafts?: number) =>
+describe('TocReview replace warning (#753, #1430)', () => {
+  const warning = (replaced: Partial<TocGenerationResult>) => {
     render(
-      <TocReview
-        tocResult={{ ...tocResult, replaces_drafts }}
-        onAccept={jest.fn()}
-        onRegenerate={jest.fn()}
-        isLoading={false}
-      />
+      <TocReview tocResult={{ ...tocResult, ...replaced }} onAccept={jest.fn()} onRegenerate={jest.fn()} isLoading={false} />
     );
+    return screen.queryByRole('alert');
+  };
 
-  it('explains that accepting replaces existing chapter drafts', () => {
-    render_(3);
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent(/replaces your current table of contents/i);
-    expect(alert).toHaveTextContent(/3 chapters with written content/i);
+  it('counts the written chapters and the answers, and says both are deleted for good', () => {
+    const alert = warning({ replaces_chapters: 5, replaces_drafts: 3, replaces_answers: 12 });
+    expect(alert).toHaveTextContent('Accepting this replaces every chapter in your book.');
+    expect(alert).toHaveTextContent('It permanently deletes the text of 3 chapters and 12 interview answers.');
+    expect(alert).toHaveTextContent(/nothing has changed yet/i);
   });
 
-  it('uses the singular for one draft', () => {
-    render_(1);
-    expect(screen.getByRole('alert')).toHaveTextContent(/1 chapter with written content/i);
+  it('counts one of each in the singular', () => {
+    expect(warning({ replaces_chapters: 1, replaces_drafts: 1, replaces_answers: 1 }))
+      .toHaveTextContent('It permanently deletes the text of 1 chapter and 1 interview answer.');
   });
 
-  it.each([0, undefined])('shows no warning when nothing would be lost (%s)', (n) => {
-    render_(n);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  it('names only what there is', () => {
+    expect(warning({ replaces_chapters: 1, replaces_drafts: 0, replaces_answers: 2 }))
+      .toHaveTextContent('It permanently deletes 2 interview answers.');
   });
+
+  it('says there may be answers when they could not be counted', () => {
+    expect(warning({ replaces_chapters: 2, replaces_drafts: 1, replaces_answers: null }))
+      .toHaveTextContent('It permanently deletes the text of 1 chapter and any interview answers you have given.');
+  });
+
+  it('warns about chapters that hold only a title and description', () => {
+    const alert = warning({ replaces_chapters: 2, replaces_drafts: 0, replaces_answers: 0 });
+    expect(alert).toHaveTextContent('Accepting this replaces every chapter in your book.');
+    expect(alert).toHaveTextContent('Their titles and descriptions will be lost.');
+    expect(alert).not.toHaveTextContent(/permanently deletes/);
+  });
+
+  it.each([{ replaces_chapters: 0, replaces_drafts: 0, replaces_answers: 0 }, {}])(
+    'shows no warning for a book with no chapters (%j)',
+    (nothing) => expect(warning(nothing)).not.toBeInTheDocument()
+  );
 });
 
 describe('TocReview structure rendering', () => {

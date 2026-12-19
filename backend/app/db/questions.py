@@ -541,6 +541,25 @@ async def get_chapter_question_progress(
     )
 
 
+async def count_answers_for_chapters(
+    book_id: str,
+    chapter_ids: Iterable[str],
+    user_id: str,
+) -> int:
+    """Count the answers ``delete_questions_for_chapters`` would delete (#1430)."""
+    questions_collection = await get_collection("questions")
+    scope = {"book_id": book_id, "user_id": user_id, "chapter_id": {"$in": list(chapter_ids)}}
+    question_ids = [
+        str(q["_id"])
+        for q in await questions_collection.find(scope, {"_id": 1}).to_list(length=None)
+    ]
+    if not question_ids:
+        return 0
+    return await (await get_collection("question_responses")).count_documents(
+        {"question_id": {"$in": question_ids}}
+    )
+
+
 async def delete_questions_for_chapters(
     book_id: str,
     chapter_ids: Iterable[str],

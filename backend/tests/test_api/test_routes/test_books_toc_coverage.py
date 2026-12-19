@@ -817,3 +817,97 @@ class TestUpdateToc:
 
         for field in ("total_chapters", "estimated_pages", "structure_notes"):
             assert put_body["toc"][field] == get_body["toc"][field], field
+
+
+class TestWhatAcceptingAnOutlineReplaces:
+    """The proposal says what accepting it deletes: every chapter, with its
+    writing and its interview answers (#1430)."""
+
+    async def _generate(self, api, book_id):
+        with patch(AI_PATCH_TARGET, new=AsyncMock(return_value=MOCK_TOC_RESULT)):
+            resp = await api.post(
+                f"/api/v1/books/{book_id}/generate-toc",
+                json={"question_responses": [{"question": "Q", "answer": "A"}]},
+            )
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    async def _book_with_answers(self, api):
+        """Two chapters added by hand, one nested, with no text; three answers."""
+        import app.db.base as base
+        from bson import ObjectId
+
+        book_id = await _create_book(api)
+        await _set_summary(api, book_id)
+        saved = await api.put(
+            f"/api/v1/books/{book_id}/toc",
+            json={"toc": {"chapters": [
+                {"title": "Mine", "subchapters": [{"title": "Nested"}]}
+            ]}},
+        )
+        assert saved.status_code == 200, saved.text
+        chapter = saved.json()["toc"]["chapters"][0]
+        owner = (await base.books_collection.find_one({"_id": ObjectId(book_id)}))["owner_id"]
+        questions = await base.get_collection("questions")
+        responses = await base.get_collection("question_responses")
+        answered = [(chapter["id"], owner), (chapter["id"], owner),
+                    (chapter["subchapters"][0]["id"], owner)]
+        # Not this writer's, and not a chapter of this outline: neither is counted.
+        for chapter_id, user in [*answered, (chapter["id"], "someone-else"), ("gone", owner)]:
+            question = await questions.insert_one(
+                {"book_id": book_id, "chapter_id": chapter_id, "user_id": user, "question_text": "Why?"}
+            )
+            await responses.insert_one(
+                {"question_id": str(question.inserted_id), "user_id": user,
+                 "response_text": "Because.", "status": "draft"}
+            )
+        # A question nobody answered is not an answer.
+        await questions.insert_one(
+            {"book_id": book_id, "chapter_id": chapter["id"], "user_id": owner, "question_text": "And?"}
+        )
+        return book_id, owner, responses
+
+    @pytest.mark.asyncio
+    async def test_counts_the_chapters_and_answers_that_accepting_deletes(self, auth_client_factory):
+        api = await auth_client_factory()
+        book_id, owner, responses = await self._book_with_answers(api)
+
+        proposal = await self._generate(api, book_id)
+
+        assert proposal["replaces_chapters"] == 2
+        assert proposal["replaces_drafts"] == 0
+        assert proposal["replaces_answers"] == 3
+
+        # The number is what accepting really deletes.
+        before = await responses.count_documents({"user_id": owner})
+        accepted = await api.put(
+            f"/api/v1/books/{book_id}/toc",
+            json={"toc": {**proposal["toc"], "expected_version": proposal["base_version"]}},
+        )
+        assert accepted.status_code == 200, accepted.text
+        assert before - await responses.count_documents({"user_id": owner}) == 3
+
+    @pytest.mark.asyncio
+    async def test_a_book_without_chapters_replaces_nothing(self, auth_client_factory):
+        api = await auth_client_factory()
+        book_id = await _create_book(api)
+        await _set_summary(api, book_id)
+
+        proposal = await self._generate(api, book_id)
+
+        assert [proposal[f"replaces_{what}"] for what in ("chapters", "drafts", "answers")] == [0, 0, 0]
+
+    @pytest.mark.asyncio
+    async def test_answers_that_cannot_be_counted_do_not_lose_the_outline(self, auth_client_factory):
+        """The user has spent an AI request on it, so it comes back all the same."""
+        api = await auth_client_factory()
+        book_id, _, _ = await self._book_with_answers(api)
+
+        with patch(
+            "app.api.endpoints.book_toc.count_answers_for_chapters",
+            new=AsyncMock(side_effect=RuntimeError("database went away")),
+        ):
+            proposal = await self._generate(api, book_id)
+
+        assert proposal["replaces_answers"] is None
+        assert proposal["replaces_chapters"] == 2
