@@ -56,6 +56,29 @@ describe('BookSummaryPage — readiness gate (#218)', () => {
     expect(document.body).not.toHaveTextContent(/orphan|sorcerer|characters? or|key themes or characters/i);
   });
 
+  it('opens without an error, and shows it once the text has been cleared (#1420)', async () => {
+    await renderPage();
+    const field = screen.getByLabelText('Book Summary');
+    const error = () => screen.queryByText('Please provide a summary of your book.');
+
+    expect(error()).not.toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'false');
+    expect(field).toHaveAttribute('aria-describedby', 'summary-help');
+    expect(screen.getByText(`0 / ${SUMMARY_MIN_WORDS} words`)).toBeInTheDocument();
+    expect(submitButton()).toBeDisabled();
+
+    typeSummary('A');
+    typeSummary('');
+    expect(error()).toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('still says what a saved summary is short of, untouched', async () => {
+    mockClient.getBookSummary.mockResolvedValue({ summary: 'Too short.', summary_history: [] } as never);
+    await renderPage();
+    expect(await screen.findByText('Summary must be at least 30 words (currently 2).')).toBeInTheDocument();
+  });
+
   it('blocks submit for a summary that clears 150 chars but not 30 words', async () => {
     await renderPage();
     // 10 long words = 169 chars: passes the char minimum, fails the word minimum.
