@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -16,7 +15,6 @@ interface TabBarProps {
   activeChapterId: string | null;
   tabOrder: string[];
   onTabSelect: (chapterId: string) => void;
-  onTabReorder: (sourceIndex: number, destinationIndex: number) => void;
   onTabClose: (chapterId: string) => void;
   orientation?: 'horizontal' | 'vertical';
   'data-testid'?: string;
@@ -27,7 +25,6 @@ export function TabBar({
   activeChapterId,
   tabOrder,
   onTabSelect,
-  onTabReorder,
   onTabClose,
   orientation = 'vertical',
   'data-testid': testId
@@ -76,7 +73,7 @@ export function TabBar({
   useEffect(() => {
     if (!activeChapterId || !scrollAreaRef.current) return;
 
-    const activeTab = scrollAreaRef.current.querySelector(`[data-rfd-draggable-id="${activeChapterId}"]`);
+    const activeTab = scrollAreaRef.current.querySelector(`[data-chapter-id="${activeChapterId}"]`);
     if (activeTab && typeof HTMLElement !== 'undefined' && activeTab instanceof HTMLElement) {
       try {
         activeTab.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -100,11 +97,6 @@ export function TabBar({
       return () => viewport.removeEventListener('scroll', handleScroll);
     }
   }, []);
-
-  const handleDragEnd = (result: DropResult) => {
-    if (!result.destination) return;
-    onTabReorder(result.source.index, result.destination.index);
-  };
 
   const orderedChapters = tabOrder
     .map(id => chapters.find(ch => ch.id === id))
@@ -150,44 +142,20 @@ export function TabBar({
         ref={scrollAreaRef}
         data-testid="tabs-scroll-container"
       >
-        <DragDropContext onDragEnd={handleDragEnd}>
-          <Droppable
-            droppableId="chapter-tabs"
-            direction={orientation === 'vertical' ? "vertical" : "horizontal"}
-          >
-            {(provided) => (
-              <div
-                {...provided.droppableProps}
-                ref={provided.innerRef}
-                // py-10 keeps the first and last titles clear of the arrows laid over the list.
-                className={orientation === 'vertical' ? "flex flex-col space-y-1 px-2 py-10" : "flex"}
-              >
-                {orderedChapters.map((chapter, index) => (
-                  <Draggable
-                    key={chapter.id}
-                    draggableId={chapter.id}
-                    index={index}
-                  >
-                    {(provided, snapshot) => (
-                      <ChapterTab
-                        ref={provided.innerRef}
-                        {...provided.draggableProps}
-                        {...provided.dragHandleProps}
-                        chapter={chapter}
-                        isActive={chapter.id === activeChapterId}
-                        isDragging={snapshot.isDragging}
-                        onSelect={() => onTabSelect(chapter.id)}
-                        onClose={() => onTabClose(chapter.id)}
-                        orientation={orientation}
-                      />
-                    )}
-                  </Draggable>
-                ))}
-                {provided.placeholder}
-              </div>
-            )}
-          </Droppable>
-        </DragDropContext>
+        {/* py-10 keeps the first and last titles clear of the arrows laid over the list. */}
+        <div className={orientation === 'vertical' ? "flex flex-col space-y-1 px-2 py-10" : "flex"}>
+          {orderedChapters.map((chapter) => (
+            <ChapterTab
+              key={chapter.id}
+              data-chapter-id={chapter.id}
+              chapter={chapter}
+              isActive={chapter.id === activeChapterId}
+              onSelect={() => onTabSelect(chapter.id)}
+              onClose={() => onTabClose(chapter.id)}
+              orientation={orientation}
+            />
+          ))}
+        </div>
       </ScrollArea>
 
       <AllChaptersMenu

@@ -56,13 +56,14 @@ async def test_invalid_closed_tab_ids_are_rejected(auth_client_factory, closed):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("sent, read", [({"custom_order": True}, True), ({"custom_order": False}, False), ({}, False)])
-async def test_whether_the_writer_set_the_order_is_stored(auth_client_factory, sent, read):
-    """A state saved without the field has an order nobody is known to have chosen (#1425)."""
+async def test_an_order_of_the_lists_own_is_no_longer_kept(auth_client_factory):
+    """A page opened before #1435 still sends `custom_order`: its state is saved without it."""
     api = await auth_client_factory()
     book_id = await _book(api)
 
-    assert (await api.post(f"{API}/{book_id}/chapters/tab-state", json={**BASE, **sent})).status_code == 200
+    r = await api.post(f"{API}/{book_id}/chapters/tab-state", json={**BASE, "custom_order": True})
+    assert r.status_code == 200
 
-    r = await api.get(f"{API}/{book_id}/chapters/tab-state")
-    assert r.json()["tab_state"]["custom_order"] is read
+    state = (await api.get(f"{API}/{book_id}/chapters/tab-state")).json()["tab_state"]
+    assert state["tab_order"] == BASE["tab_order"]
+    assert "custom_order" not in state

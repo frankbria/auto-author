@@ -13,7 +13,6 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
     open_tab_ids: [],
     tab_order: [],
     closed_tab_ids: [],
-    custom_order: false,
     is_loading: true,
     error: null,
   });  // Load initial chapter metadata and tab state
@@ -123,9 +122,7 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
             {
               active_chapter_id: tabState?.active_chapter_id || lastActiveChapter,
               open_tab_ids: tabState?.open_tab_ids,
-              tab_order: tabState?.tab_order,
               closed_tab_ids: tabState?.closed_tab_ids,
-              custom_order: tabState?.custom_order,
             },
             initialActiveChapter,
           ),
@@ -167,27 +164,14 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
         newState.open_tab_ids = [...newState.open_tab_ids, chapterId];
       }
       // Opening a chapter never moves its tab (#1425). One that was closed has
-      // none: it returns to its place in the outline, or to the end of the
-      // writer's own order.
+      // none: it returns to its place in the outline.
       if (!prevState.tab_order.includes(chapterId)) {
         const outline = prevState.chapters.map(ch => ch.id);
         const shown = [...prevState.tab_order, chapterId];
-        newState.tab_order =
-          prevState.custom_order || !outline.includes(chapterId) ? shown : outline.filter(id => shown.includes(id));
+        newState.tab_order = outline.includes(chapterId) ? outline.filter(id => shown.includes(id)) : shown;
       }
 
       return newState;
-    });
-  }, []);
-
-  const reorderTabs = useCallback(async (sourceIndex: number, destinationIndex: number) => {
-    if (sourceIndex === destinationIndex) return;
-    setState(prevState => {
-      const updatedOrder = Array.from(prevState.tab_order);
-      const [movedTab] = updatedOrder.splice(sourceIndex, 1);
-      updatedOrder.splice(destinationIndex, 0, movedTab);
-
-      return { ...prevState, tab_order: updatedOrder, custom_order: true };
     });
   }, []);
 
@@ -259,7 +243,6 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
         open_tab_ids: state.open_tab_ids,
         tab_order: state.tab_order,
         closed_tab_ids: state.closed_tab_ids,
-        custom_order: !!state.custom_order,
         last_updated: new Date().toISOString()
       };
       localStorage.setItem(`tabState_${bookId}`, JSON.stringify(tabState));
@@ -270,13 +253,12 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
         open_tab_ids: state.open_tab_ids,
         tab_order: state.tab_order,
         closed_tab_ids: state.closed_tab_ids,
-        custom_order: !!state.custom_order,
       });
     } catch (error) {
       console.error('Failed to save tab state:', error);
       // Don't show this error to the user as it's not critical
     }
-  }, [bookId, state.active_chapter_id, state.open_tab_ids, state.tab_order, state.closed_tab_ids, state.custom_order]);
+  }, [bookId, state.active_chapter_id, state.open_tab_ids, state.tab_order, state.closed_tab_ids]);
 
   // Auto-save tab state when it changes
   useEffect(() => {
@@ -351,7 +333,6 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
     actions: {
       setActiveChapter,
       openTab,
-      reorderTabs,
       closeTab,
       updateChapterStatus,
       saveTabState,

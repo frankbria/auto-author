@@ -38,12 +38,12 @@ test('the chapter picker, outline page and settings tabs fit a 360px phone (#142
   await page.keyboard.press('Escape');
 
   await page.goto(`/dashboard/books/${id}/edit-toc`);
-  const handles = page.getByTitle('Drag to reorder');
-  await expect(handles).toHaveCount(TITLES.length);
+  const deletes = page.getByTitle('Delete Chapter');
+  await expect(deletes).toHaveCount(TITLES.length);
   await noSidewaysScroll(page, 'outline page');
   const row = (await page.locator('[data-chapter-row]').first().boundingBox())!;
-  const handle = (await handles.first().boundingBox())!;
-  expect.soft(handle.x + handle.width, 'the drag handle is inside its card').toBeLessThanOrEqual(row.x + row.width);
+  const farthest = (await deletes.first().boundingBox())!;
+  expect.soft(farthest.x + farthest.width, 'the last button is inside its card').toBeLessThanOrEqual(row.x + row.width);
 
   await page.goto('/dashboard/settings');
   for (const name of ['Writing', 'Export', 'Notifications', 'Billing', 'Security']) {

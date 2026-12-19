@@ -35,7 +35,6 @@ export function ChapterTabs({ bookId, initialActiveChapter, className, orientati
     state,
     actions: {
       setActiveChapter,
-      reorderTabs,
       closeTab,
       updateChapterStatus,
       saveTabState,
@@ -157,10 +156,6 @@ export function ChapterTabs({ bookId, initialActiveChapter, className, orientati
     });
   }, [setActiveChapter]);
 
-  const handleTabReorder = useCallback((sourceIndex: number, destinationIndex: number) => {
-    reorderTabs(sourceIndex, destinationIndex);
-  }, [reorderTabs]);
-
   // Keyboard navigation (Ctrl+1, Ctrl+2, etc.)
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -274,7 +269,6 @@ export function ChapterTabs({ bookId, initialActiveChapter, className, orientati
           activeChapterId={state.active_chapter_id}
           tabOrder={state.tab_order}
           onTabSelect={handleTabSelect}
-          onTabReorder={handleTabReorder}
           onTabClose={closeTab}
           orientation={orientation}
           data-testid="tab-bar"

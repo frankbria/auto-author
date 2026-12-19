@@ -98,7 +98,6 @@ describe('Tab State Persistence', () => {
       active_chapter_id: 'ch3',
       open_tab_ids: ['ch2', 'ch3'],
       tab_order: ['ch2', 'ch3'],
-      custom_order: true,
       last_updated: new Date().toISOString()
     };
     mockLocalStorage.setItem(`tabState_${bookId}`, JSON.stringify(savedState));
@@ -111,9 +110,8 @@ describe('Tab State Persistence', () => {
       expect(result.current.state.active_chapter_id).toBe(savedState.active_chapter_id);
     });
 
-    // The saved order, then the chapter it does not name. The tab bar draws only
-    // what is in the order, so a chapter left out of it could not be opened (#830).
-    expect(result.current.state.tab_order).toEqual([...savedState.tab_order, 'ch1']);
+    // Every chapter, in the outline's order, whatever the saved one names (#830, #1435).
+    expect(result.current.state.tab_order).toEqual(['ch1', 'ch2', 'ch3']);
     expect(result.current.state.open_tab_ids).toEqual(savedState.open_tab_ids);
 
     // Verify localStorage was checked
@@ -172,7 +170,6 @@ describe('Tab State Persistence', () => {
         active_chapter_id: 'ch3',
         open_tab_ids: ['ch1', 'ch3'],
         tab_order: ['ch1', 'ch3'],
-        custom_order: true,
         last_updated: new Date().toISOString(), // now
       }
     };
@@ -186,8 +183,7 @@ describe('Tab State Persistence', () => {
       expect(result.current.state.active_chapter_id).toBe(backendState.tab_state.active_chapter_id);
     });
 
-    // The backend's order, not the browser's ['ch1'], then the chapter it does not name (#830).
-    expect(result.current.state.tab_order).toEqual([...backendState.tab_state.tab_order, 'ch2']);
+    expect(result.current.state.tab_order).toEqual(['ch1', 'ch2', 'ch3']);
     expect(result.current.state.open_tab_ids).toEqual(backendState.tab_state.open_tab_ids);
   });
 

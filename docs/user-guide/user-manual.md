@@ -110,7 +110,7 @@ Auto Author transforms the daunting task of writing a book into a guided, intera
 
 **How to use it**:
 1. Click "Edit TOC" on your book page
-2. Drag and drop chapters to reorder them
+2. Reorder chapters with the Move up and Move down arrows, or drag them with a mouse
 3. Click on chapter titles to edit them
 4. Click "Add Chapter" (or "Add Subchapter" on a chapter) to add one manually
 5. Delete chapters you don't want
@@ -323,7 +323,7 @@ See [Security Settings](#security-settings) below.
 1. Open your book
 2. Use the chapter tabs (see [Chapter Tabs](chapter-tabs.md))
 3. Click between tabs to switch chapters
-4. Drag tabs to reorder them
+4. To reorder chapters, click "Edit TOC" on the book page: the tabs follow your table of contents
 5. Close tabs when done with a chapter
 
 #### Local Backup & Recovery

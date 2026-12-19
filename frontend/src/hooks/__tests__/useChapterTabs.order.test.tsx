@@ -1,9 +1,8 @@
 /**
- * The chapter list follows the outline until the writer drags a chapter (#1425).
+ * A book has one order, the outline's, and the chapter list follows it (#1435).
  *
- * Opening a chapter for the first time moved it to the bottom of the list, and
- * that order was saved. A saved order alone cannot say whether a drag or that
- * fault made it, so only one marked `custom_order` is kept.
+ * The list could be dragged into an order of its own (#1425), which exports and
+ * the outline page never used. Such an order may still be saved: it is ignored.
  */
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { useChapterTabs } from '../useChapterTabs';
@@ -44,34 +43,24 @@ it('opening chapters leaves them where they are, before and after a reload', asy
   expect((await loaded()).result.current.state.tab_order).toEqual(['c1', 'c2', 'c3', 'c4']);
 });
 
-it('puts a list saved in the wrong order back in the outline order', async () => {
-  (bookClient.getTabState as jest.Mock).mockResolvedValue({
-    tab_state: { active_chapter_id: 'c3', open_tab_ids: ['c1', 'c2', 'c3'], tab_order: ['c1', 'c4', 'c2', 'c3'] },
-  });
+it.each([
+  ['in the browser', true], ['on the server', false],
+])('puts a list someone had dragged, saved %s, back in the outline order', async (_where, inBrowser) => {
+  const dragged = { active_chapter_id: 'c3', open_tab_ids: ['c1', 'c3'], tab_order: ['c4', 'c3', 'c1'], closed_tab_ids: ['c2'], custom_order: true };
+  if (inBrowser) window.localStorage.setItem(`tabState_${BOOK}`, JSON.stringify({ ...dragged, last_updated: new Date().toISOString() }));
+  else (bookClient.getTabState as jest.Mock).mockResolvedValue({ tab_state: dragged });
+
   const { result } = await loaded();
-  expect(result.current.state.tab_order).toEqual(['c1', 'c2', 'c3', 'c4']);
+  expect(result.current.state.tab_order).toEqual(['c1', 'c3', 'c4']);
   expect(result.current.state.active_chapter_id).toBe('c3');
-  expect(result.current.state.open_tab_ids).toEqual(['c1', 'c2', 'c3']);
-});
+  expect(result.current.state.open_tab_ids).toEqual(['c1', 'c3']);
 
-it('keeps an order set by dragging, when chapters are opened and after a reload', async () => {
-  const first = await loaded();
-  await act(() => first.result.current.actions.reorderTabs(3, 0));
-  act(() => first.result.current.actions.setActiveChapter('c2'));
-  expect(first.result.current.state.tab_order).toEqual(['c4', 'c1', 'c2', 'c3']);
+  act(() => result.current.actions.setActiveChapter('c2'));
+  expect(result.current.state.tab_order).toEqual(['c1', 'c2', 'c3', 'c4']);
 
-  await act(() => first.result.current.actions.saveTabState());
-  expect(stored().custom_order).toBe(true);
-  expect(bookClient.saveTabState).toHaveBeenLastCalledWith(BOOK, expect.objectContaining({ custom_order: true }));
-  first.unmount();
-  expect((await loaded()).result.current.state.tab_order).toEqual(['c4', 'c1', 'c2', 'c3']);
-});
-
-it('dropping a chapter where it was is not an order of the writer’s own', async () => {
-  const { result } = await loaded();
-  await act(() => result.current.actions.reorderTabs(1, 1));
   await act(() => result.current.actions.saveTabState());
-  expect(stored().custom_order).toBe(false);
+  expect(stored()).not.toHaveProperty('custom_order');
+  expect((bookClient.saveTabState as jest.Mock).mock.lastCall![1]).not.toHaveProperty('custom_order');
 });
 
 it('follows the outline when its chapters are moved or added to', async () => {

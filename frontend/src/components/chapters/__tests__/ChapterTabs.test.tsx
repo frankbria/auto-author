@@ -26,7 +26,7 @@ jest.mock('@/lib/api/bookClient', () => ({
 // Lightweight child-component stubs so we can exercise ChapterTabs callbacks
 // without needing fully-wired sub-component trees.
 jest.mock('@/components/chapters/TabBar', () => ({
-  TabBar: ({ onTabSelect, onTabReorder, onTabClose, chapters }: any) => (
+  TabBar: ({ onTabSelect, onTabClose, chapters }: any) => (
     <div data-testid="tab-bar">
       {chapters.map((ch: any) => (
         <button
@@ -37,9 +37,6 @@ jest.mock('@/components/chapters/TabBar', () => ({
           {ch.title}
         </button>
       ))}
-      <button data-testid="reorder-btn" onClick={() => onTabReorder(0, 1)}>
-        Reorder
-      </button>
       <button
         data-testid="close-btn"
         onClick={() => chapters[0] && onTabClose(chapters[0].id)}
@@ -145,7 +142,6 @@ const defaultChapters = [makeChapter('ch-1'), makeChapter('ch-2', { status: Chap
 
 const makeActions = () => ({
   setActiveChapter: jest.fn(),
-  reorderTabs: jest.fn(),
   closeTab: jest.fn(),
   updateChapterStatus: jest.fn(),
   saveTabState: jest.fn(),
@@ -326,18 +322,6 @@ describe('ChapterTabs', () => {
       fireEvent.click(screen.getByTestId('mobile-tab-ch-2'));
       expect(mockActions.setActiveChapter).toHaveBeenCalledWith('ch-2');
       expect(mockActions.saveTabState).not.toHaveBeenCalled();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // handleTabReorder
-  // -------------------------------------------------------------------------
-
-  describe('handleTabReorder', () => {
-    it('calls reorderTabs with source and destination indices', () => {
-      render(<ChapterTabs bookId="book-1" />);
-      fireEvent.click(screen.getByTestId('reorder-btn'));
-      expect(mockActions.reorderTabs).toHaveBeenCalledWith(0, 1);
     });
   });
 

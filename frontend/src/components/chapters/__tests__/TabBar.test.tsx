@@ -7,44 +7,12 @@ import { ChapterStatus, ChapterTabMetadata } from '@/types/chapter-tabs';
 // Module mocks
 // ---------------------------------------------------------------------------
 
-// Capture the onDragEnd callback so we can invoke it programmatically.
-let capturedOnDragEnd: ((result: any) => void) | null = null;
-
-jest.mock('@hello-pangea/dnd', () => {
-  const React = require('react');
-  return {
-    DragDropContext: ({ children, onDragEnd }: any) => {
-      // Store the callback every render so we can trigger drags in tests.
-      capturedOnDragEnd = onDragEnd;
-      return React.createElement(React.Fragment, null, children);
-    },
-    Droppable: ({ children }: any) =>
-      children(
-        {
-          innerRef: jest.fn(),
-          droppableProps: { 'data-rfd-droppable-id': 'chapter-tabs', 'data-rfd-droppable-context-id': '0' },
-          placeholder: null,
-        },
-        { isDraggingOver: false, draggingOverWith: null, draggingFromThisWith: null, isUsingPlaceholder: false }
-      ),
-    Draggable: ({ children, draggableId }: any) =>
-      children(
-        {
-          innerRef: jest.fn(),
-          draggableProps: { 'data-rfd-draggable-id': draggableId, 'data-rfd-draggable-context-id': '0' },
-          dragHandleProps: { 'data-rfd-drag-handle-draggable-id': draggableId },
-        },
-        { isDragging: false, isDropAnimating: false, combineTargetFor: null, mode: null }
-      ),
-  };
-});
-
 // ChapterTab renders complex Tooltip/Icon trees; stub to a simple button.
 jest.mock('@/components/chapters/ChapterTab', () => ({
-  ChapterTab: React.forwardRef(({ chapter, onSelect, onClose, isActive }: any, ref: any) =>
+  ChapterTab: React.forwardRef(({ chapter, onSelect, onClose, isActive, orientation: _orientation, ...props }: any, ref: any) =>
     React.createElement(
       'div',
-      { ref, 'data-testid': `chapter-tab-${chapter.id}`, 'aria-selected': isActive },
+      { ref, ...props, 'data-testid': `chapter-tab-${chapter.id}`, 'aria-selected': isActive },
       React.createElement('button', { onClick: onSelect, 'data-testid': `select-${chapter.id}` }, chapter.title),
       React.createElement('button', { onClick: onClose, 'data-testid': `close-${chapter.id}` }, 'close')
     )
@@ -127,7 +95,6 @@ interface RenderOptions {
   tabOrder?: string[];
   orientation?: 'vertical' | 'horizontal';
   onTabSelect?: jest.Mock;
-  onTabReorder?: jest.Mock;
   onTabClose?: jest.Mock;
 }
 
@@ -137,7 +104,6 @@ const renderTabBar = ({
   tabOrder = defaultTabOrder,
   orientation = 'vertical',
   onTabSelect = jest.fn(),
-  onTabReorder = jest.fn(),
   onTabClose = jest.fn(),
 }: RenderOptions = {}) =>
   render(
@@ -146,7 +112,6 @@ const renderTabBar = ({
       activeChapterId={activeChapterId}
       tabOrder={tabOrder}
       onTabSelect={onTabSelect}
-      onTabReorder={onTabReorder}
       onTabClose={onTabClose}
       orientation={orientation}
       data-testid="tab-bar"
@@ -184,7 +149,6 @@ const setViewportScrollState = (
 
 describe('TabBar', () => {
   beforeEach(() => {
-    capturedOnDragEnd = null;
     jest.clearAllMocks();
   });
 
@@ -260,52 +224,16 @@ describe('TabBar', () => {
   });
 
   // -------------------------------------------------------------------------
-  // handleDragEnd (previously uncovered)
+  // One order for the book: the outline's (#1435)
   // -------------------------------------------------------------------------
 
-  describe('handleDragEnd', () => {
-    it('calls onTabReorder with source and destination indices on a valid drag', () => {
-      const onTabReorder = jest.fn();
-      renderTabBar({ onTabReorder });
-
-      expect(capturedOnDragEnd).not.toBeNull();
-      act(() => {
-        capturedOnDragEnd!({
-          source: { index: 0 },
-          destination: { index: 2 },
-        });
-      });
-
-      expect(onTabReorder).toHaveBeenCalledWith(0, 2);
-    });
-
-    it('does not call onTabReorder when destination is null (drag cancelled)', () => {
-      const onTabReorder = jest.fn();
-      renderTabBar({ onTabReorder });
-
-      act(() => {
-        capturedOnDragEnd!({
-          source: { index: 0 },
-          destination: null,
-        });
-      });
-
-      expect(onTabReorder).not.toHaveBeenCalled();
-    });
-
-    it('does not call onTabReorder when destination is undefined', () => {
-      const onTabReorder = jest.fn();
-      renderTabBar({ onTabReorder });
-
-      act(() => {
-        capturedOnDragEnd!({
-          source: { index: 1 },
-          destination: undefined,
-        });
-      });
-
-      expect(onTabReorder).not.toHaveBeenCalled();
-    });
+  it('offers nothing to drag', () => {
+    const { container } = renderTabBar();
+    const tab = screen.getByTestId('chapter-tab-ch-1');
+    expect(tab).toHaveAttribute('data-chapter-id', 'ch-1');
+    expect(tab).not.toHaveAttribute('aria-describedby');
+    expect(container.querySelector('[draggable="true"], [aria-roledescription], [data-rfd-drag-handle-draggable-id]')).toBeNull();
+    expect(document.body).not.toHaveTextContent(/drag|space bar/i);
   });
 
   // -------------------------------------------------------------------------

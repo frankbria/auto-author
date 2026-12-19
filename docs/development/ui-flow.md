@@ -77,7 +77,7 @@ Auto-Author is a web application for AI-assisted book writing. The application g
 **Purpose**: Manual TOC editing after generation
 - **Features**:
   - Add/delete chapters and subchapters
-  - Drag-and-drop reordering
+  - Reordering with Move up and Move down buttons, or by dragging with a mouse
   - Edit titles and descriptions inline
   - Chapter status indicators
   - Nested structure support (2 levels)
@@ -87,7 +87,7 @@ Auto-Author is a web application for AI-assisted book writing. The application g
 **Components**:
 - **ChapterTabs**: Vertical tab navigation
   - Keyboard shortcuts (Ctrl+1-9)
-  - Drag-and-drop reordering
+  - Follows the outline's order; chapters are reordered on the Edit TOC page
   - Status indicators
   - Context menu for status updates
 - **ChapterEditor**: Rich text editor

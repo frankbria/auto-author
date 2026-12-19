@@ -117,7 +117,6 @@ class ChapterAccessService:
         tab_order: List[str],
         closed_tab_ids: Optional[List[str]] = None,
         session_id: Optional[str] = None,
-        custom_order: bool = False,
     ) -> str:
         """Save tab state for persistence across sessions"""
 
@@ -126,7 +125,6 @@ class ChapterAccessService:
             "open_tab_ids": open_tab_ids,
             "tab_order": tab_order,
             "closed_tab_ids": closed_tab_ids or [],
-            "custom_order": custom_order,
         }
 
         # Not log_access: here the row IS the saved state, so a failure must fail the save.

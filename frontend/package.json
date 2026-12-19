@@ -27,7 +27,6 @@
     "check:specs": "node scripts/check-spec-coverage.mjs"
   },
   "dependencies": {
-    "@hello-pangea/dnd": "^18.0.1",
     "@hookform/resolvers": "^7.0.13",
     "@hugeicons/core-free-icons": "^4.5.0",
     "@hugeicons/react": "^1.1.11",
