@@ -4,6 +4,10 @@ Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep 
 
 ### 2026-12-19
 
+- **A trial user learns that a second chapter needs Pro before answering its questions (#1418).** The trial covers one chapter's interview and AI draft, but only the draft was checked, so someone could answer a second chapter's questions and then be refused.
+  - **Server:** once the trial's draft chapter is used, generating or regenerating questions for another chapter is refused with a 402, before anything is metered. It only checks; a draft is still the one thing that uses the chapter. `GET /books/{id}/chapters/{id}/trial` answers `needs_pro` from the same rule.
+  - **Page:** a chapter without questions says the trial chapter is used, with "Upgrade to Pro" and "Write it myself". One with questions keeps them and their answers editable, and says the draft needs Pro. The toolbar's draft button says the same, and the pointer to Interview Questions is hidden. The page asks again when a draft request ends, a questions request is refused, or the window regains focus, so an outage that gives the chapter back (#1413) or an upgrade in another tab clears the messages.
+
 - **A new user's first session no longer says things that aren't true (#1409).** Found by walking through sign-up to first draft.
   - **Dashboard and delete dialog:** they counted chapters from `toc_items`, which nothing writes, so every book said "Ready to start writing!" and "Chapters: 0, Words: 0". `GET /books/` now builds that list from the book's real contents, subchapters included. The card also shows the word count.
   - **Book Stats:** they kept the word count from page load. Each save, autosave included, now returns the chapter's `word_count`, `estimated_reading_time` and any new `status`, and the open page applies them. Words in subchapters count too; they were always 0.

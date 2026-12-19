@@ -109,3 +109,39 @@ test('running out of the trial in a chapter offers the way to billing', async ({
   await expect(page).toHaveURL(/\/dashboard\/settings\?tab=billing/);
   await expect(page.getByRole('tab', { name: 'Billing' })).toHaveAttribute('aria-selected', 'true');
 });
+
+test('a second chapter says it needs Pro before its questions, until they upgrade', async ({ page }) => {
+  const email = `second-chapter-${Date.now()}@example.com`;
+  await signUpAndVerify(page, email);
+  const created = await page.request.post(`${API}/books/`, {
+    headers: SAME_ORIGIN,
+    data: { title: 'Two chapters' },
+  });
+  const { id: book } = await created.json();
+  const chapter = (id: string, order: number) => ({ id, title: id, description: '', level: 1, order, subchapters: [] });
+  const saved = await page.request.put(`${API}/books/${book}/toc`, {
+    headers: SAME_ORIGIN,
+    data: { toc: { chapters: [chapter('ch-1', 1), chapter('ch-2', 2)] } },
+  });
+  const [first, second] = (await saved.json()).toc.chapters.map((c: { id: string }) => c.id);
+  // What a draft of the first chapter records; no model is called here.
+  await db()
+    .collection('users')
+    .updateOne({ email }, { $set: { trial_draft_chapters: [`${book}:${first}`] } });
+
+  await page.goto(`/dashboard/books/${book}?chapter=${second}`);
+  await page.getByRole('tab', { name: 'Interview Questions' }).click();
+  await expect(page.getByRole('heading', { name: "You've used your trial chapter" })).toBeVisible();
+  const generate = page.getByRole('button', { name: 'Generate Interview Questions' });
+  await expect(generate).toHaveCount(0);
+  const refused = await page.request.post(`${API}/books/${book}/chapters/${second}/generate-questions`, {
+    headers: SAME_ORIGIN,
+    data: { count: 5 },
+  });
+  expect(refused.status()).toBe(402);
+
+  // They upgrade in another tab and come back to this one.
+  await deliverActiveSubscription(page, await userId(email));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(generate).toBeVisible();
+});

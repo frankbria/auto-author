@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from app.api.dependencies import (
     audit_after_commit, get_rate_limiter, get_ai_usage_quota,
-    get_entitlement_checker
+    get_entitlement_checker, require_trial_chapter,
 )
 from app.core.security import get_current_user_from_session
 from app.db.database import (
@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.post("/{book_id}/chapters/{chapter_id}/generate-questions", response_model=GenerateQuestionsResponse, dependencies=[Depends(get_ai_usage_quota()), Depends(get_entitlement_checker("chapter_generate_questions"))])
+@router.post("/{book_id}/chapters/{chapter_id}/generate-questions", response_model=GenerateQuestionsResponse, dependencies=[Depends(require_trial_chapter), Depends(get_ai_usage_quota()), Depends(get_entitlement_checker("chapter_generate_questions"))])
 async def generate_chapter_questions(
     book_id: str,
     chapter_id: str,
@@ -536,7 +536,7 @@ async def rate_question(
 @router.post(
     "/{book_id}/chapters/{chapter_id}/questions/{question_id}/regenerate",
     response_model=Question,
-    dependencies=[Depends(get_ai_usage_quota()), Depends(get_entitlement_checker("regenerate_question"))],
+    dependencies=[Depends(require_trial_chapter), Depends(get_ai_usage_quota()), Depends(get_entitlement_checker("regenerate_question"))],
 )
 async def regenerate_single_question(
     book_id: str,
@@ -557,6 +557,7 @@ async def regenerate_single_question(
         - QUESTION_NOT_FOUND (404): Question does not exist or isn't owned by the user
         - FORBIDDEN_OPERATION (403): User is not the book owner
         - REGENERATION_LIMIT_REACHED (429): Question hit its regeneration cap
+        - ENTITLEMENT_REQUIRED (402): The free trial was used on another chapter
         - RATE_LIMIT_EXCEEDED (429): Too many requests
         - QUESTION_GENERATION_FAILED (500/503): Regeneration failed
     """
@@ -749,7 +750,7 @@ async def get_chapter_question_progress(
 @router.post(
     "/{book_id}/chapters/{chapter_id}/regenerate-questions",
     response_model=GenerateQuestionsResponse,
-    dependencies=[Depends(get_ai_usage_quota()), Depends(get_entitlement_checker("regenerate_questions"))],
+    dependencies=[Depends(require_trial_chapter), Depends(get_ai_usage_quota()), Depends(get_entitlement_checker("regenerate_questions"))],
 )
 async def regenerate_chapter_questions(
     book_id: str,

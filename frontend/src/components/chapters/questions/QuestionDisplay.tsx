@@ -37,7 +37,8 @@ interface QuestionDisplayProps {
   chapterId: string;
   question: Question;
   onResponseSaved: () => void;
-  onRegenerateQuestion: (questionId: string) => void;
+  /** Left out where the plan doesn't cover new questions (#1418). */
+  onRegenerateQuestion?: (questionId: string) => void;
   isRegenerating?: boolean;
 }
 
@@ -706,21 +707,23 @@ export default function QuestionDisplay({
               </span>
             )}
 
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleRegenerateQuestion}
-              disabled={regenerationLimitReached || isRegenerating}
-              title={
-                regenerationLimitReached
-                  ? 'This question has reached its regeneration limit'
-                  : 'Generate a new question'
-              }
-              className="min-h-[44px] min-w-[44px]"
-              aria-label="Generate a new question"
-            >
-              <HugeiconsIcon icon={RefreshIcon} size={16} className={isRegenerating ? 'animate-spin' : undefined} />
-            </Button>
+            {onRegenerateQuestion && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleRegenerateQuestion}
+                disabled={regenerationLimitReached || isRegenerating}
+                title={
+                  regenerationLimitReached
+                    ? 'This question has reached its regeneration limit'
+                    : 'Generate a new question'
+                }
+                className="min-h-[44px] min-w-[44px]"
+                aria-label="Generate a new question"
+              >
+                <HugeiconsIcon icon={RefreshIcon} size={16} className={isRegenerating ? 'animate-spin' : undefined} />
+              </Button>
+            )}
           </div>
         </div>
 

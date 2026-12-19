@@ -12,7 +12,8 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 
 from app.api.dependencies import (
     audit_after_commit, get_rate_limiter, get_ai_usage_quota,
-    get_entitlement_checker, claim_trial_draft_chapter, release_trial_draft_chapter,
+    chapter_needs_pro, get_entitlement_checker, claim_trial_draft_chapter,
+    release_trial_draft_chapter,
 )
 from app.core.security import get_current_user_from_session
 from app.db.database import get_book_metadata_by_id, get_book_owner_id
@@ -34,6 +35,22 @@ from app.utils.error_handlers import ai_error_http_exception
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get("/{book_id}/chapters/{chapter_id}/trial", response_model=Dict[str, bool])
+async def get_chapter_trial(
+    book_id: str,
+    chapter_id: str,
+    current_user: Dict = Depends(get_current_user_from_session),
+):
+    """Whether the caller's free trial was used on other chapters, so this one's
+    interview and AI draft need Pro (#1418)."""
+    owner_id = await get_book_owner_id(book_id)
+    if owner_id is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+    if owner_id != current_user.get("auth_id"):
+        raise HTTPException(status_code=403, detail="Not authorized to access this book")
+    return {"needs_pro": chapter_needs_pro(current_user, book_id, chapter_id)}
 
 
 @router.post("/{book_id}/chapters/{chapter_id}/generate-draft", response_model=dict, dependencies=[Depends(get_ai_usage_quota()), Depends(get_entitlement_checker("generate_draft"))])

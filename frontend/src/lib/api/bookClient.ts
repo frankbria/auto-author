@@ -1494,6 +1494,18 @@ export class BookClient {
     return response.json();
   }
 
+  /** Whether the free trial was used on another chapter, so this one needs Pro (#1418). */
+  public async chapterNeedsPro(bookId: string, chapterId: string): Promise<boolean> {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/chapters/${chapterId}/trial`, {
+      headers: await this.getHeaders(),
+      credentials: 'include',
+    });
+    if (!response.ok) {
+      throw await failure(response, 'Failed to check the trial');
+    }
+    return (await response.json()).needs_pro;
+  }
+
   /**
    * Get questions for a chapter with optional filtering
    */

@@ -332,6 +332,49 @@ def get_entitlement_checker(feature: str):
     return check_entitlement
 
 
+def _trial_chapter_cap(current_user: Dict) -> int:
+    """How many chapters this account's trial covers; 0 when it has no such limit.
+
+    Skipped like the entitlement gate: BYPASS_AUTH, PLAN_ENFORCEMENT_ENABLED off,
+    and the staging E2E account. Paid plans have no cap.
+    """
+    from app.core.entitlements import draft_chapter_cap_for_plan
+
+    if settings.BYPASS_AUTH or not settings.PLAN_ENFORCEMENT_ENABLED:
+        return 0
+    if _is_exempt_e2e_user(current_user):
+        return 0
+    return max(draft_chapter_cap_for_plan(current_user.get("plan")), 0)
+
+
+def chapter_needs_pro(current_user: Dict, book_id: str, chapter_id: str) -> bool:
+    """Whether the trial was used on other chapters, so this one needs Pro (#1418)."""
+    cap = _trial_chapter_cap(current_user)
+    used = current_user.get("trial_draft_chapters") or []
+    return 0 < cap <= len(used) and f"{book_id}:{chapter_id}" not in used
+
+
+async def require_trial_chapter(
+    book_id: str,
+    chapter_id: str,
+    current_user: Dict = Depends(get_current_user_from_session),
+) -> None:
+    """Refuse new interview questions, with 402, for a chapter that needs Pro.
+
+    Only checks: a draft is what uses the trial's chapter. List it before the
+    quota, so a refusal is never metered.
+    """
+    from app.core.entitlements import DEFAULT_PLAN, TRIAL_DENIAL_MESSAGES
+    from app.utils.error_handlers import handle_entitlement_denied
+
+    if chapter_needs_pro(current_user, book_id, chapter_id):
+        raise handle_entitlement_denied(
+            feature="chapter_questions",
+            plan=current_user.get("plan") or DEFAULT_PLAN,
+            message=TRIAL_DENIAL_MESSAGES["chapter_questions"],
+        )
+
+
 async def claim_trial_draft_chapter(
     current_user: Dict, book_id: str, chapter_id: str
 ) -> Optional[str]:
@@ -344,23 +387,15 @@ async def claim_trial_draft_chapter(
     ``app.db.trial_draft``.
 
     Called by the draft endpoint once ownership and the request are checked.
-    Skipped, returning None, like the entitlement gate: BYPASS_AUTH,
-    PLAN_ENFORCEMENT_ENABLED off, and the staging E2E account. Paid plans have
-    no cap.
+    None when the account has no such limit; see ``_trial_chapter_cap``.
     """
-    from app.core.entitlements import (
-        DEFAULT_PLAN, TRIAL_DENIAL_MESSAGES, draft_chapter_cap_for_plan,
-    )
+    from app.core.entitlements import DEFAULT_PLAN, TRIAL_DENIAL_MESSAGES
     from app.utils.error_handlers import handle_entitlement_denied
 
-    if settings.BYPASS_AUTH or not settings.PLAN_ENFORCEMENT_ENABLED:
-        return None
-    if _is_exempt_e2e_user(current_user):
+    cap = _trial_chapter_cap(current_user)
+    if cap == 0:
         return None
     plan = current_user.get("plan") or DEFAULT_PLAN
-    cap = draft_chapter_cap_for_plan(plan)
-    if cap <= 0:
-        return None
 
     hold = await claim_chapter(current_user["auth_id"], f"{book_id}:{chapter_id}", cap)
     if hold is None:

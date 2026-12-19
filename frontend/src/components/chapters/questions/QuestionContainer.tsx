@@ -16,6 +16,8 @@ import QuestionProgress from './QuestionProgress';
 import QuestionNavigation from './QuestionNavigation';
 import RegenerateQuestionsDialog from './RegenerateQuestionsDialog';
 import { DraftGenerationButton } from './DraftGenerationButton';
+import { TrialChapterUsed } from '../TrialChapterUsed';
+import { recheckTrialChapter } from '@/hooks/useChapterNeedsPro';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { Button } from '@/components/ui/button';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -30,6 +32,8 @@ interface QuestionContainerProps {
   onResponseSaved?: () => void; // Optional callback when a response is saved
   onDraftGenerated?: (draft: string) => void; // Callback when a draft is generated
   onSwitchToEditor?: () => void; // Callback to switch to editor view
+  /** The free trial was used on another chapter (#1418); null until that is known. */
+  needsPro?: boolean | null;
 }
 
 export default function QuestionContainer({
@@ -38,7 +42,8 @@ export default function QuestionContainer({
   chapterTitle,
   onResponseSaved: parentResponseSaved,
   onDraftGenerated,
-  onSwitchToEditor
+  onSwitchToEditor,
+  needsPro = false
 }: QuestionContainerProps) {
   // State
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -217,6 +222,7 @@ export default function QuestionContainer({
       const { error: message, canRetry } = await handleAIServiceError(err);
       setError(message ?? 'Failed to generate questions. Please try again.');
       setCanRetry(canRetry ?? true);
+      recheckTrialChapter();
     } finally {
       setIsGenerating(false);
     }
@@ -265,6 +271,7 @@ export default function QuestionContainer({
         });
       } else {
         await handleAIServiceError(error, () => handleRegenerateQuestion(questionId));
+        recheckTrialChapter();
       }
     } finally {
       setIsGenerating(false);
@@ -300,6 +307,7 @@ export default function QuestionContainer({
     } catch (err) {
       console.error('Error regenerating questions:', err);
       await handleAIServiceError(err);
+      recheckTrialChapter();
     } finally {
       setIsGenerating(false);
     }
@@ -348,7 +356,16 @@ export default function QuestionContainer({
   };
 
   // If there are no questions, show the generator
-  if (questions.length === 0 && !loading) {
+  if (questions.length === 0 && !loading && needsPro !== null) {
+    // Not over a failed load: this chapter may have questions to show after a retry.
+    if (needsPro && !(error && errorType)) {
+      return (
+        <div className="p-4">
+          <TrialChapterUsed onWriteMyself={onSwitchToEditor} />
+        </div>
+      );
+    }
+
     // If there's an error from loading, we should retry loading instead of generating
     const handleRetryOrGenerate = async (
       count?: number,
@@ -385,7 +402,7 @@ export default function QuestionContainer({
   }
 
   // Loading skeleton (better UX than blank state)
-  if (loading && questions.length === 0) {
+  if (questions.length === 0) {
     return (
       <div className="space-y-6 p-4">
         {/* Progress skeleton */}
@@ -513,7 +530,7 @@ export default function QuestionContainer({
       )}
 
       {/* Toolbar: regenerate the whole set */}
-      {questions.length > 0 && (
+      {questions.length > 0 && !needsPro && (
         <div className="flex justify-end">
           <Button
             variant="outline"
@@ -556,6 +573,7 @@ export default function QuestionContainer({
           onDraftGenerated={onDraftGenerated}
           onSwitchToEditor={onSwitchToEditor}
           minimumResponses={3}
+          needsPro={!!needsPro}
         />
       )}
 
@@ -567,7 +585,7 @@ export default function QuestionContainer({
           chapterId={chapterId}
           question={currentQuestion}
           onResponseSaved={handleResponseSaved}
-          onRegenerateQuestion={() => handleRegenerateQuestion(currentQuestion.id)}
+          onRegenerateQuestion={needsPro ? undefined : () => handleRegenerateQuestion(currentQuestion.id)}
           isRegenerating={isGenerating}
         />
       )}
