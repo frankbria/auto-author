@@ -323,6 +323,22 @@ describe('ChapterEditor: signing out from a book page (#1091)', () => {
     expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')?.content).toBe('<p>Alpha one</p>');
   });
 
+  it('after a yes, the browser does not ask a second time as the page is replaced (#1391)', async () => {
+    const asksBeforeLeaving = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    mockBookClient.saveChapterContent.mockRejectedValue(SERVER_DOWN);
+    const view = await openWithUnsavedEdit();
+    expect(asksBeforeLeaving()).toBe(true);
+
+    await act(async () => {
+      expect(await signOutOrNotify({ leavePage: true })).toBe(true);
+    });
+
+    // The session check has not answered, so the editor is still on screen.
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(asksBeforeLeaving()).toBe(false);
+    view.unmount();
+  });
+
   it('a sign-out that fails clears nothing', async () => {
     mockBookClient.saveChapterContent.mockRejectedValue(SERVER_DOWN);
     mockSignOut.mockResolvedValue({ data: null, error: { message: 'nope' } });

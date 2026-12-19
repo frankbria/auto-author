@@ -52,6 +52,15 @@ describe('TabContextMenu', () => {
   // -------------------------------------------------------------------------
 
   describe('open / close behaviour', () => {
+    it('gives every action the 44px phone touch target (#1381)', () => {
+      const noop = jest.fn();
+      render(<TabContextMenu chapterId="ch-1" onPreview={noop} onEdit={noop} onDuplicate={noop} onDelete={noop} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Chapter options' }));
+      const actions = screen.getAllByRole('button').filter((b) => b.textContent);
+      expect(actions).toHaveLength(8);
+      actions.forEach((action) => expect(action).toHaveClass('max-md:min-h-11'));
+    });
+
     it('does not show the menu initially', () => {
       render(<TabContextMenu chapterId="ch-1" />);
       expect(screen.queryByText('Mark as Draft')).not.toBeInTheDocument();

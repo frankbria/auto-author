@@ -1,15 +1,18 @@
 /**
- * Signing out of a protected page lands on `/` (#886).
+ * Signing out of a protected page lands on `/` (#886, #1391).
  *
- * The session store drops the session as soon as signOut is called, and
- * ProtectedRoute reacts to that before the caller's `router.push('/')` runs,
- * so the user used to land on `/auth/sign-in?redirect=<the page they left>`.
+ * The session store drops the session when its check answers: before signOut
+ * resolves, or many seconds after it on a slow connection. ProtectedRoute
+ * reacts to that, and unless it is held off until the page is replaced the user
+ * lands on `/auth/sign-in?redirect=<the page they left>`.
  */
 import React, { useSyncExternalStore } from 'react';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useRouter, usePathname } from 'next/navigation';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
-import { signOutOrNotify } from '@/lib/sign-out';
+import { UserButton } from '@/components/ui/user-button';
+import { endSignOut, signOutOrNotify } from '@/lib/sign-out';
 import { apiFetch, browser, resetUnauthorizedForTests } from '@/lib/api/unauthorized';
 import { TERMS_VERSION } from '@/lib/constants/legal';
 
@@ -36,18 +39,13 @@ jest.mock('@/lib/auth-client', () => ({
 }));
 
 const router = { push: jest.fn() };
-
-// What user-button.tsx does.
-function SignOutButton() {
-  return (
-    <button onClick={async () => { if (await signOutOrNotify()) router.push('/'); }}>
-      Sign out
-    </button>
-  );
-}
+const SIGN_IN = '/auth/sign-in?redirect=%2Fdashboard%2Fbooks%2Fb1';
+let go: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  endSignOut();
+  go = jest.spyOn(browser, 'go').mockImplementation(() => {});
   delete process.env.NEXT_PUBLIC_BYPASS_AUTH;
   (useRouter as jest.Mock).mockReturnValue(router);
   (usePathname as jest.Mock).mockReturnValue('/dashboard/books/b1');
@@ -59,20 +57,68 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => jest.restoreAllMocks());
+
 function renderPage() {
   render(
     <ProtectedRoute>
-      <SignOutButton />
+      <UserButton />
     </ProtectedRoute>
   );
 }
 
+async function signOutFromTheMenu() {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Account menu' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+}
+
+/** The request succeeds, but the session check that follows has not answered. */
+const sessionCheckStillRunning = () => mockSignOut.mockResolvedValue({ error: null });
+
+/** The session check answers "no session" this long after the sign-out. */
+function sessionCheckAnswersAfter(ms: number) {
+  const later = Date.now() + ms;
+  jest.spyOn(Date, 'now').mockReturnValue(later);
+  act(() => setSession(null));
+}
+
 it('signing out lands on the home page, not on sign-in with a way back', async () => {
   renderPage();
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  await signOutFromTheMenu();
 
-  await waitFor(() => expect(router.push).toHaveBeenCalledWith('/'));
-  expect(router.push).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(go).toHaveBeenCalledWith('/'));
+  expect(go).toHaveBeenCalledTimes(1);
+  expect(router.push).not.toHaveBeenCalled();
+});
+
+it.each([0, 4_000, 6_000, 60_000])(
+  'lands on the home page when the session check answers %i ms after the sign-out (#1391)',
+  async (ms) => {
+    sessionCheckStillRunning();
+    renderPage();
+    await signOutFromTheMenu();
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/'));
+
+    sessionCheckAnswersAfter(ms);
+
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
+  }
+);
+
+it('declining the Terms lands on the home page however late the session check answers (#1391)', async () => {
+  // The Terms screen stands in for the protected page, under the same guard.
+  setSession({ user: { id: 'u1', termsVersion: '2000-01-01' }, session: { id: 's1' } });
+  sessionCheckStillRunning();
+  renderPage();
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  await waitFor(() => expect(go).toHaveBeenCalledWith('/'));
+
+  sessionCheckAnswersAfter(60_000);
+
+  expect(go).toHaveBeenCalledTimes(1);
+  expect(router.push).not.toHaveBeenCalled();
 });
 
 it('a session that ends without a sign-out still goes to sign-in with a way back', async () => {
@@ -80,14 +126,14 @@ it('a session that ends without a sign-out still goes to sign-in with a way back
   act(() => setSession(null));
 
   await waitFor(() =>
-    expect(router.push).toHaveBeenCalledWith('/auth/sign-in?redirect=%2Fdashboard%2Fbooks%2Fb1')
+    expect(router.push).toHaveBeenCalledWith(SIGN_IN)
   );
 });
 
 it('after a sign-out, a later session that ends is redirected as usual', async () => {
   renderPage();
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-  await waitFor(() => expect(router.push).toHaveBeenCalledWith('/'));
+  await signOutFromTheMenu();
+  await waitFor(() => expect(go).toHaveBeenCalledWith('/'));
 
   // Signed in again in the same tab, then the session expires.
   act(() => setSession({ user: { id: 'u1', termsVersion: TERMS_VERSION }, session: { id: 's2' } }));
@@ -95,20 +141,21 @@ it('after a sign-out, a later session that ends is redirected as usual', async (
   act(() => setSession(null));
 
   await waitFor(() =>
-    expect(router.push).toHaveBeenCalledWith('/auth/sign-in?redirect=%2Fdashboard%2Fbooks%2Fb1')
+    expect(router.push).toHaveBeenCalledWith(SIGN_IN)
   );
 });
 
 it('a sign-out that fails leaves the guard as it was', async () => {
   mockSignOut.mockResolvedValue({ error: { message: 'offline' } });
   renderPage();
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  await signOutFromTheMenu();
   await waitFor(() => expect(mockSignOut).toHaveBeenCalled());
+  expect(go).not.toHaveBeenCalled();
 
   act(() => setSession(null));
 
   await waitFor(() =>
-    expect(router.push).toHaveBeenCalledWith('/auth/sign-in?redirect=%2Fdashboard%2Fbooks%2Fb1')
+    expect(router.push).toHaveBeenCalledWith(SIGN_IN)
   );
 });
 
@@ -116,7 +163,6 @@ it('a 401 that arrives while signing out does not send the user to sign-in', asy
   // Deleting the account: the page refetches the profile once the session is
   // gone, the backend answers 401, and the shared handler used to win.
   resetUnauthorizedForTests();
-  const go = jest.spyOn(browser, 'go').mockImplementation(() => {});
   global.fetch = jest.fn().mockResolvedValue({ status: 401 }) as unknown as typeof fetch;
   mockSignOut.mockImplementation(async () => {
     setSession(null);
@@ -124,30 +170,26 @@ it('a 401 that arrives while signing out does not send the user to sign-in', asy
     return { error: null };
   });
   renderPage();
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  await signOutFromTheMenu();
 
-  await waitFor(() => expect(router.push).toHaveBeenCalledWith('/'));
+  await waitFor(() => expect(go).toHaveBeenCalledWith('/'));
   await new Promise((r) => setTimeout(r, 0));
-  expect(go).not.toHaveBeenCalled();
+  expect(go).toHaveBeenCalledTimes(1);
 });
 
 it('a protected page reached a while after signing out still redirects (found in review)', async () => {
   const now = jest.spyOn(Date, 'now');
   now.mockReturnValue(1_000_000);
-  const { unmount } = render(<SignOutButton />);
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-  await waitFor(() => expect(router.push).toHaveBeenCalledWith('/'));
-  unmount();
-  router.push.mockClear();
+  // What MarketingHeader.tsx does: the public page stays up.
+  expect(await signOutOrNotify()).toBe(true);
 
-  // Back to a protected page later in the same tab: no session, nobody navigating.
+  // On to a protected page later in the same tab: no session, nobody navigating.
   now.mockReturnValue(1_000_000 + 60_000);
   renderPage();
 
   await waitFor(() =>
-    expect(router.push).toHaveBeenCalledWith('/auth/sign-in?redirect=%2Fdashboard%2Fbooks%2Fb1')
+    expect(router.push).toHaveBeenCalledWith(SIGN_IN)
   );
-  now.mockRestore();
 });
 
 it('leavePage keeps the guards off however long the navigation takes (#1177)', async () => {
@@ -157,7 +199,7 @@ it('leavePage keeps the guards off however long the navigation takes (#1177)', a
   now.mockReturnValue(1_000_000);
   const ui = () => (
     <ProtectedRoute>
-      <SignOutButton />
+      <UserButton />
     </ProtectedRoute>
   );
   const { rerender } = render(ui());
@@ -170,5 +212,4 @@ it('leavePage keeps the guards off however long the navigation takes (#1177)', a
   await new Promise((r) => setTimeout(r, 0));
 
   expect(router.push).not.toHaveBeenCalled();
-  now.mockRestore();
 });

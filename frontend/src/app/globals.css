@@ -11,7 +11,10 @@
 /* The public pages' warm palette and their always-light wrapper. */
 @import './marketing.css';
 
-@custom-variant dark (&:is(.dark *));
+/* Not inside `.marketing`, which is always light: shared controls there (the
+   sign-up form) must not pick up dark-theme colours. `:where` adds no
+   specificity, so every other `dark:` utility ranks exactly as before. */
+@custom-variant dark (&:is(.dark *):not(:where(.marketing *)));
 
 @utility container {
   margin-inline: auto;

@@ -28,6 +28,11 @@ export const DATABASE = 'auto_author_e2e_real_auth';
 const SECRET =
   process.env.BETTER_AUTH_SECRET || 'test-secret-for-ci-minimum-32-characters-long-safe-for-testing';
 
+// The backend's Stripe settings for trial-to-pro.spec.ts, which signs its own
+// webhook events. Not credentials: they exist only on this local test server.
+export const STRIPE_TEST_WEBHOOK_SECRET = 'real-auth-e2e-webhook-signing';
+export const STRIPE_TEST_PRICE_ID = 'price_real_auth_e2e_pro';
+
 // Stated explicitly so a bypass set in the calling shell cannot leak in.
 const NO_BYPASS = {
   BYPASS_AUTH: 'false',
@@ -67,6 +72,10 @@ export default defineConfig({
         BETTER_AUTH_SECRET: SECRET,
         BETTER_AUTH_URL: WEB,
         BACKEND_CORS_ORIGINS: WEB,
+        // No secret key, so no test can call Stripe, whatever the shell exports.
+        STRIPE_SECRET_KEY: '',
+        STRIPE_WEBHOOK_SECRET: STRIPE_TEST_WEBHOOK_SECRET,
+        STRIPE_PRICE_ID_PRO: STRIPE_TEST_PRICE_ID,
       },
     },
     {
