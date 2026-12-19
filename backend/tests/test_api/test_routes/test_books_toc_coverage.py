@@ -911,3 +911,35 @@ class TestWhatAcceptingAnOutlineReplaces:
 
         assert proposal["replaces_answers"] is None
         assert proposal["replaces_chapters"] == 2
+
+    @pytest.mark.asyncio
+    async def test_a_chapter_raised_from_a_third_level_keeps_its_text_and_answers(self, auth_client_factory):
+        """The outline page shows a stored third level as subchapters and saves it
+        so: the same chapters by id, so nothing of theirs is deleted."""
+        import app.db.base as base
+        from bson import ObjectId
+
+        api = await auth_client_factory()
+        book_id = await _create_book(api)
+        _id = {"_id": ObjectId(book_id)}
+        deep = {"id": "deep", "title": "Deep", "content": "<p>Kept.</p>", "subchapters": []}
+        await base.books_collection.update_one(_id, {"$set": {"table_of_contents": {
+            "version": 1,
+            "chapters": [{"id": "a", "title": "A", "subchapters": [
+                {"id": "a1", "title": "A1", "subchapters": [deep]}]}],
+        }}})
+        owner = (await base.books_collection.find_one(_id))["owner_id"]
+        question = await (await base.get_collection("questions")).insert_one(
+            {"book_id": book_id, "chapter_id": "deep", "user_id": owner, "question_text": "Why?"}
+        )
+        responses = await base.get_collection("question_responses")
+        await responses.insert_one({"question_id": str(question.inserted_id), "user_id": owner, "response_text": "So."})
+
+        saved = await api.put(f"/api/v1/books/{book_id}/toc", json={"toc": {"chapters": [
+            {"id": "a", "title": "A", "subchapters": [{"id": "a1", "title": "A1"}, {"id": "deep", "title": "Deep"}]}
+        ], "expected_version": 1}})
+        assert saved.status_code == 200, saved.text
+
+        raised = (await base.books_collection.find_one(_id))["table_of_contents"]["chapters"][0]["subchapters"][1]
+        assert (raised["id"], raised["content"]) == ("deep", "<p>Kept.</p>")
+        assert await responses.count_documents({"question_id": str(question.inserted_id)}) == 1

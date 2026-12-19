@@ -11,18 +11,7 @@ import { triggerTocUpdateEvent } from '@/hooks/useTocSync';
 import { ChapterStatusIndicator } from '@/components/ui/ChapterStatusIndicator';
 import { ChapterStatus } from '@/types/chapter-tabs';
 import { ConfirmChapterDelete, RemovedOnSave, whatDeletingLoses, type PendingDelete } from './ConfirmChapterDelete';
-
-type Chapter = {
-  id: string;
-  title: string;
-  description?: string;
-  parent?: string;
-  children: Chapter[];
-  depth: number;
-  status?: ChapterStatus;
-  word_count?: number;
-  estimated_reading_time?: number;
-};
+import { moveChapter, storedSubchapters, type Chapter } from './outlineTree';
 
 // Helper functions to convert between API format and local format
 const convertTocDataToChapters = (tocData: {
@@ -52,31 +41,14 @@ const convertTocDataToChapters = (tocData: {
 
   tocData.chapters.forEach((apiChapter) => {    const chapter: Chapter = {
       id: apiChapter.id,
-      title: apiChapter.title,
+      title: apiChapter.title || '',
       description: apiChapter.description || '',
       depth: 0, // Top-level chapters have depth 0
-      children: [],
+      children: storedSubchapters(apiChapter.subchapters, apiChapter.id),
       status: (apiChapter as { status?: ChapterStatus }).status || ChapterStatus.DRAFT,
       word_count: (apiChapter as { word_count?: number }).word_count || 0,
       estimated_reading_time: (apiChapter as { estimated_reading_time?: number }).estimated_reading_time || 0
     };
-
-    // Convert subchapters to children
-    if (apiChapter.subchapters && apiChapter.subchapters.length > 0) {
-      apiChapter.subchapters.forEach((apiSubchapter) => {        const subchapter: Chapter = {
-          id: apiSubchapter.id,
-          title: apiSubchapter.title,
-          description: apiSubchapter.description || '',
-          parent: apiChapter.id,
-          depth: 1, // Subchapters have depth 1
-          children: [],
-          status: (apiSubchapter as { status?: ChapterStatus }).status || ChapterStatus.DRAFT,
-          word_count: (apiSubchapter as { word_count?: number }).word_count || 0,
-          estimated_reading_time: (apiSubchapter as { estimated_reading_time?: number }).estimated_reading_time || 0
-        };
-        chapter.children.push(subchapter);
-      });
-    }
 
     chapters.push(chapter);
   });
@@ -332,8 +304,7 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
     }
 
     // Reorder the chapters
-    const reorderedToc = reorderChapters(toc, draggedItem, targetId);
-    setToc(reorderedToc);
+    setToc(moveChapter(toc, draggedItem, targetId));
 
     setDraggedItem(null);
     setDragOverItem(null);
@@ -354,80 +325,9 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
 
     flatten(chapters);
     return flattened;
-  };  // Helper function to reorder chapters in the TOC structure
-  const reorderChapters = (originalToc: Chapter[], draggedId: string, targetId: string): Chapter[] => {
-    // Create a deep copy
-    let newToc = JSON.parse(JSON.stringify(originalToc)) as Chapter[];
+  };
 
-    // Find and remove the dragged item
-    let draggedChapter: Chapter | null = null;
-
-    const removeDraggedItem = (chapters: Chapter[]): Chapter[] => {
-      return chapters.filter(chapter => {
-        if (chapter.id === draggedId) {
-          draggedChapter = { ...chapter };
-          return false;
-        }
-        chapter.children = removeDraggedItem(chapter.children);
-        return true;
-      });
-    };
-
-    newToc = removeDraggedItem(newToc);
-
-    if (!draggedChapter) return originalToc;
-
-    // Find target and determine insertion logic
-    const insertDraggedItem = (chapters: Chapter[], parent: Chapter | null = null): boolean => {
-      for (let i = 0; i < chapters.length; i++) {
-        if (chapters[i].id === targetId) {
-          // Determine the appropriate depth for the dragged item
-          const newDepth = parent ? parent.depth + 1 : 0;
-            // Update the dragged chapter's depth and parent relationship
-          const updatedChapter = draggedChapter as Chapter;
-          updatedChapter.depth = newDepth;
-          updatedChapter.parent = parent?.id;
-
-          // Recursively update children depths
-          const updateChildrenDepth = (chapter: Chapter, baseDepth: number) => {
-            chapter.depth = baseDepth;
-            chapter.children.forEach(child => updateChildrenDepth(child, baseDepth + 1));
-          };
-
-          updateChildrenDepth(updatedChapter, newDepth);
-
-          // Insert before the target
-          chapters.splice(i, 0, updatedChapter);
-          return true;
-        }
-
-        if (chapters[i].children.length > 0) {
-          if (insertDraggedItem(chapters[i].children, chapters[i])) {
-            return true;
-          }
-        }
-      }
-      return false;
-    };    if (!insertDraggedItem(newToc)) {
-      // If target not found, add at the end of top level
-      if (draggedChapter) {
-        const updatedChapter = draggedChapter as Chapter;
-        updatedChapter.depth = 0;
-        delete updatedChapter.parent;
-
-        // Update children depths
-        const updateChildrenDepth = (chapter: Chapter, baseDepth: number) => {
-          chapter.depth = baseDepth;
-          chapter.children.forEach(child => updateChildrenDepth(child, baseDepth + 1));
-        };
-
-        updateChildrenDepth(updatedChapter, 0);
-        newToc.push(updatedChapter);
-      }
-    }
-
-    return newToc;
-  };  const handleSaveTOC = async () => {
+  const handleSaveTOC = async () => {
     const missing = flattenTocForReordering(toc).filter((c) => !c.title.trim());
     setUntitled(new Set(missing.map((c) => c.id)));
     if (missing.length > 0) {
@@ -522,16 +422,18 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
             )}
           </div>
           <div className="flex shrink-0 items-center space-x-2">
-            <button
-              onClick={() => addSubchapter(chapter.id)}
-              className="text-muted-foreground hover:text-indigo-700 dark:hover:text-indigo-400 p-1"
-              title="Add Subchapter"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                <path d="M5 3a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM5 11a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2v-2a2 2 0 00-2-2H5z" />
-                <path d="M11 5a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V5zM14 11a1 1 0 011 1v1h1a1 1 0 110 2h-1v1a1 1 0 11-2 0v-1h-1a1 1 0 110-2h1v-1a1 1 0 011-1z" />
-              </svg>
-            </button>
+            {chapter.depth === 0 && (
+              <button
+                onClick={() => addSubchapter(chapter.id)}
+                className="text-muted-foreground hover:text-indigo-700 dark:hover:text-indigo-400 p-1"
+                title="Add Subchapter"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M5 3a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM5 11a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2v-2a2 2 0 00-2-2H5z" />
+                  <path d="M11 5a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V5zM14 11a1 1 0 011 1v1h1a1 1 0 110 2h-1v1a1 1 0 11-2 0v-1h-1a1 1 0 110-2h1v-1a1 1 0 011-1z" />
+                </svg>
+              </button>
+            )}
             <button
               onClick={() => void requestDelete(chapter)}
               className="text-muted-foreground hover:text-red-700 dark:hover:text-red-400 p-1"
