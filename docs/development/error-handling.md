@@ -268,6 +268,7 @@ OpenAI calls are retried in exactly one place, `AIService._retry_with_backoff`, 
 - Rate limit, timeout/connection and 5xx errors retry. When attempts run out they surface as `AIRateLimitError`, `AINetworkError` or `AIServiceUnavailableError`.
 - Never retried: billing and quota refusals (`AIProviderQuotaError`: a 402, or a 429 whose code or type `is_billing_refusal` recognises, #1407), rejected credentials (`AIProviderAuthError`) and bad requests (`AIInvalidRequestError`).
 - Logs carry one `correlation_id` across all attempts of a request.
+- A failed request costs the user a generation only if the provider may have billed for it. A refusal over our own account gives it back (`refused_over_our_account`, #1413): no credit or a spend limit, a rejected key, or a key that may not use the model. Timeouts, 5xx, rate limits and any other 403 stay charged; providers also answer 403 for flagged text, which a user could send on purpose. The same refusal releases the trial's draft chapter, unless another request for that chapter ended some other way (`app/db/trial_draft.py`).
 
 `ai_error_http_exception` turns a failed AI call into the same response on every AI route:
 

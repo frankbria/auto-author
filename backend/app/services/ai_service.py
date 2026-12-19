@@ -5,9 +5,9 @@ from app.services.ai.draft_flows import DraftFlowsMixin
 from app.services.ai.editor_flows import EditorFlowsMixin
 from app.services.ai.toc_flows import TocFlowsMixin
 from app.services.ai.toc_generation import TocGenerationMixin
-from app.services.ai.transport import TransportMixin, model_call_attempted
+from app.services.ai.transport import TransportMixin, refused_over_our_account, model_call_may_be_billed
 
-__all__ = ["AIService", "ai_service", "model_call_attempted"]
+__all__ = ["AIService", "ai_service", "refused_over_our_account", "model_call_may_be_billed"]
 
 
 class AIService(TransportMixin, TocFlowsMixin, TocGenerationMixin, DraftFlowsMixin, EditorFlowsMixin):

@@ -105,10 +105,11 @@ def shortened_rewrite_error(source: str, rewrite: str, min_percent: int) -> Opti
     )
 
 
-# True once this request has been handed to the provider. The AI quota reads
-# it to tell a request refused beforehand, which costs nothing, from one the
-# provider may have billed (#798). A ContextVar, so each request has its own.
-model_call_attempted: ContextVar[bool] = ContextVar("model_call_attempted", default=False)
+# True once the provider may have billed for a call this request made. The AI
+# quota reads it to decide whether a failed request costs the user a generation:
+# not if nothing was sent (#798), nor if the provider refused over our own
+# account (#1413). A ContextVar, so each request has its own.
+model_call_may_be_billed: ContextVar[bool] = ContextVar("model_call_may_be_billed", default=False)
 
 # True once this request's AI failure has gone to report_failure, so the 5xx
 # the route answers with is not a second report of it (#994).
@@ -137,6 +138,27 @@ def is_billing_refusal(error: openai.RateLimitError) -> bool:
     until OpenAI made it the type and put a narrower reason in the code.
     """
     return error.code in BILLING_REFUSAL_CODES or error.type == "insufficient_quota"
+
+
+def refused_over_our_account(error: Exception) -> bool:
+    """True when the provider did no work because of our account (#1413): no
+    credit, a spend limit, or a key it doesn't accept.
+
+    Narrower than ``AIProviderAuthError``, which takes in every 403. Providers
+    also answer 403 for what the user wrote or the model answered: OpenRouter for
+    flagged text, OpenAI for ``misalignment_policy_violation``. Those must not
+    give anything back, or a user could cause one at will. So a 403 counts only
+    with the code for a key that may not use the model.
+    """
+    if isinstance(error, AIProviderQuotaError):
+        return True
+    if isinstance(error, AIProviderAuthError):
+        refusal = error.original_exception
+        return (
+            isinstance(refusal, openai.AuthenticationError)
+            or getattr(refusal, "code", None) == "model_not_found"
+        )
+    return False
 
 
 def refusal_fields(error: openai.APIStatusError) -> str:
@@ -349,7 +371,14 @@ class TransportMixin:
             # Offload the blocking OpenAI HTTP call to a worker thread so it
             # doesn't freeze the event loop (#175). A single in-flight
             # generation must not stall health checks or other users' requests.
-            return await asyncio.to_thread(_sync_request)
+            nonlocal may_be_billed
+            try:
+                return await asyncio.to_thread(_sync_request)
+            except (openai.APIConnectionError, openai.InternalServerError):
+                # Retried, and perhaps refused next time, but this attempt may
+                # have done the work before it failed. Timeouts are the first.
+                may_be_billed = True
+                raise
 
         # The routes cap what they accept; this bounds whatever reaches a call by
         # another road, such as text stored before the caps existed (#800).
@@ -361,10 +390,14 @@ class TransportMixin:
                 correlation_id=correlation_id,
             )
 
-        model_call_attempted.set(True)
+        # What an earlier call in this request left, if it made one.
+        may_be_billed = model_call_may_be_billed.get()
+        model_call_may_be_billed.set(True)
         try:
             return await self._retry_with_backoff(_async_wrapper, correlation_id=correlation_id)
         except AIServiceError as error:
+            if refused_over_our_account(error):
+                model_call_may_be_billed.set(may_be_billed)
             # Once, after the retries. Some flows answer this with fallback
             # content, so the route's response cannot be the report (#994).
             ai_failure_reported.set(True)

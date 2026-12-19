@@ -10,6 +10,7 @@ import httpx
 import openai
 import pytest
 
+from tests.test_api.test_ai_quota_charging import _charged
 from tests.test_services.openai_autospec import make_chat_completion
 
 pytestmark = pytest.mark.asyncio
@@ -88,6 +89,7 @@ async def test_summary_analysis_reports_a_rejected_key_the_same_way(author, capl
     assert "sk-stub" not in response.text
     assert create.call_count == 1
     _assert_one_critical_line(caplog)
+    assert await _charged() == 0  # the user keeps the generation (#1413)
 
 
 QUESTIONS = "\n".join(f"{n}. What should a reader learn from part {n} of this chapter?" for n in range(1, 4))
@@ -105,6 +107,7 @@ async def test_a_chapter_question_route_carries_the_outage_in_its_own_envelope(a
         create.reset_mock()
         if route == "regenerate one":
             path = f"{chapter}/questions/{made.json()['questions'][0]['id']}/regenerate"
+    before = await _charged()
     create.side_effect = _no_credit()
 
     with caplog.at_level(logging.WARNING):
@@ -120,3 +123,4 @@ async def test_a_chapter_question_route_carries_the_outage_in_its_own_envelope(a
     assert "credits" not in response.text
     assert create.call_count == 1
     _assert_one_critical_line(caplog)
+    assert await _charged() == before
