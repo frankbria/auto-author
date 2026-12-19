@@ -6,6 +6,7 @@ import { useEffect, useCallback } from 'react';
 import { useChapterTabs } from '@/hooks/useChapterTabs';
 import { useTocSync } from '@/hooks/useTocSync';
 import { useMediaQuery } from '@/hooks/use-media-query';
+import { cn } from '@/lib/utils';
 import { useSwipeGesture } from '@/hooks/useSwipeGesture';
 import { toast } from '@/lib/toast';
 import bookClient from '@/lib/api/bookClient';
@@ -27,7 +28,8 @@ interface ChapterTabsProps {
 
 export function ChapterTabs({ bookId, initialActiveChapter, className, orientation = 'vertical', onChaptersChange }: ChapterTabsProps) {
   // Check if we're on a mobile device - must be called at the top level
-  const isMobile = useMediaQuery('(max-width: 768px)');
+  // 767, not 768: the mobile picker is `md:hidden`, so at 768px neither list showed.
+  const isMobile = useMediaQuery('(max-width: 767px)');
 
   const {
     state,
@@ -234,18 +236,38 @@ export function ChapterTabs({ bookId, initialActiveChapter, className, orientati
     );
   }
 
+  const contextMenu = (
+    <TabContextMenu
+      chapterId={state.active_chapter_id ?? undefined}
+      onStatusUpdate={updateChapterStatus}
+      onDelete={handleDeleteChapter}
+      onEdit={handleEditChapter}
+    />
+  );
+
   return (
     <div
       data-testid="chapter-tabs-container"
-      className={orientation === 'vertical' ? `flex h-full ${className}` : className}
+      // Phones stack the picker above the writing area: in one row the picker
+      // left the editor 0px wide (#1381).
+      className={cn(
+        (isMobile || orientation === 'vertical') && 'flex h-full',
+        isMobile && 'flex-col',
+        className
+      )}
     >
       {isMobile ? (
-        <MobileChapterTabs
-          chapters={state.chapters}
-          activeChapterId={state.active_chapter_id}
-          onChapterSelect={handleTabSelect}
-          data-testid="mobile-tabs"
-        />
+        <div className="flex items-start">
+          <div className="flex-1 min-w-0">
+            <MobileChapterTabs
+              chapters={state.chapters}
+              activeChapterId={state.active_chapter_id}
+              onChapterSelect={handleTabSelect}
+              data-testid="mobile-tabs"
+            />
+          </div>
+          {contextMenu}
+        </div>
       ) : (
         <TabBar
           chapters={state.chapters}
@@ -289,12 +311,7 @@ export function ChapterTabs({ bookId, initialActiveChapter, className, orientati
           </div>
         ) : content;
       })()}
-      <TabContextMenu
-        chapterId={state.active_chapter_id ?? undefined}
-        onStatusUpdate={updateChapterStatus}
-        onDelete={handleDeleteChapter}
-        onEdit={handleEditChapter}
-      />
+      {!isMobile && contextMenu}
 
       {/* For tests requiring scroll controls and overflow indicators */}
       {state.chapters.length > 20 ? (
