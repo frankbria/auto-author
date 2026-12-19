@@ -13,7 +13,7 @@ export interface AIErrorResponse {
   message: string;
   status_code: number;
   estimated_retry_after?: number; // seconds
-  /** "day" or "month" when the 429 is an exhausted AI allowance (X-AI-Quota-Period). */
+  /** "day", "month" or "trial" when the 429 is an exhausted AI allowance (X-AI-Quota-Period). */
   quota_period?: string;
   error_type?: 'rate_limit' | 'network' | 'service_unavailable' | 'validation' | 'entitlement' | 'unknown';
 }
@@ -38,6 +38,11 @@ const GENERIC_ENTITLEMENT_MESSAGE = 'Your plan does not include this feature.';
  */
 export function isQuotaCapMessage(message: string | undefined): boolean {
   return /^AI usage limit reached/.test(message ?? '');
+}
+
+/** True when the allowance that ran out is the free trial's, which never resets. */
+function isTrialUsedUp({ quota_period, message }: Partial<AIErrorResponse>): boolean {
+  return quota_period ? quota_period === 'trial' : /^AI usage limit reached \(.*in the free trial\)/.test(message ?? '');
 }
 
 /**
@@ -238,15 +243,18 @@ export async function handleAIServiceError<T>(
     errorDetails.status_code === 429 &&
     (errorDetails.quota_period || isQuotaCapMessage(errorDetails.message))
   ) {
-    const title =
-      {
-        day: 'Daily AI limit reached',
-        month: 'Monthly AI limit reached',
-        trial: 'Free trial used up',
-      }[errorDetails.quota_period ?? ''] ?? 'AI usage limit reached';
+    const trialUsedUp = isTrialUsedUp(errorDetails);
+    const title = trialUsedUp
+      ? 'Free trial used up'
+      : ({
+          day: 'Daily AI limit reached',
+          month: 'Monthly AI limit reached',
+        }[errorDetails.quota_period ?? ''] ?? 'AI usage limit reached');
     showErrorNotification(
       {
-        type: ErrorType.PERMANENT,
+        // Only upgrading gets past a used-up trial, so it carries the link to
+        // billing that a plan refusal does. The other allowances come back.
+        type: trialUsedUp ? ErrorType.ENTITLEMENT : ErrorType.PERMANENT,
         severity: ErrorSeverity.HIGH,
         message: title,
         details: errorDetails.message,
