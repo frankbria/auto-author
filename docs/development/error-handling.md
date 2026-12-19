@@ -266,7 +266,7 @@ OpenAI calls are retried in exactly one place, `AIService._retry_with_backoff`, 
 
 - `AI_MAX_RETRIES` (default 3, allowed 1 to 10) is the total number of attempts. The delay is `min(1s * 2^attempt, 60s)`.
 - Rate limit, timeout/connection and 5xx errors retry. When attempts run out they surface as `AIRateLimitError`, `AINetworkError` or `AIServiceUnavailableError`.
-- Never retried: billing and quota refusals (`AIProviderQuotaError`), rejected credentials (`AIProviderAuthError`) and bad requests (`AIInvalidRequestError`).
+- Never retried: billing and quota refusals (`AIProviderQuotaError`: a 402, or a 429 whose code or type `is_billing_refusal` recognises, #1407), rejected credentials (`AIProviderAuthError`) and bad requests (`AIInvalidRequestError`).
 - Logs carry one `correlation_id` across all attempts of a request.
 
 `ai_error_http_exception` turns a failed AI call into the same response on every AI route:
@@ -285,6 +285,7 @@ The body is `{ message, error_code, retry_after, retryable, correlation_id }` un
 `frontend/src/lib/api/aiErrorHandler.ts` (`handleAIServiceError`, `createRetryHandler`) classifies a failed AI call, shows a notification and returns `{ error, retryAfter, canRetry }`. It does not retry by itself; retrying is the user pressing the notification's retry button.
 
 - Rate limits show a countdown ("Retry in 2:30") built from `retry_after`, and the retry button becomes active at zero. A 429 maps to `ErrorType.AI_SERVICE`; a per-plan quota 429 and a 402 are not retryable.
+- A 503 whose body says `retryable: false` (no credit with the provider, a rejected key) shows "The AI service is unavailable right now. Please try again later." and no retry button (#1407).
 - Network errors and other retryable failures show a retry button and suggested actions.
 - `BookClient` wraps each AI call: `analyzeSummaryWithErrorHandling`, `generateQuestionsWithErrorHandling`, `generateTocWithErrorHandling`, `generateChapterQuestionsWithErrorHandling` and `generateChapterDraftWithErrorHandling`. Each takes an optional `onRetry` callback as its last argument.
 

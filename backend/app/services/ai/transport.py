@@ -115,6 +115,35 @@ model_call_attempted: ContextVar[bool] = ContextVar("model_call_attempted", defa
 ai_failure_reported: ContextVar[bool] = ContextVar("ai_failure_reported", default=False)
 
 
+# The 429s no short retry can clear: the account has no credit, or a spend or
+# monthly usage limit is reached (#1407). OpenAI's list, from
+# https://developers.openai.com/api/docs/guides/spend-limits.md. An ordinary
+# request or token limit has the code ``rate_limit_exceeded``.
+BILLING_REFUSAL_CODES = frozenset({
+    "insufficient_quota",
+    "credit_balance_exhausted",
+    "organization_spend_limit_exceeded",
+    "project_spend_limit_exceeded",
+    "api_key_spend_limit_exceeded",
+    "organization_usage_limit_exceeded",
+})
+
+
+def is_billing_refusal(error: openai.RateLimitError) -> bool:
+    """True when a 429 means "pay" rather than "slow down".
+
+    Reads the fields, never the wording, which changes and which a rate limit
+    can share. ``insufficient_quota`` arrives in either field: it was the code
+    until OpenAI made it the type and put a narrower reason in the code.
+    """
+    return error.code in BILLING_REFUSAL_CODES or error.type == "insufficient_quota"
+
+
+def refusal_fields(error: openai.APIStatusError) -> str:
+    """The provider's own name for a refusal, for the log line about it."""
+    return f"status={error.status_code} code={error.code} type={error.type}"
+
+
 class TransportMixin:
     """Retry, request and response checks shared by every AIService flow."""
 
@@ -152,11 +181,12 @@ class TransportMixin:
                 return await func(*args, **kwargs)
 
             except openai.RateLimitError as e:
-                if e.code == "insufficient_quota":
+                if is_billing_refusal(e):
                     # CRITICAL: every AI feature is down until someone adds
                     # credit, and no retry will change that (#775, #799).
                     logger.critical(
-                        f"OpenAI refused for billing (insufficient_quota) [correlation_id={correlation_id}]"
+                        f"AI provider refused for billing ({refusal_fields(e)}) "
+                        f"[correlation_id={correlation_id}]"
                     )
                     raise AIProviderQuotaError(
                         original_exception=e, correlation_id=correlation_id
@@ -164,7 +194,8 @@ class TransportMixin:
                 last_exception = e
                 delay = min(self.base_delay * (2**attempt), self.max_delay)
                 logger.warning(
-                    f"Rate limit hit, retrying in {delay}s (attempt {attempt + 1}/{self.max_retries}) "
+                    f"Rate limit hit ({refusal_fields(e)}), retrying in {delay}s "
+                    f"(attempt {attempt + 1}/{self.max_retries}) "
                     f"[correlation_id={correlation_id}]"
                 )
                 if attempt < self.max_retries - 1:
@@ -183,7 +214,7 @@ class TransportMixin:
                 # The key is wrong or may not use this model. Retrying sends the
                 # same key again; an operator has to act (#799).
                 logger.critical(
-                    f"AI provider rejected our credential ({e.status_code}) "
+                    f"AI provider rejected our credential ({refusal_fields(e)}) "
                     f"[correlation_id={correlation_id}]"
                 )
                 raise AIProviderAuthError(
@@ -247,7 +278,8 @@ class TransportMixin:
                 # OpenRouter) refuse for billing; same meaning as #775's 429 (#917).
                 if isinstance(e, openai.APIStatusError) and e.status_code == 402:
                     logger.critical(
-                        f"AI provider refused for billing (402) [correlation_id={correlation_id}]"
+                        f"AI provider refused for billing ({refusal_fields(e)}) "
+                        f"[correlation_id={correlation_id}]"
                     )
                     raise AIProviderQuotaError(
                         original_exception=e, correlation_id=correlation_id

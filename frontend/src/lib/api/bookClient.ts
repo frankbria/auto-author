@@ -25,6 +25,8 @@ export type AIClientError = Error & {
   errorCode?: string;
   /** Seconds, from the body or the Retry-After header. */
   retryAfter?: number;
+  /** False when the backend says trying again cannot help: an outage only we can fix (#1407). */
+  retryable?: boolean;
   /** "day" or "month": which AI allowance ran out. */
   quotaPeriod?: string;
 };
@@ -209,6 +211,7 @@ export class BookClient {
     let message: string | undefined;
     let errorCode: string | undefined;
     let retryAfter: number | undefined;
+    let retryable: boolean | undefined;
     try {
       const body = await response.json();
       const detail = body?.detail;
@@ -227,6 +230,11 @@ export class BookClient {
       else if (detail?.error) message = detail.error;
       if (typeof detail?.error_code === 'string') errorCode = detail.error_code;
       if (typeof detail?.retry_after === 'number') retryAfter = detail.retry_after;
+      // The chapter questions' envelope lists it among its `details` instead.
+      const canRetry = Array.isArray(detail?.details)
+        ? detail.details.find((d: { field?: string }) => d?.field === 'retryable')?.value
+        : detail?.retryable;
+      if (typeof canRetry === 'boolean') retryable = canRetry;
     } catch {
       // Non-JSON body — fall through to the generic fallback message.
     }
@@ -235,6 +243,7 @@ export class BookClient {
     const err = new Error(message || fallback) as AIClientError;
     err.statusCode = response.status;
     err.errorCode = errorCode;
+    err.retryable = retryable;
     // What the headers say (#803). The backend exposes these to the page's origin.
     const headers = response.headers;
     const seconds = Number(headers?.get?.('Retry-After'));

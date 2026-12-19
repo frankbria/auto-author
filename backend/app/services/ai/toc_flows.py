@@ -3,7 +3,7 @@ import re
 import uuid
 from typing import Dict, List, Optional, Any
 from app.schemas.ai_input import MAX_QUESTION_CHARS
-from app.services.ai_errors import AIServiceError
+from app.services.ai_errors import AIProviderQuotaError, AIServiceError
 from app.services.ai.transport import (
     LIST_MARKER,
     SENTENCE_END,
@@ -26,6 +26,10 @@ class TocFlowsMixin:
 
         Returns:
             Dict containing analysis results and readiness for TOC generation
+
+        Raises:
+            AIProviderQuotaError: If the provider refuses for billing. Any other
+                failure comes back as a dict with an ``error`` key.
         """
         try:
             # Prepare the prompt for summary analysis
@@ -54,6 +58,9 @@ class TocFlowsMixin:
 
             return analysis
 
+        except AIProviderQuotaError:
+            # "Please try again" would be untrue until an operator acts (#1407).
+            raise
         except Exception as e:
             logger.error(f"Error analyzing summary after all retries: {str(e)}")
             return {

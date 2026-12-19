@@ -141,8 +141,9 @@ class AIServiceUnavailableError(AIServiceError):
 
 class AIProviderQuotaError(AIServiceUnavailableError):
     """
-    Raised when the provider refuses for billing: OpenAI's 429
-    ``insufficient_quota``, or the 402 OpenAI-compatible providers send (#917).
+    Raised when the provider refuses for billing: one of OpenAI's 429s for no
+    credit or a reached spend limit (``BILLING_REFUSAL_CODES``, #1407), or the
+    402 OpenAI-compatible providers send (#917).
 
     It arrives as a 429 like a rate limit, but waiting never clears it: only
     the operator adding credit does (#775). Not retryable, and a 503 rather
