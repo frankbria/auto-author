@@ -1,0 +1,359 @@
+{
+  "environment": "staging",
+  "startedAt": "2026-12-19T01:24:31.380Z",
+  "browser": "161.0.8219.4",
+  "runs": 5,
+  "pages": {
+    "landing-desktop": {
+      "title": "Auto Author: your book is already in your head",
+      "path": "/",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageHeight": 3822,
+      "overflowX": false,
+      "status": 200,
+      "median": {
+        "ttfb": 89,
+        "fcp": 228,
+        "lcp": 228,
+        "load": 323,
+        "cls": 0
+      },
+      "samples": [
+        {
+          "ttfb": 149.90000000596046,
+          "fcp": 276,
+          "lcp": 276,
+          "load": 322.80000001192093,
+          "cls": 0
+        },
+        {
+          "ttfb": 89.2000000178814,
+          "fcp": 224,
+          "lcp": 224,
+          "load": 277.7000000178814,
+          "cls": 0
+        },
+        {
+          "ttfb": 84.59999999403954,
+          "fcp": 296,
+          "lcp": 296,
+          "load": 349.09999999403954,
+          "cls": 0
+        },
+        {
+          "ttfb": 96.2999999821186,
+          "fcp": 220,
+          "lcp": 220,
+          "load": 354,
+          "cls": 0
+        },
+        {
+          "ttfb": 80.5,
+          "fcp": 228,
+          "lcp": 228,
+          "load": 275.80000001192093,
+          "cls": 0
+        }
+      ],
+      "console": []
+    },
+    "pricing-desktop": {
+      "title": "Pricing | Auto Author",
+      "path": "/pricing",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageHeight": 1328,
+      "overflowX": false,
+      "status": 200,
+      "median": {
+        "ttfb": 91,
+        "fcp": 268,
+        "lcp": 268,
+        "load": 330,
+        "cls": 0
+      },
+      "samples": [
+        {
+          "ttfb": 81.40000000596046,
+          "fcp": 284,
+          "lcp": 284,
+          "load": 353.7999999821186,
+          "cls": 0
+        },
+        {
+          "ttfb": 91.19999998807907,
+          "fcp": 268,
+          "lcp": 268,
+          "load": 326.69999998807907,
+          "cls": 0
+        },
+        {
+          "ttfb": 107.10000002384186,
+          "fcp": 268,
+          "lcp": 268,
+          "load": 329.60000002384186,
+          "cls": 0
+        },
+        {
+          "ttfb": 104.89999997615814,
+          "fcp": 272,
+          "lcp": 272,
+          "load": 336.19999998807907,
+          "cls": 0
+        },
+        {
+          "ttfb": 87.80000001192093,
+          "fcp": 208,
+          "lcp": 208,
+          "load": 272.10000002384186,
+          "cls": 0
+        }
+      ],
+      "console": []
+    },
+    "signup-desktop": {
+      "title": "Auto Author",
+      "path": "/auth/sign-up",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageHeight": 900,
+      "overflowX": false,
+      "status": 200,
+      "median": {
+        "ttfb": 81,
+        "fcp": 184,
+        "lcp": 184,
+        "load": 296,
+        "cls": 0
+      },
+      "samples": [
+        {
+          "ttfb": 80.09999999403954,
+          "fcp": 164,
+          "lcp": 164,
+          "load": 267.59999999403954,
+          "cls": 0
+        },
+        {
+          "ttfb": 77.2000000178814,
+          "fcp": 252,
+          "lcp": 260,
+          "load": 333.5,
+          "cls": 0.008197222222222222
+        },
+        {
+          "ttfb": 81.5,
+          "fcp": 184,
+          "lcp": 184,
+          "load": 296.30000001192093,
+          "cls": 0
+        },
+        {
+          "ttfb": 82.09999999403954,
+          "fcp": 204,
+          "lcp": 204,
+          "load": 309.5,
+          "cls": 0
+        },
+        {
+          "ttfb": 81.19999998807907,
+          "fcp": 180,
+          "lcp": 180,
+          "load": 260.59999999403954,
+          "cls": 0
+        }
+      ],
+      "console": []
+    },
+    "flow-desktop": {
+      "ctaText": "Start free trial",
+      "clickToFormMs": 266,
+      "submitDisabledWhenInvalid": true,
+      "submitTop": 719,
+      "console": []
+    },
+    "landing-mobile": {
+      "title": "Auto Author: your book is already in your head",
+      "path": "/",
+      "viewport": [
+        412,
+        839
+      ],
+      "pageHeight": 5686,
+      "overflowX": false,
+      "status": 200,
+      "median": {
+        "ttfb": 101,
+        "fcp": 284,
+        "lcp": 284,
+        "load": 390,
+        "cls": 0
+      },
+      "samples": [
+        {
+          "ttfb": 149.59999999403954,
+          "fcp": 432,
+          "lcp": 432,
+          "load": 1743.699999988079,
+          "cls": 0
+        },
+        {
+          "ttfb": 137.80000001192093,
+          "fcp": 288,
+          "lcp": 288,
+          "load": 438.19999998807907,
+          "cls": 0
+        },
+        {
+          "ttfb": 95.09999999403954,
+          "fcp": 228,
+          "lcp": 228,
+          "load": 299.5,
+          "cls": 0
+        },
+        {
+          "ttfb": 100,
+          "fcp": 284,
+          "lcp": 284,
+          "load": 390.30000001192093,
+          "cls": 0
+        },
+        {
+          "ttfb": 100.7000000178814,
+          "fcp": 248,
+          "lcp": 248,
+          "load": 310.40000000596046,
+          "cls": 0
+        }
+      ],
+      "console": []
+    },
+    "pricing-mobile": {
+      "title": "Pricing | Auto Author",
+      "path": "/pricing",
+      "viewport": [
+        412,
+        839
+      ],
+      "pageHeight": 2012,
+      "overflowX": false,
+      "status": 200,
+      "median": {
+        "ttfb": 82,
+        "fcp": 212,
+        "lcp": 212,
+        "load": 288,
+        "cls": 0
+      },
+      "samples": [
+        {
+          "ttfb": 81.30000001192093,
+          "fcp": 204,
+          "lcp": 204,
+          "load": 261.2000000178814,
+          "cls": 0
+        },
+        {
+          "ttfb": 81.7000000178814,
+          "fcp": 208,
+          "lcp": 208,
+          "load": 288.30000001192093,
+          "cls": 0
+        },
+        {
+          "ttfb": 84.89999997615814,
+          "fcp": 212,
+          "lcp": 212,
+          "load": 283.2999999821186,
+          "cls": 0
+        },
+        {
+          "ttfb": 79.40000000596046,
+          "fcp": 220,
+          "lcp": 220,
+          "load": 299.90000000596046,
+          "cls": 0
+        },
+        {
+          "ttfb": 88,
+          "fcp": 232,
+          "lcp": 232,
+          "load": 331.59999999403954,
+          "cls": 0
+        }
+      ],
+      "console": []
+    },
+    "signup-mobile": {
+      "title": "Auto Author",
+      "path": "/auth/sign-up",
+      "viewport": [
+        412,
+        839
+      ],
+      "pageHeight": 839,
+      "overflowX": false,
+      "status": 200,
+      "median": {
+        "ttfb": 80,
+        "fcp": 200,
+        "lcp": 200,
+        "load": 354,
+        "cls": 0
+      },
+      "samples": [
+        {
+          "ttfb": 82.7000000178814,
+          "fcp": 236,
+          "lcp": 236,
+          "load": 374.90000000596046,
+          "cls": 0
+        },
+        {
+          "ttfb": 89.80000001192093,
+          "fcp": 200,
+          "lcp": 200,
+          "load": 370.30000001192093,
+          "cls": 0
+        },
+        {
+          "ttfb": 80.09999999403954,
+          "fcp": 272,
+          "lcp": 272,
+          "load": 354.09999999403954,
+          "cls": 0
+        },
+        {
+          "ttfb": 79.2000000178814,
+          "fcp": 192,
+          "lcp": 192,
+          "load": 282,
+          "cls": 0
+        },
+        {
+          "ttfb": 77.59999999403954,
+          "fcp": 192,
+          "lcp": 192,
+          "load": 327.80000001192093,
+          "cls": 0
+        }
+      ],
+      "console": []
+    },
+    "flow-mobile": {
+      "ctaText": "Start free trial",
+      "clickToFormMs": 188,
+      "submitDisabledWhenInvalid": true,
+      "submitTop": 701,
+      "console": []
+    }
+  },
+  "blocked": []
+}
