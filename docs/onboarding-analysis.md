@@ -1,10 +1,12 @@
 # From a first visit to paid Pro
 
-Review for #1381 · 19 December 2026 UTC · source at `80fcb307`
+Review for #1381 · updated 19 December 2026 UTC · source at `80fcb307`
 
-**Hold the campaign.** Public signup forms load, but verification delivery and the full path to a saved draft remain unproven. Confirm the signup destination and complete a hosted test purchase before inviting participants.
+**Hold the campaign.** On staging, a new user can sign up, verify their email, create a book and save a summary on desktop and on an emulated phone. Three defects then get in the way: links that lose the book, a chapter editor with no width on phones, and an Export button that is off the screen. Fixes for these and for two upgrade problems are written and independently reviewed, but none is merged or deployed.
 
-**Activation occurs when an author first sees a generated chapter preview based on their own interview answers.** At that point they can judge the writing. Creating a book or starting a model request tells us little about perceived value. Applying the draft and finding it after reopening are stronger, later signs. Compare subsequent paid conversion for authors who reached preview versus those who did not, allowing for early purchases and selection bias.
+Four things are still unproven: signup email in production, every AI step on staging, a hosted Stripe payment, and cancelling in the Stripe portal. Confirm the signup destination and complete a hosted test purchase before inviting participants.
+
+**Activation occurs when an author first sees a generated chapter preview based on their own interview answers.** At that point they can judge the writing. Creating a book or starting a model request tells us little about perceived value. Applying the draft and finding it after reopening are stronger, later signs. Compare subsequent paid conversion for authors who reached preview versus those who did not, allowing for early purchases and selection bias. This review has not yet observed that moment in a browser, because AI requests were blocked to avoid spending.
 
 No usage records were queried. There are no observed abandonment rates, time-to-draft estimates or conversion lifts here. Priorities reflect likely consequences and effort.
 
@@ -12,10 +14,10 @@ No usage records were queried. There are no observed abandonment rates, time-to-
 
 - Staging returned HTTP 200 for the landing page, pricing and signup. This establishes page availability only.
 - All three trial links on the public landing page and all three on pricing use `/auth/sign-up`. The form returned HTTP 200. Relative links keep visitors on the site where they started.
-- Verify every entry path reaches the supported signup service. No form was submitted. Deployed revisions are unknown.
-- Email verification is required. A provider failure can leave the signup response unchanged (`frontend/src/lib/auth.ts` lines 58 and 94–106, `lib/email.ts` lines 153–166). A successful page load or submission alone cannot prove signup works.
+- Verify every entry path reaches the supported signup service. No form was submitted in production. Deployed revisions are unknown.
+- Email verification is required. A provider failure can leave the signup response unchanged (`frontend/src/lib/auth.ts` lines 58 and 94–106, `lib/email.ts` lines 153–166). A successful page load or submission alone cannot prove signup works. Verification email arrived on staging, which does not prove delivery in production.
 
-### Staging screenshots and timing
+### Public page screenshots and timing
 
 Design used Chromium at 1440 × 900 and emulated a Pixel 7 at 412 × 839 on an unthrottled connection. Each number below is the median of five fresh contexts with HTTP caching disabled, from navigation start through the load event. An interrupted run was discarded. These are lab loads, not time spent reading or completing the task.
 
@@ -30,9 +32,46 @@ One header trial click to a visible email field took 266 ms desktop and 188 ms m
 
 The hero button was visible on both screens. The nearby export promise leaves out the Pro requirement that pricing makes explicit. The cream and orange presentation then switches to a dark, unbranded “Create Account” form with no way back to pricing on the form. It drops the one-chapter offer, no-card reassurance and upcoming email step. The invalid email and password mismatch messages were clear. The effect on signup is unknown.
 
-## Walkthrough and recovery
+## Signed-in staging walkthrough
 
-Only the public pages were reached in a browser. From submission onward each row describes source behavior on both layouts, with engineering probes called out separately. **Every subsequent desktop and mobile duration is unmeasured**, including email delivery, each AI wait, payment and webhook delay. Paths below are relative to `frontend/src` or `backend/app`.
+Design walked the path on staging on 19 December 2026, 01:41 to 01:58 UTC, with one disposable account per device and the same two browser setups. AI requests were blocked in the browser and no card details were entered. Both accounts were deleted afterwards.
+
+| Step | Desktop | Emulated mobile | What happened |
+|---|---|---|---|
+| Submit signup to “Check your email” | [0.8 s](onboarding-1381/proof/walkthrough/01-check-email-desktop.png) | [0.9 s](onboarding-1381/proof/walkthrough/01-check-email-mobile.png) | |
+| Verification email arrives | 20.4 s | 4.8 s | |
+| Open the link to dashboard | [1.8 s](onboarding-1381/proof/walkthrough/04-empty-dashboard-desktop.png) | [1.6 s](onboarding-1381/proof/walkthrough/04-empty-dashboard-mobile.png) | Signed in automatically |
+| Create book to book page | [3.2 s](onboarding-1381/proof/walkthrough/06-new-book-desktop.png) | [2.8 s](onboarding-1381/proof/walkthrough/06-new-book-mobile.png) | An empty title gets “Title is required” |
+| Summary typed to saved | 1.2 s | [1.3 s](onboarding-1381/proof/walkthrough/11-summary-ready-mobile.png) | Still there after a reload |
+| AI outline, interview questions and draft | Not tested | Not tested | AI requests were blocked |
+| Hand-typed outline saved to chapter open | [4.9 s](onboarding-1381/proof/walkthrough/16-manual-outline-desktop.png) | [2.9 s](onboarding-1381/proof/walkthrough/16-manual-outline-mobile.png) | Reached by typing the page's address |
+| Chapter typed to saved | [3.2 s](onboarding-1381/proof/walkthrough/19-chapter-saved-desktop.png) | [Blocked](onboarding-1381/proof/walkthrough/17-chapter-workspace-mobile.png) | Desktop text was still there after leaving and returning |
+| Export refused on the trial | [0.6 s](onboarding-1381/proof/walkthrough/22-export-refused-desktop.png) | [0.6 s](onboarding-1381/proof/walkthrough/22-export-refused-mobile.png) | The button had to be focused by script, then Enter pressed |
+| Billing page | [Reached](onboarding-1381/proof/walkthrough/23-upgrade-desktop.png) | [Reached](onboarding-1381/proof/walkthrough/23-upgrade-mobile.png) | Upgrade stays disabled until the renewal terms are accepted |
+| Stripe sandbox page | [Reached](onboarding-1381/proof/walkthrough/24-stripe-sandbox-desktop.png) | Not tried | Showed $49.00 per month. No payment was completed |
+
+Each timing is a single automated run on a fast connection, so treat it as an indication only. None includes the time a person needs to read, decide or write.
+
+### Three defects confirmed in the browser
+
+1. **Book page links lose the book ([#1388](https://github.com/frankbria/auto-author/issues/1388)), on both devices.** “Complete Book Summary”, “Generate TOC” and “Generate Table of Contents” all lead to [“Failed to load book details”](onboarding-1381/proof/walkthrough/07-link-complete-summary-desktop.png) ([mobile](onboarding-1381/proof/walkthrough/07-link-complete-summary-mobile.png)). Try Again cannot help, because the address has no book ID. Both outline links fail even when the summary is ready. The way round is “Start with Book Summary” or “Edit Book Summary”, then “Continue to TOC Generation”. The book page also offered the outline for a 9-word summary that the [summary page rejects](onboarding-1381/proof/walkthrough/08-summary-short-desktop.png).
+2. **The chapter workspace does not work on phones ([#1390](https://github.com/frankbria/auto-author/issues/1390)).** At 360, 390 and 412 px the [editor has no width](onboarding-1381/proof/walkthrough/17-chapter-workspace-mobile.png) and other controls cover the Interview Questions tab. At 600 px the editor is 59 px wide. On phones the page also grows sideways to about 464 px. In portrait, a phone user can neither write nor reach the interview, so they cannot reach activation. Landscape was not tested. The chapter picker and writing area share one row (`components/chapters/ChapterTabs.tsx` 240).
+3. **The final Export button is off the screen, on both devices.** The [dialog](onboarding-1381/proof/walkthrough/21-export-options-desktop.png) ([mobile](onboarding-1381/proof/walkthrough/21-export-options-mobile.png)) is taller than the window and does not scroll (`components/export/ExportOptionsModal.tsx` 201). On a 900 px high desktop window the button starts at 1,132 px. Trial users therefore miss the message that explains Pro and links to Billing. **Pro accounts are affected too.** A local account set to Pro, running the same code, could not scroll to the button either. This has no issue of its own yet.
+
+### Recovery and smaller findings
+
+- Signing in before verifying says that a new link has been sent (mobile). The expired-link page explains how to get a fresh one. That page was opened directly, not after a real expiry.
+- Reloading “Check your email” returns to an empty signup form (mobile).
+- When the outline request fails, the screen offers only Try Again. A hand-typed outline works, but Edit TOC appears only once chapters exist. The failure was caused by blocking AI requests and is not a staging fault.
+- A new chapter opens on a blank editor, not on Interview Questions, the step that leads to activation.
+- The sample summary describes a fantasy novel in a non-fiction product.
+- After a book is created, the message says to click “Open Project”, which is not on that page.
+- After writing is saved, the dashboard card still says “Ready to start writing!”.
+- Separately, local tests showed that signing out on a slow connection can land on sign-in instead of the home page. The user is still signed out ([#1391](https://github.com/frankbria/auto-author/issues/1391)).
+
+## Walkthrough and recovery by step
+
+The table above records what was seen. This one describes source behavior on both layouts, including failures nobody triggered in the browser. Every AI wait, payment and webhook delay remains unmeasured in the browser. Paths below are relative to `frontend/src` or `backend/app`.
 
 | Step and action | Failure, friction and return | Evidence |
 |---|---|---|
@@ -41,23 +80,23 @@ Only the public pages were reached in a browser. From submission onward each row
 | 3. Signup | Enter name, email, password and confirmation. Review terms. Correct invalid email, mismatch or password rules in place. Connection errors can obscure whether creation succeeded. After leaving, try sign-in before starting again. | `app/auth/sign-up/page.tsx` 105–176 |
 | 4. Verification | Open the link within an hour for automatic sign-in and dashboard return. Resend on the pending screen. Invalid or expired links lead to sign-in, where an unverified account can obtain a fresh link. Resending cannot repair missing delivery configuration. | `lib/auth.ts` 94–106, `app/auth/verify-email/page.tsx` 16–53 |
 | 5. First book | Choose “Start Your First Book”. Only title is required (1–100 characters). Retry a failed save. The dashboard lists persisted books after return, so check for the title before resubmitting after a lost response. No durable unfinished form established. | `components/BookCreationWizard.tsx` 45–82, `lib/schemas/bookSchema.ts`, `app/dashboard/page.tsx` 174–196 |
-| 6. Summary | Open “Start with Book Summary”, type or dictate an English summary and continue. Need at least 30 words and 150–2,000 characters. Wait for save. Failed writes have a browser recovery path if storage permits. On return the book page enables Generate TOC at just 30 characters and links to `./generate-toc`. Both the stepper and empty chapter panel use the shorter check. The panel also links to `./summary`. Verify both destinations retain the book ID before cosmetic work. Navigation failure remains unconfirmed. | `lib/constants/summary-readiness.ts` 14–16, 63–79, `app/dashboard/books/[bookId]/summary/page.tsx` 23–31, `components/books/BookWizardSteps.tsx` 13, 43–55, `app/dashboard/books/[bookId]/page.tsx` 480, `components/books/NoChaptersPlaceholder.tsx` 16–22 |
+| 6. Summary | Open “Start with Book Summary”, type or dictate an English summary and continue. Need at least 30 words and 150–2,000 characters. Wait for save. Failed writes have a browser recovery path if storage permits. On return the book page enables Generate TOC at just 30 characters and links to `./generate-toc`. Both the stepper and empty chapter panel use the shorter check. The panel also links to `./summary`. Both destinations lose the book ID, confirmed on staging on both devices (#1388). “Edit Book Summary” keeps it. | `lib/constants/summary-readiness.ts` 14–16, 63–79, `app/dashboard/books/[bookId]/summary/page.tsx` 23–31, `components/books/BookWizardSteps.tsx` 13, 43–55, `app/dashboard/books/[bookId]/page.tsx` 480, `components/books/NoChaptersPlaceholder.tsx` 16–22 |
 | 7. Outline | Wait for summary analysis, readiness and clarifying questions. Improve a weak summary or answer and generate. Review and accept to save, then edit. Retry generation failures. A failed acceptance leaves review open. Saved answers reload by matching question text, so changed prompts can lose continuity. No guarantee that an unaccepted outline returns. | `components/toc/TocGenerationWizard.tsx` 78–207, 264 and `ClarifyingQuestions.tsx` 32–110 |
-| 8. Interview | Open a chapter, select Questions, generate interview questions and answer them. Loading failures retry retrieval before generation. Confirm answers saved before leaving. Reopen the same chapter to retrieve saved responses. Generating new material consumes allowance. | `components/chapters/questions/QuestionContainer.tsx` 141–219, 338–381 |
+| 8. Interview | Open a chapter, select Questions, generate interview questions and answer them. Loading failures retry retrieval before generation. Confirm answers saved before leaving. Reopen the same chapter to retrieve saved responses. On phones other controls cover the Questions tab (#1390). Generating new material consumes allowance. | `components/chapters/questions/QuestionContainer.tsx` 141–219, 338–381 |
 | 9. First draft | Choose Generate Draft from Answers, check the imported responses and generate. Preview, choose Use This Draft, wait for the editor save and reopen. An unapplied preview may be lost. Missing responses block drafting. Truncation returns 422 requiring input changes. The server reserves the chapter before calling AI, so a failed call may still tie the trial to that chapter. Retry there. | `components/chapters/DraftGenerator.tsx` 81–96, 188–205, 434, `api/endpoints/chapter_ai.py` 90–154 |
-| 10. Trial limit | Redrafting the same chapter consumes allowance. With allowance remaining, a second chapter draft returns 402 with Upgrade. Export also returns 402. Draft quota runs before the chapter check, so an exhausted account can receive 429 first. The 30-generation lifetime cap returns 429 and never resets. Returning later does not restore it. In chapter tools the notice directs users to upgrade without a button. Open Settings → Billing manually. | `api/endpoints/chapter_ai.py` 39, 111, `api/dependencies.py` 146–165, 258–269, 322–360, `core/entitlements.py` 46–56 |
+| 10. Trial limit | Redrafting the same chapter consumes allowance. With allowance remaining, a second chapter draft returns 402 with Upgrade. Export also returns 402, observed on staging, but its button is off the screen. Draft quota runs before the chapter check, so an exhausted account can receive 429 first. The 30-generation lifetime cap returns 429 and never resets. Returning later does not restore it. In chapter tools the notice directs users to upgrade without a button. Open Settings → Billing manually. | `api/endpoints/chapter_ai.py` 39, 111, `api/dependencies.py` 146–165, 258–269, 322–360, `core/entitlements.py` 46–56 |
 | 11. Upgrade | Billing explains the whole-book and export benefit. Review renewal terms and accept before Upgrade to Pro. Retry loading missing terms or a failed redirect. Consent can exist without a checkout. Returning to Billing may require agreeing again. | `components/settings/BillingSettingsForm.tsx` 87–124, 180–229 |
-| 12. Checkout | Complete Stripe's hosted form or cancel back to Billing. Cancel displays a no-charge notice. A lost return, declined card or closed tab needs status verification before retry. The server guards against live subscriptions and replaces open sessions. Hosted failure screens unobserved. | `api/endpoints/billing.py` 296–377 |
+| 12. Checkout | Complete Stripe's hosted form or cancel back to Billing. Cancel displays a no-charge notice. A lost return, declined card or closed tab needs status verification before retry. The server guards against live subscriptions and replaces open sessions. The sandbox page opened on desktop. Payment and failure screens are unobserved. | `api/endpoints/billing.py` 296–377 |
 | 13. Pro and cancellation | A signed subscription event maps price and status to the plan. Reopen Billing if Free persists. Confirm Pro by drafting another chapter and exporting. Use the portal to cancel at period end. Access continues until termination, then falls to Free. Billing lacks a scheduled end date. Past due retains the plan, unpaid restricts it. | `api/endpoints/webhooks.py` 90–110, 233, 334, `billing_stripe.py` 123, `core/entitlements.py` 90–91 |
 
 ### Two reproduced problems at the upgrade decision
 
-Engineering reported the following isolated probes. The underlying traces are unavailable here. Source inspection supports both risks. Neither probe exercised hosted payment.
+Engineering reproduced both locally. Each has a browser test that failed on the current code and passes with the fix, using a real backend and database. The usage counter and the webhook event were set up by the tests, and neither test contacted Stripe.
 
-1. **Trial exhausted.** “Free trial used up” explains the limit but offers no action. The probe found an undefined action. The quota branch sets a permanent error with no suggested actions (`lib/api/aiErrorHandler.ts` 238–259). The entitlement branch supplies Upgrade (`components/errors/ErrorNotification.tsx` 99–109). A clear benefit loses its direct route to purchase.
-2. **Late confirmation.** The success query triggers “Payment received” while the profile is fetched independently (`app/dashboard/settings/page.tsx` 56–78, 104–116). Engineering changed the plan after the initial read and advanced a simulated clock two minutes. One read occurred and Upgrade remained visible. A reload can recover after webhook processing. This was a simulated delay, not measured Stripe latency.
+1. **Trial exhausted ([#1384](https://github.com/frankbria/auto-author/issues/1384)).** “Free trial used up” explains the limit but offers no action. The quota branch sets a permanent error with no suggested actions (`lib/api/aiErrorHandler.ts` 238–259). The entitlement branch supplies Upgrade (`components/errors/ErrorNotification.tsx` 99–109). A clear benefit loses its direct route to purchase.
+2. **Late confirmation ([#1383](https://github.com/frankbria/auto-author/issues/1383)).** The success query triggers “Payment received” while the profile is fetched independently (`app/dashboard/settings/page.tsx` 56–78, 104–116). If the webhook arrives after that read, the page keeps showing Free and Upgrade. A reload can recover after webhook processing. This was a simulated delay, not measured Stripe latency.
 
-The [19 December staging sandbox run](https://github.com/frankbria/auto-author/actions/runs/50426607563) passed steps 57–63 and cleanup. Trial export and a second chapter draft returned 402. The script verified the $49 monthly Checkout session, expired it and subscribed via API (`scripts/staging_billing_box.py` 172–196). The webhook granted Pro and PDF export worked. Scheduled cancellation preserved Pro until the script ended the subscription, then trial access resumed. All three subscription events received 2xx responses. This test generated no revenue. Hosted payment and clicking Cancel in the portal remain unverified.
+The [19 December staging sandbox run](https://github.com/frankbria/auto-author/actions/runs/50426607563) passed steps 57–63 and cleanup. Trial export and a second chapter draft returned 402. The script verified the $49 monthly Checkout session, expired it and subscribed via API (`scripts/staging_billing_box.py` 172–196). The webhook granted Pro and PDF export worked. Scheduled cancellation preserved Pro until the script ended the subscription, then trial access resumed. All three subscription events received 2xx responses. This test generated no revenue. Its PDF export did not use the export dialog's button. Hosted payment and clicking Cancel in the portal remain unverified.
 
 ## Smallest useful measurement
 
@@ -78,18 +117,34 @@ Keep joins internal and project only the needed IDs, dates and states. Publish a
 
 ## Ranked fixes
 
-Impact is a hypothesis and effort a relative engineering estimate. Both upgrade repairs block pilot traffic. A stale Free label can mislead payers and a missing action can distort measured conversion.
+This order replaces the numbers in the issue titles. Defects that stop a new user before activation come first, then those that affect paying, then measurement and wording. Impact is a hypothesis and effort a relative engineering estimate.
 
-| Rank and issue | Expected effect | Effort | Before campaign |
-|---|---|---|---|
-| 1. [#1382 · Verify a single signup host before sending traffic](https://github.com/frankbria/auto-author/issues/1382) | Critical if users cannot verify | Unknown until host confirmed | Yes |
-| 2. [#1383 · Reconcile Billing after returning from Checkout](https://github.com/frankbria/auto-author/issues/1383) | High trust risk after payment | Medium | Yes |
-| 3. [#1384 · Offer Billing at the lifetime AI limit](https://github.com/frankbria/auto-author/issues/1384) | Direct recovery at a hard limit | Small | Yes |
-| 4. [#1385 · Measure first previews and trial refusals privately](https://github.com/frankbria/auto-author/issues/1385) | Enables a measurable pilot, indirect conversion impact | Medium | Yes |
-| 5. [#1386 · Carry the free offer through signup](https://github.com/frankbria/auto-author/issues/1386) | Reduce uncertainty before entering personal details | Small | Yes |
-| 6. [#1387 · Clarify Pro-only export beside the trial button](https://github.com/frankbria/auto-author/issues/1387) | Avoid a surprise when exporting | Small | Yes |
-| 7. [#1388 · Keep the book ID and readiness rules on return to the outline](https://github.com/frankbria/auto-author/issues/1388) | Verify before #1386 and #1387. Promote above both if reproduced | Small | Verify before launch, fix if blocking |
+“Reviewed, not merged” means a reviewer who did not write the fix approved it on 19 December 2026. Those fixes are in local branches only. They are not on `main`, staging or production.
+
+| Rank and issue | Why it ranks here | Effort | Status | Before campaign |
+|---|---|---|---|---|
+| 1. [#1382 · Verify a single signup host before sending traffic](https://github.com/frankbria/auto-author/issues/1382) | Nobody can start if production verification email fails. Delivery is proven on staging only | Unknown until host confirmed | Open | Yes |
+| 2. [#1388 · Keep the book ID and readiness rules on return to the outline](https://github.com/frankbria/auto-author/issues/1388) | Confirmed on both devices. Dead ends on the main path, with a way round that users must find | Small | Reviewed, not merged | Yes |
+| 3. [#1390 · Make the chapter workspace usable on phones](https://github.com/frankbria/auto-author/issues/1390) | Confirmed. Phone users cannot write or reach the interview in portrait. Landscape was not tested | Small | Reviewed, not merged | Yes |
+| 4. Keep the Export button reachable (no issue yet) | Confirmed. Blocks a benefit Pro customers pay for and hides the trial's upgrade prompt | Small | Reviewed, not merged | Yes |
+| 5. [#1383 · Reconcile Billing after returning from Checkout](https://github.com/frankbria/auto-author/issues/1383) | A stale Free label can mislead someone who has just paid | Medium | Reviewed, not merged | Yes |
+| 6. [#1384 · Offer Billing at the lifetime AI limit](https://github.com/frankbria/auto-author/issues/1384) | Direct recovery at a hard limit | Small | Reviewed, not merged | Yes |
+| 7. [#1385 · Measure first previews and trial refusals privately](https://github.com/frankbria/auto-author/issues/1385) | Enables a measurable pilot, indirect conversion impact | Medium | Open | Yes |
+| 8. [#1386 · Carry the free offer through signup](https://github.com/frankbria/auto-author/issues/1386) | Reduce uncertainty before entering personal details | Small | Open | Yes |
+| 9. [#1387 · Clarify Pro-only export beside the trial button](https://github.com/frankbria/auto-author/issues/1387) | Avoid a surprise when exporting | Small | Open | Yes |
+| 10. [#1391 · Signing out can land on sign-in on a slow connection](https://github.com/frankbria/auto-author/issues/1391) | Confusing but harmless, and after the visit. The user is signed out | Small | Open | No |
+
+Review does not finish #1383 or #1384. Both still need checks their issues ask for: #1383 in Stripe test mode, and #1384 on the remaining trial-limit paths. The smaller walkthrough findings above are unranked and have no issues yet.
 
 ## Remaining proof
 
-Use a non-exempt isolated account with enforcement enabled and bypass off (`api/dependencies.py` 299–303, 341–345). The staging E2E exemption can skip the chapter cap (`api/dependencies.py` 322–334). Confirm test keys and webhook routing privately first. On desktop and mobile capture each action through visible completion, separate user input from AI and network waits, interrupt and resume after saves, exercise expired verification and quota errors, and verify reload persistence. Use a separate cohort for the total cap. Complete hosted test checkout, delayed confirmation, a Pro-only operation and portal cancellation through expiry. Redact all identifying details. No post-signup screenshots or human task durations exist from this review. #1381 remains incomplete pending that evidence.
+#1381 remains incomplete until these are done:
+
+- **Production signup:** verification, resend and expired-link recovery on the supported host, with separate approval for production work.
+- **AI steps on staging:** outline, interview questions, first draft and preview, with waits timed on both devices. Staging's AI provider has been refusing requests with rate-limit errors ([#1312](https://github.com/frankbria/auto-author/issues/1312)), and the no-spend position must be confirmed first. Use a non-exempt isolated account with enforcement enabled and bypass off (`api/dependencies.py` 299–303, 341–345). The staging E2E exemption can skip the chapter cap (`api/dependencies.py` 322–334). Use a separate cohort for the total cap.
+- **Hosted test purchase:** pay on Stripe's sandbox page, return to the app, check a delayed confirmation and a Pro-only operation, then cancel in the portal through expiry. Confirm test keys and webhook routing privately first.
+- **The merged fixes on staging:** repeat the three confirmed defects after deployment. They have been tested only on local copies.
+- **Real devices and other browsers:** a physical phone, Safari and Firefox. All browser evidence here is Chromium, and mobile is emulated.
+- **Interruptions:** resume after saves, quota errors and reload persistence for AI steps.
+
+Redact all identifying details. No human task durations exist from this review.
