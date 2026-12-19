@@ -61,7 +61,7 @@ const contentLoads = (chapterId: string) =>
 
 async function renderWithTypedText() {
   render(<ChapterTabs bookId="bk" />);
-  await waitFor(() => expect(document.querySelector('.ProseMirror')).not.toBeNull());
+  await waitFor(() => expect(document.querySelector('.ProseMirror')).not.toBeNull(), { timeout: 4_000 });
   const node = editorNode();
   act(() => {
     node.editor!.commands.insertContent(' typed');
@@ -70,6 +70,13 @@ async function renderWithTypedText() {
 }
 
 describe('ChapterTabs background TOC refresh (#758)', () => {
+  // ChapterTabs loads the editor lazily. Loading it (and all of TipTap) here, and
+  // waiting longer than waitFor's one second below, keeps a busy machine from failing
+  // the first test, which also pays for the first render.
+  beforeAll(async () => {
+    await import('../ChapterEditor');
+  }, 30_000);
+
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
