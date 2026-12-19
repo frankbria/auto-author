@@ -60,6 +60,17 @@ function makeToc(chapters: ChapterInput[]) {
 // ─── convertTocToChapterTabs ──────────────────────────────────────────────────
 
 describe('convertTocToChapterTabs', () => {
+  it("keeps a subchapter's own words and status (#1409)", () => {
+    const toc = makeToc([{ id: 'ch1', subchapters: [{ id: 's1' }] }]);
+    Object.assign(toc.chapters[0].subchapters[0], {
+      word_count: 42, estimated_reading_time: 1, status: ChapterStatus.IN_PROGRESS, last_modified: '2026-12-19T00:00:00Z',
+    });
+
+    expect(convertTocToChapterTabs(toc)[1]).toMatchObject({
+      id: 's1', word_count: 42, estimated_reading_time: 1, status: ChapterStatus.IN_PROGRESS, last_modified: '2026-12-19T00:00:00Z',
+    });
+  });
+
   describe('null / missing input', () => {
     it('returns [] for null input', () => {
       expect(convertTocToChapterTabs(null)).toEqual([]);

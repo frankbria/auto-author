@@ -195,7 +195,7 @@ export default function Dashboard() {
   }, []);
 
   const handleBookCreated = (bookId: string) => {
-    toast.success({ title: 'Your book has been created! Click "Open Project" to start writing.' });
+    toast.success({ title: 'Your book has been created. Next, describe it in a short summary.' });
     // The list is newest-first, so a new book lands on page 1. Jumping there lets the
     // page-change effect do the refetch; on page 1 already, refetch directly.
     if (page === 0) {

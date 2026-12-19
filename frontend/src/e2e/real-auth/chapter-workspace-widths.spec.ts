@@ -44,8 +44,12 @@ async function selectChapter(page: Page, width: number, title: string) {
 }
 
 async function swipeLeft(page: Page) {
+  // On a 360px phone the text sits at the bottom of the screen, so a touch just
+  // below it would miss the page. Bring it to the middle, as a reader would.
+  await editor(page).evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
   const box = (await editor(page).boundingBox())!;
   const y = Math.round(box.y + 60);
+  expect(y, 'the swipe must start on the screen').toBeLessThan(page.viewportSize()!.height);
   const cdp = await page.context().newCDPSession(page);
   const at = (x: number) => [{ x: Math.round(x), y }];
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(box.x + box.width - 20) });

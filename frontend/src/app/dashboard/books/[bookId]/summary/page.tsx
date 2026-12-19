@@ -534,9 +534,9 @@ export default function BookSummaryPage() {
               </div>
             )}
             <div id="summary-help" className="text-xs text-muted-foreground mt-2">
-              <div>Guidelines: Aim for 1-3 paragraphs. Include the main idea, genre, and any key themes or characters. At least {SUMMARY_MIN_WORDS} words and {SUMMARY_MIN_CHARACTERS} characters are required to generate a table of contents — the more detail you give, the better the result.</div>
-              <div className="italic text-muted-foreground mt-1">
-                &quot;A young orphan discovers a hidden world of magic and must stop a dark sorcerer from conquering both realms. The story explores friendship, courage, and the power of believing in oneself.&quot;
+              <div>Guidelines: Aim for 1-3 paragraphs. Include the main idea, who it&apos;s for and the key themes. At least {SUMMARY_MIN_WORDS} words and {SUMMARY_MIN_CHARACTERS} characters are required to generate a table of contents — the more detail you give, the better the result.</div>
+              <div className="italic text-muted-foreground mt-1" data-testid="summary-example">
+                Example: &quot;A practical guide for first-time managers in small companies. It covers running useful one-to-one meetings, giving honest feedback and delegating without micromanaging, with real examples and short exercises in every chapter, so readers can lead with confidence in their first 90 days.&quot;
               </div>
             </div>
           </div>

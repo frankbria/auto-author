@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Loading03Icon, Download01Icon, CancelCircleIcon, CheckmarkCircle02Icon } from '@hugeicons/core-free-icons';
+import { Loading03Icon, Download01Icon, CancelCircleIcon, CheckmarkCircle02Icon, SquareLock02Icon } from '@hugeicons/core-free-icons';
 import {
   Dialog,
   DialogContent,
@@ -101,6 +101,8 @@ export function ExportProgressModal({
       case 'completed':
         return <HugeiconsIcon icon={CheckmarkCircle02Icon} size={48} className="text-green-500" />;
       case 'failed':
+        // A plan refusal: nothing went wrong, so nothing red (#1409).
+        if (upgradeRequired) return <HugeiconsIcon icon={SquareLock02Icon} size={48} className="text-primary" />;
         return <HugeiconsIcon icon={CancelCircleIcon} size={48} className="text-red-500" />;
       case 'processing':
       case 'pending':
@@ -118,7 +120,7 @@ export function ExportProgressModal({
       case 'completed':
         return 'Export Complete!';
       case 'failed':
-        return 'Export Failed';
+        return upgradeRequired ? 'Upgrade to export your book' : 'Export Failed';
       default:
         return 'Exporting...';
     }

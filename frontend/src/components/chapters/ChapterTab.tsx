@@ -152,7 +152,9 @@ export const ChapterTab = forwardRef<HTMLDivElement, ChapterTabProps>(
             <div className={cn("w-2 h-2 rounded-full shrink-0 border border-border", config.color)} />
             {/* Chapter Title */}
             <span className={cn(
-              "text-sm font-semibold truncate flex-1",
+              "text-sm font-semibold flex-1 min-w-0",
+              // The list has room to wrap a long title; a one-row tab has none (#1409).
+              orientation === 'horizontal' ? "truncate" : "break-words",
               isActive ? "text-primary" : "text-foreground hover:text-primary"
             )}>
               {truncatedTitle}

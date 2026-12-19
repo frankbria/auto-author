@@ -24,6 +24,10 @@ describe('ExportProgressModal after a plan refusal', () => {
     );
 
     expect(screen.getByText(reason)).toBeInTheDocument();
+    // Nothing failed (#1409): no "Export Failed", no red cross.
+    expect(screen.getByRole('heading', { name: 'Upgrade to export your book' })).toBeInTheDocument();
+    expect(screen.queryByText('Export Failed')).not.toBeInTheDocument();
+    expect(document.querySelector('.text-red-500')).toBeNull();
     expect(screen.getByRole('link', { name: 'Upgrade to Pro' })).toHaveAttribute(
       'href',
       '/dashboard/settings?tab=billing'
@@ -43,6 +47,7 @@ describe('ExportProgressModal after a plan refusal', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Retry Export' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Export Failed' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Upgrade to Pro' })).not.toBeInTheDocument();
   });
 });

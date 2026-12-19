@@ -20,6 +20,9 @@ const mockSendVerificationEmail =
 // concatenation so the pre-commit secrets pattern can't false-positive.
 const VALID_PW = ["Valid", "Pass1"].join("");
 
+// Signing up marks the URL (#1409); each test starts on a fresh page.
+afterEach(() => window.history.replaceState(null, "", "/auth/sign-up"));
+
 function setup() {
   const push = jest.fn();
   (useRouter as jest.Mock).mockReturnValue({ push });
@@ -233,5 +236,35 @@ describe("Check your email: resend (#969)", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/sent a new link/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/boom/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Reloading \"Check your email\" (#1409)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSignUpEmail.mockResolvedValue({ data: { user: {} }, error: null });
+  });
+
+  it("still says to check the email, and keeps the address out of the URL and storage", async () => {
+    const { unmount } = render(<SignUpPage />);
+    const user = await fillForm();
+    await user.click(submitButton());
+    await screen.findByRole("heading", { name: /check your email/i });
+    unmount();
+    render(<SignUpPage />); // what a reload does
+
+    expect(screen.getByRole("heading", { name: /check your email/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /sign in/i })).toHaveAttribute("href", "/auth/sign-in");
+    const kept = window.location.href + JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage });
+    expect(decodeURIComponent(kept)).not.toContain("test@example.com");
+  });
+
+  it("offers the form again to someone who gave the wrong address", async () => {
+    window.history.replaceState(null, "", "/auth/sign-up#check-email");
+    render(<SignUpPage />);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: /use a different address/i }));
+
+    expect(await screen.findByRole("heading", { name: /start your free trial/i })).toBeInTheDocument();
   });
 });

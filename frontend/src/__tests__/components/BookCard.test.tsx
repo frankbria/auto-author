@@ -128,6 +128,14 @@ describe('BookCard', () => {
     expect(screen.getByText('Ready to start writing! Click below to begin creating your book content.')).toBeInTheDocument();
   });
 
+  it('shows the words saved so far, and does not say the writing has yet to start (#1409)', () => {
+    render(<BookCard book={{ ...mockBook, chapters: 1, progress: 0, word_count: 1234 }} />);
+
+    expect(screen.getByText('1 chapter')).toBeInTheDocument();
+    expect(screen.getByText('1,234 words')).toBeInTheDocument();
+    expect(screen.queryByText(/Ready to start writing/)).not.toBeInTheDocument();
+  });
+
   it('should navigate to book page when card is clicked', () => {
     render(<BookCard book={mockBook} />);
 
