@@ -7,13 +7,14 @@ from fastapi import (
     Request,
     Query,
 )
-from typing import List, Dict
+from typing import Dict, List, Optional
 from datetime import datetime, timezone
 
 # Error handling utilities
 
 from app.core.security import get_current_user_from_session
 from app.schemas.book import (
+    ChapterStatus,
     BookCreate,
     BookUpdate,
     BookResponse,
@@ -88,6 +89,33 @@ async def create_new_book(
         )
 
 
+def _chapter_items(toc: Optional[Dict]) -> List[Dict]:
+    """The book's chapters and subchapters, as ``toc_items`` (#1409).
+
+    Chapters are stored in ``table_of_contents``; nothing writes ``toc_items``
+    itself, so returned as stored it told the dashboard every book was empty.
+    Damaged values get defaults: one bad chapter must not hide the library.
+    """
+    statuses = {s.value for s in ChapterStatus}
+    items = []
+
+    def add(chapters, level):
+        for chapter in chapters or []:
+            status_ = chapter.get("status")
+            items.append({
+                "id": str(chapter.get("id") or ""),
+                "title": str(chapter.get("title") or ""),
+                "level": level,
+                "order": len(items) + 1,
+                "status": status_ if status_ in statuses else ChapterStatus.DRAFT.value,
+                "word_count": chapter.get("word_count") or 0,
+            })
+            add(chapter.get("subchapters"), level + 1)
+
+    add((toc or {}).get("chapters"), 1)
+    return items
+
+
 @router.get("/", response_model=List[BookResponse])
 async def get_user_books(
     request: Request,
@@ -117,6 +145,7 @@ async def get_user_books(
 
         # Convert ObjectId to str for all books
         for book in books:
+            book["toc_items"] = _chapter_items(book.get("table_of_contents"))
             if "_id" in book:
                 book["id"] = str(book["_id"])
 

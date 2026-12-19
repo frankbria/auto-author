@@ -221,6 +221,12 @@ async def update_chapter_content(
         "message": "Chapter content updated successfully",
         "metadata_updated": auto_update_metadata,
         "last_modified": chapter_fields["last_modified"],
+        # What this save changed about the chapter, for the open page's Book Stats (#1409).
+        **{
+            field: chapter_fields[field]
+            for field in ("word_count", "estimated_reading_time", "status")
+            if field in chapter_fields
+        },
     }
 
 

@@ -1099,6 +1099,10 @@ export class BookClient {
     message: string;
     metadata_updated: boolean;
     last_modified: string;
+    // Present when the save recounted the chapter; status only when it changed.
+    word_count?: number;
+    estimated_reading_time?: number;
+    status?: ChapterStatus;
   }> {
     const body = JSON.stringify({
       content,

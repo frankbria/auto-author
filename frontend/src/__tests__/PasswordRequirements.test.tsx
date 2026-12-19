@@ -9,6 +9,15 @@ import {
 } from "@/components/auth/PasswordRequirements";
 
 describe("PasswordRequirements", () => {
+  it("marks nothing as wrong until something is typed (#1409)", () => {
+    const { container, rerender } = render(<PasswordRequirements password="" />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    expect(container.querySelector(".text-red-500")).toBeNull();
+
+    rerender(<PasswordRequirements password="a" />);
+    expect(container.querySelectorAll(".text-red-500")).toHaveLength(3);
+  });
+
   describe("validatePassword function", () => {
     it("returns all false for empty password", () => {
       const result = validatePassword("");

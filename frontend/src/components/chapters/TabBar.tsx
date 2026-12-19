@@ -159,7 +159,8 @@ export function TabBar({
               <div
                 {...provided.droppableProps}
                 ref={provided.innerRef}
-                className={orientation === 'vertical' ? "flex flex-col space-y-1 p-2" : "flex"}
+                // py-10 keeps the first and last titles clear of the arrows laid over the list.
+                className={orientation === 'vertical' ? "flex flex-col space-y-1 px-2 py-10" : "flex"}
               >
                 {orderedChapters.map((chapter, index) => (
                   <Draggable

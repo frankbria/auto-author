@@ -18,6 +18,10 @@ interface ConvertibleToc {
       title: string;
       level: number;
       order: number;
+      status?: ChapterStatus;
+      word_count?: number;
+      last_modified?: string;
+      estimated_reading_time?: number;
     }>;
   }>;
 }
@@ -41,10 +45,10 @@ export function convertTocToChapterTabs(tocData: ConvertibleToc | null): Chapter
         chapterTabs.push({
           id: subchapter.id,
           title: subchapter.title,
-          status: ChapterStatus.DRAFT, // Default status for subchapters
-          word_count: 0, // Default word count
-          last_modified: new Date().toISOString(),
-          estimated_reading_time: 0,
+          status: subchapter.status || ChapterStatus.DRAFT,
+          word_count: subchapter.word_count || 0,
+          last_modified: subchapter.last_modified || new Date().toISOString(),
+          estimated_reading_time: subchapter.estimated_reading_time || 0,
           order: subchapter.order,
           level: subchapter.level,
           has_content: false,

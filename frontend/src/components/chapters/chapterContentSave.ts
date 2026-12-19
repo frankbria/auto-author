@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/nextjs';
 import bookClient, { type ChapterSaveConflict } from '@/lib/api/bookClient';
+import { announceChapterSaved } from '@/hooks/useChapterSaved';
 import { signOutCount, signOutUnderway } from '@/lib/sign-out';
 import {
   ChapterBackup,
@@ -58,6 +59,15 @@ export async function saveChapterEdit(
     result = await send(err.currentLastModified);
   }
   seen.set(key, { lastModified: result.last_modified, content: edit.content });
+  const { word_count, estimated_reading_time, status, last_modified } = result;
+  if (word_count !== undefined) {
+    announceChapterSaved(edit.bookId, edit.chapterId, {
+      word_count,
+      last_modified,
+      ...(estimated_reading_time !== undefined && { estimated_reading_time }),
+      ...(status && { status }),
+    });
+  }
   return result;
 }
 

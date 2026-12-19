@@ -1,7 +1,7 @@
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import BookSummaryPage from '../page';
 import bookClient from '@/lib/api/bookClient';
-import { SUMMARY_MIN_WORDS, SUMMARY_MIN_CHARACTERS } from '@/lib/constants/summary-readiness';
+import { SUMMARY_MIN_WORDS, SUMMARY_MIN_CHARACTERS, getSummaryReadinessError } from '@/lib/constants/summary-readiness';
 
 // First tests for the summary page (issue #218). The client gate must match the
 // real backend readiness gate — 30 words AND 150 characters (books.py:1150,
@@ -48,6 +48,13 @@ describe('BookSummaryPage — readiness gate (#218)', () => {
     render(<BookSummaryPage />);
     await waitFor(() => expect(mockClient.getBookSummary).toHaveBeenCalled());
   };
+
+  it('shows a non-fiction example that would itself be accepted (#1409)', async () => {
+    await renderPage();
+    const example = screen.getByTestId('summary-example').textContent!.replace(/^Example: /, '').replace(/[“”"]/g, '');
+    expect(getSummaryReadinessError(example)).toBe('');
+    expect(document.body).not.toHaveTextContent(/orphan|sorcerer|characters? or|key themes or characters/i);
+  });
 
   it('blocks submit for a summary that clears 150 chars but not 30 words', async () => {
     await renderPage();

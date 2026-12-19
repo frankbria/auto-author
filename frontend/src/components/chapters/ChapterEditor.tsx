@@ -31,6 +31,7 @@ import {
 } from '@hugeicons/core-free-icons';
 import { EditorToolbar } from './EditorToolbar';
 import { DraftGenerator } from './DraftGenerator';
+import { InterviewPointer } from './InterviewPointer';
 import { StyleTransformer } from './StyleTransformer';
 import { ContentEnhancer } from './ContentEnhancer';
 import { VoiceEnhancer } from './VoiceEnhancer';
@@ -132,6 +133,7 @@ export function ChapterEditor({
   // the view toggle would hijack chapter navigation.
 
   const router = useRouter();
+  const questionsTabRef = useRef<HTMLButtonElement>(null);
 
   // useEditor does not re-render on transactions, so a count read straight off
   // the editor in render froze at the first keystroke (#855).
@@ -304,6 +306,7 @@ export function ChapterEditor({
           aria-label="Chapter editor view"
         >
           <TabsTrigger
+            ref={questionsTabRef}
             value="questions"
             data-testid="chapter-tab"
             data-tab="questions"
@@ -401,6 +404,14 @@ export function ChapterEditor({
         )}
       </div>
       )}
+
+      <InterviewPointer
+        empty={!!editor?.isEmpty && !loadFailed && !conflict && !hasBackup}
+        onOpen={() => {
+          handleViewChange('questions');
+          questionsTabRef.current?.focus(); // the button is about to go
+        }}
+      />
 
       {/* Editor Content */}
       <div className="flex-1 p-4 bg-white overflow-auto">

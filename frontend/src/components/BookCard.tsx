@@ -110,16 +110,22 @@ export default function BookCard({ book, onClick, onDelete }: BookCardProps) {
           </p>
         )}
 
-        <div className="flex items-center text-sm text-muted-foreground mb-4">
+        <div className="flex flex-wrap items-center text-sm text-muted-foreground mb-4">
           <span>Last edited {formatDate(book.updated_at ?? book.created_at ?? '')}</span>
           <span className="mx-2">•</span>
           <span>
             {book.chapters === 0 ? (
               <span className="text-indigo-600 dark:text-indigo-400">New</span>
             ) : (
-              `${book.chapters} chapters`
+              `${book.chapters} ${book.chapters === 1 ? 'chapter' : 'chapters'}`
             )}
           </span>
+          {!!book.word_count && (
+            <>
+              <span className="mx-2">•</span>
+              <span>{`${book.word_count.toLocaleString('en-US')} ${book.word_count === 1 ? 'word' : 'words'}`}</span>
+            </>
+          )}
         </div>
 
         {book.chapters === 0 ? (

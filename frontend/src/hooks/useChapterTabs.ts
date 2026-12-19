@@ -4,6 +4,7 @@ import { ChapterTabsState, ChapterStatus, ChapterTabMetadata } from '../types/ch
 import bookClient from '../lib/api/bookClient';
 import { convertTocToChapterTabs } from '../lib/utils/toc-to-tabs-converter';
 import { reconcileTabState } from '../lib/utils/reconcileTabState';
+import { useChapterSaved, type SavedChapterStats } from './useChapterSaved';
 
 export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
   const [state, setState] = useState<ChapterTabsState>({
@@ -141,6 +142,14 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
       loadChapterTabs();
     }
   }, [bookId, initialActiveChapter]);
+
+  // A save changes the chapter's word count, and perhaps its status (#1409).
+  useChapterSaved(bookId, useCallback((chapterId: string, stats: SavedChapterStats) => {
+    setState(prev => ({
+      ...prev,
+      chapters: prev.chapters.map(ch => (ch.id === chapterId ? { ...ch, ...stats } : ch)),
+    }));
+  }, []));
 
   const setActiveChapter = useCallback((chapterId: string) => {
     setState(prevState => {
