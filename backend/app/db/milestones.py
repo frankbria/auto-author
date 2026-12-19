@@ -36,6 +36,10 @@ WRITE_TIMEOUT_SECONDS = 5
 # before it signed up under the policy that didn't mention milestones.
 RECORDING_FROM = "milestones_recorded_from"
 
+# Set on the account of someone who objected (#1438, app/scripts/milestones_off.py).
+# Only that: not when or why. Nothing is recorded for them, or counted.
+OFF = "milestones_off"
+
 # asyncio keeps only a weak reference to a task.
 _running: set[asyncio.Task] = set()
 
@@ -72,6 +76,7 @@ async def write_milestone(
             **user_key(auth_id),
             "createdAt": {"$gte": marker["at"], "$gt": now - RECORD_FOR},
             "deleted_at": {"$exists": False},
+            OFF: {"$ne": True},
             f"milestones.{step}": {"$exists": False},
         },
         {"$set": fields},

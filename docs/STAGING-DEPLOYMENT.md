@@ -484,7 +484,8 @@ docker compose exec backend python -m app.scripts.signup_funnel --from 2027-01-0
 - "INCOMPLETE until" is the day the last account has had its 30 days.
 - "hidden" is a number that would give away the small one beside it.
 - Steps aren't a strict order, so don't subtract one from another.
-- Admins, `E2E_EXEMPT_EMAILS` and deleted accounts are left out. Production has no
+- Admins, `E2E_EXEMPT_EMAILS`, deleted accounts and anyone who objected
+  ([`PRIVACY-REQUESTS.md`](PRIVACY-REQUESTS.md)) are left out. Production has no
   `E2E_EXEMPT_EMAILS`, so name our own sign-ups with `--leave-out EMAIL` (repeatable).
 - "Paid" reads Stripe's live invoices. With a test key it says so instead.
 - Only accounts made after this was first deployed have the dates, and they're
