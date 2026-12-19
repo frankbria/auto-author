@@ -459,7 +459,7 @@ export default function BookPage({ params }: { params: Promise<{ bookId: string 
           </>
         )}
       </div>      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-8">
-        <div className="bg-card border border-border p-5 rounded-lg lg:col-span-3">          {book.chapters.length > 0 ? (
+        <div className="bg-card border border-border p-2 md:p-5 rounded-lg lg:col-span-3">          {book.chapters.length > 0 ? (
             /* Chapter Tabs Interface */
             <ChapterTabs
               bookId={book.id}
