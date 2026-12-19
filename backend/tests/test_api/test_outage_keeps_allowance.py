@@ -1,7 +1,7 @@
 """An AI outage on our side costs the user nothing (#1413).
 
-When the provider refuses because our account has no credit or our key is
-rejected, it did no work and billed nothing. The user keeps the generation and,
+When the provider refuses because our account has no credit, our key is rejected
+or the model we configured is gone, it did no work and billed nothing. The user keeps the generation and,
 if that request was the one that used it, the trial's one draft chapter. Any
 failure the provider may have billed for stays charged.
 
@@ -42,10 +42,11 @@ NO_CREDIT = _refusal(openai.RateLimitError, 429, "credit_balance_exhausted", "in
 PAYMENT_REQUIRED = _refusal(openai.APIStatusError, 402)
 REJECTED_KEY = _refusal(openai.AuthenticationError, 401, "invalid_api_key")
 KEY_NOT_ALLOWED = _refusal(openai.PermissionDeniedError, 403, "model_not_found")
+MODEL_GONE = _refusal(openai.NotFoundError, 404, "model_not_found", "invalid_request_error")
 OUR_REFUSALS = pytest.mark.parametrize(
     "refusal",
-    [NO_CREDIT, PAYMENT_REQUIRED, REJECTED_KEY, KEY_NOT_ALLOWED],
-    ids=["no credit", "402", "rejected key", "key may not use the model"],
+    [NO_CREDIT, PAYMENT_REQUIRED, REJECTED_KEY, KEY_NOT_ALLOWED, MODEL_GONE],
+    ids=["no credit", "402", "rejected key", "key may not use the model", "model gone"],
 )
 
 TIMEOUT = openai.APITimeoutError(request=REQUEST)
@@ -54,10 +55,11 @@ RATE_LIMIT = _refusal(openai.RateLimitError, 429, "rate_limit_exceeded", "reques
 # A 403 can be about what the user wrote, or about what the model answered.
 FLAGGED_TEXT = _refusal(openai.PermissionDeniedError, 403, 403, metadata={"flagged_input": "x"})
 STOPPED_BY_POLICY = _refusal(openai.PermissionDeniedError, 403, "misalignment_policy_violation")
+OTHER_404 = _refusal(openai.NotFoundError, 404, "not_found")
 OTHER_FAILURES = pytest.mark.parametrize(
     "failure",
-    [TIMEOUT, SERVER_ERROR, RATE_LIMIT, FLAGGED_TEXT, STOPPED_BY_POLICY],
-    ids=["timeout", "server error", "rate limit", "flagged text", "stopped by policy"],
+    [TIMEOUT, SERVER_ERROR, RATE_LIMIT, FLAGGED_TEXT, STOPPED_BY_POLICY, OTHER_404],
+    ids=["timeout", "server error", "rate limit", "flagged text", "stopped by policy", "other 404"],
 )
 
 
@@ -286,6 +288,21 @@ async def test_any_other_failed_first_draft_keeps_the_chapter(make_author, failu
 
     assert await _trial_chapters() == ["ch1"]
     assert (await _draft(api, book, "ch2")).status_code == 402
+
+
+@pytest.mark.parametrize("first", [TIMEOUT, SERVER_ERROR], ids=["timeout", "server error"])
+async def test_a_draft_refused_after_an_attempt_that_may_be_billed_frees_the_chapter_only(
+    make_author, first
+):
+    """We may have paid for the first attempt, but the user still got no draft."""
+    api, book, create = await make_author("free")
+    create.side_effect = [first, NO_CREDIT]
+
+    assert (await _draft(api, book, "ch1")).status_code == 503
+
+    assert create.call_count == 2
+    assert await _trial_chapters() == []
+    assert await _counts() == {"trial": 1}
 
 
 async def test_a_refused_redraft_never_releases_a_chapter_already_drafted(make_author):

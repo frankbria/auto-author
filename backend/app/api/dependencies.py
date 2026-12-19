@@ -188,8 +188,8 @@ def get_ai_usage_quota():
     without a model call the provider may have billed for. Either none was
     attempted (#798): a refusal past the cap, a failed validation, a book that
     is missing or someone else's, a rate limit. Or the provider refused over our
-    own account, with no credit or a rejected key (#1413). It is a dependency
-    with ``yield`` for that reason; FastAPI raises the request's failure at the
+    own account: no credit, a rejected key, a model we can't use (#1413). It is
+    a dependency with ``yield`` for that reason; FastAPI raises the request's failure at the
     yield. After any other call the charge stays whatever happens next,
     including a timeout or a 4xx such as a truncated draft.
 

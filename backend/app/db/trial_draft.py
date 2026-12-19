@@ -7,9 +7,11 @@ Two fields on the user:
   a chapter. A request refused by an outage on our side takes its own hold back,
   and the chapter is released with the last one.
 
-Every other ending leaves the hold where it is: a draft delivered, a timeout, a
-process that died. So a chapter is released only when no request for it can have
-produced a draft. Chapters recorded before holds existed have none, and are
+What counts is how the request ended. One that timed out and was then refused on
+its retry takes its hold back, because the user got no draft, though its
+generation stays charged. Every other ending leaves the hold where it is: a
+draft delivered, a last attempt that timed out, a process that died. So a
+chapter is released only when no request for it delivered a draft. Chapters recorded before holds existed have none, and are
 never released.
 """
 

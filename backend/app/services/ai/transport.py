@@ -16,6 +16,7 @@ from app.services.ai_errors import (
     AINetworkError,
     AIServiceUnavailableError,
     AIProviderAuthError,
+    AIProviderModelError,
     AIProviderQuotaError,
     AIInvalidRequestError
 )
@@ -142,7 +143,7 @@ def is_billing_refusal(error: openai.RateLimitError) -> bool:
 
 def refused_over_our_account(error: Exception) -> bool:
     """True when the provider did no work because of our account (#1413): no
-    credit, a spend limit, or a key it doesn't accept.
+    credit, a spend limit, a key it doesn't accept, or a model we can't use.
 
     Narrower than ``AIProviderAuthError``, which takes in every 403. Providers
     also answer 403 for what the user wrote or the model answered: OpenRouter for
@@ -150,7 +151,7 @@ def refused_over_our_account(error: Exception) -> bool:
     give anything back, or a user could cause one at will. So a 403 counts only
     with the code for a key that may not use the model.
     """
-    if isinstance(error, AIProviderQuotaError):
+    if isinstance(error, (AIProviderQuotaError, AIProviderModelError)):
         return True
     if isinstance(error, AIProviderAuthError):
         refusal = error.original_exception
@@ -304,6 +305,15 @@ class TransportMixin:
                         f"[correlation_id={correlation_id}]"
                     )
                     raise AIProviderQuotaError(
+                        original_exception=e, correlation_id=correlation_id
+                    )
+                # Any other 404 stays unexpected: only this code names our model.
+                if isinstance(e, openai.NotFoundError) and e.code == "model_not_found":
+                    logger.critical(
+                        f"AI provider does not offer the configured model ({refusal_fields(e)}) "
+                        f"[correlation_id={correlation_id}]"
+                    )
+                    raise AIProviderModelError(
                         original_exception=e, correlation_id=correlation_id
                     )
                 logger.error(

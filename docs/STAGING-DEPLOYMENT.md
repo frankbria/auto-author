@@ -204,7 +204,13 @@ Things that differ by provider:
   backend log, which names the code and type; a billing code missing from the
   list belongs in `BILLING_REFUSAL_CODES` (`app/services/ai/transport.py`).
   Any other status surfaces as `AI_UNEXPECTED_ERROR`, with the provider's
-  message in the log. A retired or unknown model name is the same.
+  message in the log.
+- **A retired or unknown model.** A 404 with `code=model_not_found` maps to
+  `AI_PROVIDER_MODEL_UNAVAILABLE` (503, not retried), with one CRITICAL log line,
+  `AI provider does not offer the configured model (status=404 code=… type=…)`.
+  Change `AI_MODEL_DEFAULT` or `AI_MODEL_LONG_OUTPUT`, or give the key access to
+  the model. A provider that answers 404 without that code surfaces as
+  `AI_UNEXPECTED_ERROR`.
 - **Reasoning models** (Nemotron, Qwen3, GLM thinking modes) spend part of
   `max_tokens` on hidden reasoning. Each flow's own budget is fixed in code
   (analysis 1000, clarifying questions 800, chapter questions 2000, rewrites

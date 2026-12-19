@@ -266,16 +266,16 @@ OpenAI calls are retried in exactly one place, `AIService._retry_with_backoff`, 
 
 - `AI_MAX_RETRIES` (default 3, allowed 1 to 10) is the total number of attempts. The delay is `min(1s * 2^attempt, 60s)`.
 - Rate limit, timeout/connection and 5xx errors retry. When attempts run out they surface as `AIRateLimitError`, `AINetworkError` or `AIServiceUnavailableError`.
-- Never retried: billing and quota refusals (`AIProviderQuotaError`: a 402, or a 429 whose code or type `is_billing_refusal` recognises, #1407), rejected credentials (`AIProviderAuthError`) and bad requests (`AIInvalidRequestError`).
+- Never retried: billing and quota refusals (`AIProviderQuotaError`: a 402, or a 429 whose code or type `is_billing_refusal` recognises, #1407), rejected credentials (`AIProviderAuthError`), a configured model the provider doesn't offer (`AIProviderModelError`: a 404 `model_not_found`, #1413) and bad requests (`AIInvalidRequestError`).
 - Logs carry one `correlation_id` across all attempts of a request.
-- A failed request costs the user a generation only if the provider may have billed for it. A refusal over our own account gives it back (`refused_over_our_account`, #1413): no credit or a spend limit, a rejected key, or a key that may not use the model. Timeouts, 5xx, rate limits and any other 403 stay charged; providers also answer 403 for flagged text, which a user could send on purpose. The same refusal releases the trial's draft chapter, unless another request for that chapter ended some other way (`app/db/trial_draft.py`).
+- A failed request costs the user a generation only if the provider may have billed for it. A refusal over our own account gives it back (`refused_over_our_account`, #1413): no credit or a spend limit, a rejected key, or a model that is gone or closed to our key. Timeouts, 5xx, rate limits and any other 403 or 404 stay charged; providers also answer 403 for flagged text, which a user could send on purpose. The same refusal releases the trial's draft chapter, unless another request for that chapter ended some other way (`app/db/trial_draft.py`). When an attempt times out and its retry is refused, the generation stays charged, because the first attempt may be billed, but the chapter is released, because the user got no draft.
 
 `ai_error_http_exception` turns a failed AI call into the same response on every AI route:
 
 | Failure | HTTP status |
 |---------|-------------|
 | `AIRateLimitError` | 429 |
-| `AIServiceUnavailableError` (including quota and auth), `AINetworkError` | 503 |
+| `AIServiceUnavailableError` (including quota, auth and model), `AINetworkError` | 503 |
 | `AIInvalidRequestError` | 400 |
 | Anything else | 500 |
 
@@ -286,7 +286,7 @@ The body is `{ message, error_code, retry_after, retryable, correlation_id }` un
 `frontend/src/lib/api/aiErrorHandler.ts` (`handleAIServiceError`, `createRetryHandler`) classifies a failed AI call, shows a notification and returns `{ error, retryAfter, canRetry }`. It does not retry by itself; retrying is the user pressing the notification's retry button.
 
 - Rate limits show a countdown ("Retry in 2:30") built from `retry_after`, and the retry button becomes active at zero. A 429 maps to `ErrorType.AI_SERVICE`; a per-plan quota 429 and a 402 are not retryable.
-- A 503 whose body says `retryable: false` (no credit with the provider, a rejected key) shows "The AI service is unavailable right now. Please try again later." and no retry button (#1407).
+- A 503 whose body says `retryable: false` (no credit with the provider, a rejected key, a retired model) shows "The AI service is unavailable right now. Please try again later." and no retry button (#1407).
 - Network errors and other retryable failures show a retry button and suggested actions.
 - `BookClient` wraps each AI call: `analyzeSummaryWithErrorHandling`, `generateQuestionsWithErrorHandling`, `generateTocWithErrorHandling`, `generateChapterQuestionsWithErrorHandling` and `generateChapterDraftWithErrorHandling`. Each takes an optional `onRetry` callback as its last argument.
 
