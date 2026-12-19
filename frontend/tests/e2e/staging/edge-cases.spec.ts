@@ -57,6 +57,12 @@ test.describe('Staging edge cases', () => {
     const bookId = await createBookOnPage(page, `Network Edge Book ${Date.now()}`);
     let abortedReadiness = false;
 
+    // The wizard analyzes the summary first. Lose that request too: an AI outage
+    // there ends the wizard before the readiness check (#1407, #1312).
+    await page.route(/\/api\/v1\/books\/[^/]+\/analyze-summary$/, (route) =>
+      route.abort('internetdisconnected')
+    );
+
     await page.route(/\/api\/v1\/books\/[^/]+\/toc-readiness$/, async (route) => {
       if (!abortedReadiness) {
         abortedReadiness = true;
