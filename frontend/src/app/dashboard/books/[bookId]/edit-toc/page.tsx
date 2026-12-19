@@ -3,115 +3,18 @@
 
 import { logger } from '@/lib/logger';
 
-import { useState, useEffect, use } from 'react';
+import { useState, useEffect, useRef, use } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from '@/lib/auth-client';
 import bookClient from '@/lib/api/bookClient';
 import { triggerTocUpdateEvent } from '@/hooks/useTocSync';
-import { ChapterStatusIndicator } from '@/components/ui/ChapterStatusIndicator';
 import { ChapterStatus } from '@/types/chapter-tabs';
 import { ConfirmChapterDelete, RemovedOnSave, whatDeletingLoses, type PendingDelete } from './ConfirmChapterDelete';
-import { moveChapter, storedSubchapters, type Chapter } from './outlineTree';
-
-// Helper functions to convert between API format and local format
-const convertTocDataToChapters = (tocData: {
-  chapters: Array<{
-    id: string;
-    title: string;
-    description: string;
-    level: number;
-    order: number;
-    subchapters: Array<{
-      id: string;
-      title: string;
-      description: string;
-      level: number;
-      order: number;
-    }>;
-  }>;
-  total_chapters: number;
-  estimated_pages: number;
-  structure_notes: string;
-}): Chapter[] => {
-  const chapters: Chapter[] = [];
-
-  if (!tocData || !tocData.chapters) {
-    return chapters;
-  }
-
-  tocData.chapters.forEach((apiChapter) => {    const chapter: Chapter = {
-      id: apiChapter.id,
-      title: apiChapter.title || '',
-      description: apiChapter.description || '',
-      depth: 0, // Top-level chapters have depth 0
-      children: storedSubchapters(apiChapter.subchapters, apiChapter.id),
-      status: (apiChapter as { status?: ChapterStatus }).status || ChapterStatus.DRAFT,
-      word_count: (apiChapter as { word_count?: number }).word_count || 0,
-      estimated_reading_time: (apiChapter as { estimated_reading_time?: number }).estimated_reading_time || 0
-    };
-
-    chapters.push(chapter);
-  });
-
-  return chapters;
-};
-
-const convertChaptersToTocData = (chapters: Chapter[]) => {
-  const apiChapters: Array<{
-    id: string;
-    title: string;
-    description: string;
-    level: number;
-    order: number;
-    subchapters: Array<{
-      id: string;
-      title: string;
-      description: string;
-      level: number;
-      order: number;
-    }>;
-  }> = [];
-
-  chapters.forEach((chapter, index) => {
-    if (chapter.depth === 0) { // Only process top-level chapters
-      const apiChapter = {
-        id: chapter.id,
-        title: chapter.title,
-        description: chapter.description || '',
-        level: 1, // API uses level 1 for chapters
-        order: index + 1,
-        subchapters: [] as Array<{
-          id: string;
-          title: string;
-          description: string;
-          level: number;
-          order: number;
-        }>
-      };
-
-      // Convert children to subchapters
-      chapter.children.forEach((child, childIndex) => {
-        const apiSubchapter = {
-          id: child.id,
-          title: child.title,
-          description: child.description || '',
-          level: 2, // API uses level 2 for subchapters
-          order: childIndex + 1
-        };
-        apiChapter.subchapters.push(apiSubchapter);
-      });
-
-      apiChapters.push(apiChapter);
-    }
-  });
-
-  return {
-    chapters: apiChapters,
-    total_chapters: apiChapters.length,
-    estimated_pages: apiChapters.length * 15, // Rough estimate
-    structure_notes: 'Updated via TOC editor'
-  };
-};
+import { ChapterRow, moveButtonId } from './ChapterRow';
+import {
+  convertChaptersToTocData, convertTocDataToChapters, landingAt, moveChapter, placeOf, siblingsOf, stepChapter,
+  type Chapter, type Landing,
+} from './outlineTree';
 
 export default function EditTOCPage({ params }: { params: Promise<{ bookId: string }> }) {
   const router = useRouter();
@@ -126,7 +29,10 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
   const [conflict, setConflict] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [draggedItem, setDraggedItem] = useState<string | null>(null);
-  const [dragOverItem, setDragOverItem] = useState<string | null>(null);
+  const [landing, setLanding] = useState<Landing | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // The last chapter moved, said aloud; `focus` is the button that moved it (#1434).
+  const [moved, setMoved] = useState<{ id: string; focus?: string } | null>(null);
   // The chapters as stored, id -> title: deleting one of them deletes its answers on save (#906).
   const [storedChapters, setStoredChapters] = useState<Map<string, string>>(new Map());
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -267,48 +173,60 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
     }
   };
 
-    const handleDragStart = (id: string) => {
-    setDraggedItem(id);
+  // Read from the rows on the page, so the gaps between them count and moving
+  // over a field inside a row changes nothing (#1434).
+  const landingUnder = (e: React.DragEvent): Landing | null => {
+    if (!draggedItem) return null;
+    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-chapter-row]') ?? [])].map((row) => {
+      const { top, bottom } = row.getBoundingClientRect();
+      return { id: row.dataset.chapterRow!, top, bottom };
+    });
+    return landingAt(toc, draggedItem, rows, e.clientY);
+  };
+
+  const endDrag = () => {
+    setDraggedItem(null);
+    setLanding(null);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
+    if (!draggedItem) return;
     e.preventDefault();
+    const next = landingUnder(e);
+    // This fires many times a second.
+    if (next?.targetId !== landing?.targetId || next?.place !== landing?.place) setLanding(next);
   };
 
-  const handleDragEnter = (id: string) => {
-    setDragOverItem(id);
+  const handleDragLeave = (e: React.DragEvent) => {
+    // By position: not every browser says which element was entered instead.
+    const list = e.currentTarget.getBoundingClientRect();
+    const inside = e.clientX > list.left && e.clientX < list.right && e.clientY > list.top && e.clientY < list.bottom;
+    if (!inside) setLanding(null);
   };
 
-  const handleDragLeave = () => {
-    setDragOverItem(null);
-  };
-
-  const handleDrop = (e: React.DragEvent, targetId: string) => {
+  const handleDrop = (e: React.DragEvent) => {
+    if (!draggedItem) return;
     e.preventDefault();
-
-    if (!draggedItem || draggedItem === targetId) {
-      setDraggedItem(null);
-      setDragOverItem(null);
-      return;
+    const to = landingUnder(e);
+    if (to) {
+      setToc(moveChapter(toc, draggedItem, to));
+      setMoved({ id: draggedItem });
     }
-
-    // Find the dragged item and target item
-    const flattenedToc = flattenTocForReordering(toc);
-    const draggedIndex = flattenedToc.findIndex(item => item.id === draggedItem);
-    const targetIndex = flattenedToc.findIndex(item => item.id === targetId);
-
-    if (draggedIndex === -1 || targetIndex === -1) {
-      setDraggedItem(null);
-      setDragOverItem(null);
-      return;
-    }
-
-    // Reorder the chapters
-    setToc(moveChapter(toc, draggedItem, targetId));
-
-    setDraggedItem(null);
-    setDragOverItem(null);
+    endDrag();
   };
+
+  const move = (id: string, by: -1 | 1) => {
+    setToc(stepChapter(toc, id, by));
+    setMoved({ id, focus: moveButtonId(id, by) });
+  };
+
+  // Reordering the page can drop the focus from the button just pressed.
+  useEffect(() => {
+    const button = moved?.focus ? document.getElementById(moved.focus) : null;
+    button?.focus({ preventScroll: true });
+    // At once, not the page's smooth scrolling, so pressing again quickly keeps up.
+    button?.closest('[data-chapter-row]')?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }, [moved]);
 
   // Helper function to flatten TOC for easier reordering calculations
   const flattenTocForReordering = (chapters: Chapter[]): Chapter[] => {
@@ -375,99 +293,29 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
       setIsLoading(false);
     }
   };
-    const renderChapterItem = (chapter: Chapter) => {
-    const isDragging = draggedItem === chapter.id;
-    const isDragOver = dragOverItem === chapter.id;
-    const kind = chapter.depth === 0 ? 'chapter' : 'subchapter';
-    const titleLabel = chapter.depth === 0 ? 'Chapter title' : 'Subchapter title';
-    const needsTitle = untitled.has(chapter.id) && !chapter.title.trim();
+  // After a chapter means after its subchapters, so the line goes below the last of them.
+  const target = landing && toc.flatMap((c) => [c, ...c.children]).find((c) => c.id === landing.targetId);
+  const lineRowId = landing?.place === 'after' ? (target?.children.at(-1)?.id ?? target?.id) : target?.id;
 
+  const renderChapterItem = (chapter: Chapter) => {
+    const siblings = siblingsOf(toc, chapter.id);
     return (
-      <div
+      <ChapterRow
         key={chapter.id}
-        className={`border border-border rounded-lg mb-3 transition-all duration-200 ${
-          isDragging ? 'opacity-50 transform scale-95' : ''
-        } ${
-          isDragOver ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/20' : ''
-        }`}
-        style={{ marginLeft: `${chapter.depth * 20}px` }}
-        data-chapter-row
-        draggable
-        onDragStart={() => handleDragStart(chapter.id)}
-        onDragOver={handleDragOver}
-        onDragEnter={() => handleDragEnter(chapter.id)}
-        onDragLeave={handleDragLeave}
-        onDrop={(e) => handleDrop(e, chapter.id)}
-      >
-        <div className="bg-muted p-3 rounded-t-lg flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2 flex-1">
-            <input
-              id={`title-${chapter.id}`}
-              type="text"
-              aria-label={titleLabel}
-              placeholder={titleLabel}
-              autoFocus={chapter.id === addedId}
-              aria-invalid={needsTitle || undefined}
-              aria-describedby={needsTitle ? `title-error-${chapter.id}` : undefined}
-              value={chapter.title}
-              onChange={(e) => updateChapter(chapter.id, 'title', e.target.value)}
-              className="bg-muted border-none focus:ring-1 focus:ring-indigo-500 outline-hidden text-foreground font-medium min-w-0 flex-1"
-            />
-            {chapter.status && (
-              <ChapterStatusIndicator
-                status={chapter.status}
-                size="sm"
-                showLabel
-              />
-            )}
-          </div>
-          <div className="flex shrink-0 items-center space-x-2">
-            {chapter.depth === 0 && (
-              <button
-                onClick={() => addSubchapter(chapter.id)}
-                className="text-muted-foreground hover:text-indigo-700 dark:hover:text-indigo-400 p-1"
-                title="Add Subchapter"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                  <path d="M5 3a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM5 11a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2v-2a2 2 0 00-2-2H5z" />
-                  <path d="M11 5a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V5zM14 11a1 1 0 011 1v1h1a1 1 0 110 2h-1v1a1 1 0 11-2 0v-1h-1a1 1 0 110-2h1v-1a1 1 0 011-1z" />
-                </svg>
-              </button>
-            )}
-            <button
-              onClick={() => void requestDelete(chapter)}
-              className="text-muted-foreground hover:text-red-700 dark:hover:text-red-400 p-1"
-              title="Delete Chapter"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
-              </svg>
-            </button>
-            <button
-              className="text-muted-foreground hover:text-muted-foreground p-1 cursor-move"
-              title="Drag to reorder"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                <path d="M5 4a1 1 0 012 0v7.268a2 2 0 000 3.464V16a1 1 0 11-2 0v-1.268a2 2 0 000-3.464V4zM11 4a1 1 0 112 0v1.268a2 2 0 000 3.464V16a1 1 0 11-2 0V8.732a2 2 0 000-3.464V4z" />
-              </svg>
-            </button>
-          </div>
-        </div>
-        {needsTitle && (
-          <p id={`title-error-${chapter.id}`} className="bg-muted px-3 pb-3 text-sm text-red-700 dark:text-red-400">
-            This {kind} needs a title. Add one, or delete the {kind}.
-          </p>
-        )}
-        <div className="p-3 bg-card rounded-b-lg">
-          <textarea
-            value={chapter.description || ''}
-            onChange={(e) => updateChapter(chapter.id, 'description', e.target.value)}
-            placeholder="Chapter description (optional)"
-            className="w-full bg-card border border-border rounded-md py-2 px-3 text-muted-foreground text-sm"
-            rows={2}
-          ></textarea>
-        </div>
-      </div>
+        chapter={chapter}
+        isFirst={siblings[0] === chapter}
+        isLast={siblings.at(-1) === chapter}
+        isDragging={draggedItem === chapter.id}
+        line={landing && target && lineRowId === chapter.id ? { place: landing.place, depth: target.depth } : undefined}
+        needsTitle={untitled.has(chapter.id) && !chapter.title.trim()}
+        autoFocusTitle={chapter.id === addedId}
+        onChange={(field, value) => updateChapter(chapter.id, field, value)}
+        onMove={(by) => move(chapter.id, by)}
+        onAddSubchapter={() => addSubchapter(chapter.id)}
+        onDelete={() => void requestDelete(chapter)}
+        onDragStart={() => setDraggedItem(chapter.id)}
+        onDragEnd={endDrag}
+      />
     );
   };
 
@@ -517,7 +365,16 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
         </button>
       </div>
 
-      <div className="bg-muted border border-border rounded-lg p-3 sm:p-6">
+      <p role="status" className="sr-only">{moved ? placeOf(toc, moved.id) : ''}</p>
+
+      <div
+        ref={listRef}
+        className="bg-muted border border-border rounded-lg p-3 sm:p-6"
+        onDragEnter={handleDragOver}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
         <div className="space-y-3">
           {toc.map(chapter => (
             <div key={chapter.id}>
@@ -582,7 +439,7 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
       <div className="mt-8 bg-muted/50 border border-border rounded-lg p-4">
         <h3 className="text-muted-foreground font-medium mb-2">Table of Contents Tips:</h3>
         <ul className="text-muted-foreground text-sm list-disc list-inside space-y-1">
-          <li>Drag chapters to reorder them</li>
+          <li>Move chapters with the arrow buttons, or drag them with a mouse</li>
           <li>Add subchapters to create a nested structure</li>
           <li>Keep chapter titles clear and descriptive</li>
           <li>Include optional descriptions to guide your writing later</li>

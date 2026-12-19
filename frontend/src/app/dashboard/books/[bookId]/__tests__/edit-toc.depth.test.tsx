@@ -9,6 +9,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { useSession } from '@/lib/auth-client';
 import { bookClient } from '@/lib/api/bookClient';
 import EditTOCPage from '../edit-toc/page';
+import { dragTo, layOutRows } from '@/__tests__/helpers/outlineDrag';
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/lib/auth-client');
@@ -42,10 +43,7 @@ async function open(chapters: unknown[]) {
 }
 
 const rowOf = (title: string) => screen.getByDisplayValue(title).closest('[data-chapter-row]')!;
-const drop = (dragged: string, target: string) => {
-  fireEvent.dragStart(rowOf(dragged));
-  fireEvent.drop(rowOf(target));
-};
+const drop = (dragged: string, target: string) => dragTo(dragged, target, 'upper half');
 const shown = () => screen.getAllByRole('textbox', { name: /title$/ }).map((t) => (t as HTMLInputElement).value);
 
 /** Saves, and returns the outline sent: each chapter's id with its subchapters' ids. */
@@ -63,6 +61,7 @@ async function saved() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  layOutRows();
   (useSession as jest.Mock).mockReturnValue({ data: { user: { id: 'u1' } } });
   mockBookClient.updateToc.mockResolvedValue(undefined as never);
 });
@@ -113,8 +112,8 @@ it('still moves chapters with their subchapters, and subchapters between levels'
   expect(await saved()).toEqual([['B', ['C', 'b1']], ['A', []], ['a1', []]]);
 });
 
-it('loses nothing when a chapter is dropped on its own subchapter', async () => {
+it('leaves a chapter where it is when it is dropped on its own subchapter (#1434)', async () => {
   await open([item('A', [item('a1')]), item('B')]);
   drop('A', 'a1');
-  expect((await saved()).flat(2).sort()).toEqual(['A', 'B', 'a1']);
+  expect(await saved()).toEqual([['A', ['a1']], ['B', []]]);
 });
