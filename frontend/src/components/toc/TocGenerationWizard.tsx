@@ -18,7 +18,7 @@ import ClarifyingQuestions from './ClarifyingQuestions';
 import TocGenerating from './TocGenerating';
 import TocReview from './TocReview';
 import ErrorDisplay from './ErrorDisplay';
-import { isQuotaCapMessage } from '@/lib/api/aiErrorHandler';
+import { isAiOutage, isQuotaCapMessage } from '@/lib/api/aiErrorHandler';
 
 interface TocGenerationWizardProps {
   bookId: string;
@@ -67,6 +67,7 @@ export default function TocGenerationWizard({ bookId }: TocGenerationWizardProps
         step: WizardStep.ERROR,
         error: error instanceof Error ? error.message : 'Failed to generate clarifying questions. Please try again.',
         errorStatusCode: statusCodeOf(error),
+        errorIsOutage: isAiOutage(error),
         isLoading: false
       }));
     }
@@ -96,6 +97,11 @@ export default function TocGenerationWizard({ bookId }: TocGenerationWizardProps
         ) {
           throw analysisError;
         }
+        // And for an outage only we can fix (#1407): the basic check would blame
+        // the summary, or lead to questions that fail the same way.
+        if (isAiOutage(analysisError)) {
+          throw analysisError;
+        }
         console.warn('Summary analysis failed, proceeding with basic check:', analysisError);
         // Continue with readiness check even if analysis fails
       }
@@ -123,6 +129,7 @@ export default function TocGenerationWizard({ bookId }: TocGenerationWizardProps
         step: WizardStep.ERROR,
         error: error instanceof Error ? error.message : 'Failed to check if your summary is ready for TOC generation. Please try again.',
         errorStatusCode: statusCodeOf(error),
+        errorIsOutage: isAiOutage(error),
         isLoading: false
       }));
     }
@@ -179,6 +186,7 @@ export default function TocGenerationWizard({ bookId }: TocGenerationWizardProps
         step: WizardStep.ERROR,
         error: error instanceof Error ? error.message : 'Failed to generate table of contents. Please try again.',
         errorStatusCode: statusCodeOf(error),
+        errorIsOutage: isAiOutage(error),
         isLoading: false
       }));
     }
@@ -217,7 +225,8 @@ export default function TocGenerationWizard({ bookId }: TocGenerationWizardProps
         step: WizardStep.GENERATING,
         isLoading: true,
         error: undefined,
-        errorStatusCode: undefined
+        errorStatusCode: undefined,
+        errorIsOutage: undefined
       }));
 
       const { data: result } = await trackOperation('toc-generation', async () => {
@@ -257,6 +266,7 @@ export default function TocGenerationWizard({ bookId }: TocGenerationWizardProps
         step: WizardStep.ERROR,
         error: error instanceof Error ? error.message : 'Failed to regenerate table of contents. Please try again.',
         errorStatusCode: statusCodeOf(error),
+        errorIsOutage: isAiOutage(error),
         isLoading: false
       }));
     }
@@ -321,6 +331,7 @@ export default function TocGenerationWizard({ bookId }: TocGenerationWizardProps
             error={wizardState.error!}
             onRetry={handleRetry}
             statusCode={wizardState.errorStatusCode}
+            isOutage={wizardState.errorIsOutage}
           />
         );
 

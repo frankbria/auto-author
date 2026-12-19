@@ -42,6 +42,16 @@ export function isQuotaCapMessage(message: string | undefined): boolean {
   return /^AI usage limit reached/.test(message ?? '');
 }
 
+/**
+ * True for an outage only we can fix (no credit with the provider, a rejected
+ * key): the backend answers 503 and says trying again cannot help (#1407).
+ */
+export function isAiOutage(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { statusCode, retryable } = error as Error & { statusCode?: number; retryable?: boolean };
+  return statusCode === 503 && retryable === false;
+}
+
 /** True when the allowance that ran out is the free trial's, which never resets. */
 function isTrialUsedUp({ quota_period, message }: Partial<AIErrorResponse>): boolean {
   return quota_period ? quota_period === 'trial' : /^AI usage limit reached \(.*in the free trial\)/.test(message ?? '');

@@ -67,6 +67,29 @@ async def test_the_route_reports_the_outage(author, caplog, route, body):
     _assert_one_critical_line(caplog)
 
 
+async def test_summary_analysis_reports_a_rejected_key_the_same_way(author, caplog):
+    api, book, create = author
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    create.side_effect = openai.AuthenticationError(
+        "Error code: 401 - Incorrect API key provided: sk-stub",
+        response=httpx.Response(401, request=request),
+        body={"message": "Incorrect API key provided: sk-stub", "type": "invalid_request_error",
+              "param": None, "code": "invalid_api_key"},
+    )
+
+    with caplog.at_level(logging.WARNING):
+        response = await api.post(f"{book}/analyze-summary")
+
+    assert response.status_code == 503, response.text
+    detail = response.json()["detail"]
+    assert detail["error_code"] == "AI_PROVIDER_AUTH_FAILED"
+    assert detail["message"] == OUTAGE
+    assert detail["retryable"] is False
+    assert "sk-stub" not in response.text
+    assert create.call_count == 1
+    _assert_one_critical_line(caplog)
+
+
 QUESTIONS = "\n".join(f"{n}. What should a reader learn from part {n} of this chapter?" for n in range(1, 4))
 
 
