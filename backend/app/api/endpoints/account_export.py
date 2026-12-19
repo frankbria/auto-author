@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 EXPORTED_PROFILE_FIELDS = (
     "email", "first_name", "last_name", "display_name", "bio", "avatar_url",
     "preferences", "plan", "stripe_subscription_status", "created_at",
-    "updated_at", "terms_version", "terms_accepted_at", "milestones",
+    "updated_at", "terms_version", "terms_accepted_at", "milestones", "milestones_off",
 )
 
 # The resource types of audit rows whose target_id is an account's auth_id. Any
@@ -110,6 +110,11 @@ async def stream_account_export(user: Dict) -> AsyncIterator[bytes]:
     to ``user``'s own auth_id."""
     auth_id = user["auth_id"]
     profile = {f: user[f] for f in EXPORTED_PROFILE_FIELDS if f in user}
+    if "milestones" in profile:
+        # Stored as midnight, but only the day is recorded, so only the day is given.
+        profile["milestones"] = {
+            k: v.date() if isinstance(v, datetime) else v for k, v in profile["milestones"].items()
+        }
     yield (
         b'{"exported_at":' + _encode(datetime.now(timezone.utc))
         + b',"profile":' + _encode(profile)

@@ -16,7 +16,8 @@ Run it inside the backend container, with the Monday the first week starts on::
 * Steps aren't a strict order: someone can pay before meeting a limit. Don't
   subtract one line from another.
 * Left out: admins, the accounts in ``E2E_EXEMPT_EMAILS``, any ``--leave-out``
-  address, and deleted accounts, whose milestones go with them.
+  address, anyone who objected (``app.scripts.milestones_off``), and deleted
+  accounts, whose milestones go with them.
 * "Paid" is a live, paid subscription invoice above zero, once per person. If
   Stripe can't be read it says "unavailable", never 0.
 * Hiding small counts is basic protection. Someone comparing overlapping reports
@@ -37,7 +38,7 @@ import stripe
 from pymongo import AsyncMongoClient
 
 from app.core.config import settings
-from app.db.milestones import KEEP_FOR, RECORD_FOR, RECORDING_FROM
+from app.db.milestones import KEEP_FOR, OFF, RECORD_FOR, RECORDING_FROM
 from app.scripts._connection import ConnectionConfigError, client_kwargs, resolve_connection
 
 logger = logging.getLogger(__name__)
@@ -146,6 +147,7 @@ async def build_report(
                 "createdAt": {"$gte": begin, "$lt": end},
                 "deleted_at": {"$exists": False},
                 "role": {"$ne": "admin"},
+                OFF: {"$ne": True},
             },
             {"email": 1, "createdAt": 1, "emailVerified": 1, "milestones": 1, "stripe_customer_id": 1},
         )
@@ -155,7 +157,7 @@ async def build_report(
     last_day = end - timedelta(days=1)
     lines = [
         f"Signed up {start:%Y-%m-%d} to {last_day:%Y-%m-%d} (UTC). Each step within 30 days of signing up.",
-        "Leaves out admins, listed test accounts and deleted accounts.",
+        "Leaves out admins, listed test accounts, deleted accounts and anyone who objected.",
     ]
     if begin > start:
         lines.append(f"Counts accounts made from {begin:%Y-%m-%d %H:%M} UTC, when recording began.")

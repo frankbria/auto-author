@@ -191,6 +191,10 @@ database or with `--drop`, which replaces each collection, then start both again
 (`docker compose ... up -d`, with `IMAGE_TAG` and `ENVIRONMENT` exported as in
 docs/STAGING-DEPLOYMENT.md).
 
+A restored copy has forgotten any objection to progress milestones made since the
+backup. Before starting the app again, follow the last part of
+[`PRIVACY-REQUESTS.md`](PRIVACY-REQUESTS.md). The same goes for restoring one user.
+
 ## Single-book or single-user restore
 
 A book's data is its `books` document, the `questions` with its `book_id`, and the

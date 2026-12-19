@@ -11,6 +11,7 @@ import app.api.dependencies as deps
 from app.api.endpoints import billing
 from app.db import base, milestones
 from app.db.user import user_key
+from app.scripts.milestones_off import switch_off
 from tests.test_api.test_billing_checkout import consenting, stripe_configured, stripe_stub  # noqa: F401
 from tests.test_api.test_rate_limit_routes import _create_book
 from tests.test_api.test_trial_chapter_questions import ANSWERS, USER, make_author  # noqa: F401
@@ -229,4 +230,11 @@ async def test_the_download_holds_them(auth_client_factory, new_account):
     )
     token = (await api.post("/api/v1/users/me/export/token")).json()["token"]
     profile = (await api.get("/api/v1/users/me/export", params={"token": token})).json()["profile"]
-    assert profile["milestones"] == {"limit": "2027-01-04T00:00:00+00:00", "limit_reason": "export"}
+    assert profile["milestones"] == {"limit": "2027-01-04", "limit_reason": "export"}
+
+    # After an objection (#1438) it says so, and holds no dates.
+    await base.users_collection.update_one(user_key(USER), {"$set": {"email": "objector@example.com"}})
+    assert await switch_off(base.get_database(), "objector@example.com")
+    token = (await api.post("/api/v1/users/me/export/token")).json()["token"]
+    profile = (await api.get("/api/v1/users/me/export", params={"token": token})).json()["profile"]
+    assert profile["milestones_off"] is True and "milestones" not in profile
