@@ -61,3 +61,35 @@ Staging, 19 December 2026. Disposable accounts, since deleted. Email addresses a
 ![upgrade mobile](proof/walkthrough/23-upgrade-mobile.png)
 
 ![stripe sandbox desktop](proof/walkthrough/24-stripe-sandbox-desktop.png)
+
+## After the fixes
+
+Staging at `5e067079`, 19 December 2026. Disposable accounts, since deleted. Email addresses are masked. The outline pages show an error because AI requests were blocked, and the “Free trial used up” reply was faked in the browser.
+
+![signup desktop](proof/after-fixes/02-signup-desktop.png)
+
+![signup mobile](proof/after-fixes/02-signup-mobile.png)
+
+![ready step2 generate toc desktop](proof/after-fixes/10-ready-step2-generate-toc-desktop.png)
+
+![ready step2 generate toc mobile](proof/after-fixes/10-ready-step2-generate-toc-mobile.png)
+
+![interview mobile](proof/after-fixes/21-interview-mobile.png)
+
+![written mobile](proof/after-fixes/22-written-mobile.png)
+
+![export scrolled desktop](proof/after-fixes/31-export-scrolled-desktop.png)
+
+![export scrolled mobile](proof/after-fixes/31-export-scrolled-mobile.png)
+
+![export refused desktop](proof/after-fixes/32-export-refused-desktop.png)
+
+![export refused mobile](proof/after-fixes/32-export-refused-mobile.png)
+
+![checkout unconfirmed desktop](proof/after-fixes/42-checkout-unconfirmed-desktop.png)
+
+![trial used up faked desktop](proof/after-fixes/43-trial-used-up-faked-desktop.png)
+
+![back chapter slow desktop](proof/after-fixes/52-back-chapter-slow-desktop.png)
+
+![back chapter slow mobile](proof/after-fixes/52-back-chapter-slow-mobile.png)

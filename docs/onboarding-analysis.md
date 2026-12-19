@@ -1,10 +1,10 @@
 # From a first visit to paid Pro
 
-Review for #1381 · updated 19 December 2026 UTC · source at `80fcb307`
+Review for #1381 · updated 19 December 2026 UTC · source at `80fcb307`, fixes checked on staging at `5e067079`
 
-**Hold the campaign.** On staging, a new user can sign up, verify their email, create a book and save a summary on desktop and on an emulated phone. Three defects then get in the way: links that lose the book, a chapter editor with no width on phones, and an Export button that is off the screen. Fixes for these and for two upgrade problems are written and independently reviewed, but none is merged or deployed.
+**Hold the campaign.** A new user on staging can now sign up, verify their email, create a book, write a chapter on desktop or an emulated phone, and reach the upgrade page. Seven pull requests fixed the defects this review found on that path. All are merged and were [checked on staging](#after-the-fixes) on 19 December 2026. None has been deployed to production.
 
-Four things are still unproven: signup email in production, every AI step on staging, a hosted Stripe payment, and cancelling in the Stripe portal. Confirm the signup destination and complete a hosted test purchase before inviting participants.
+The main blocker is now the AI. Staging's AI provider account is out of credit ([#1312](https://github.com/frankbria/auto-author/issues/1312)), so nobody has seen an outline, interview question or draft generated there during this review. Those steps are the product's main benefit. Three other things are unproven: signup email in production, a hosted Stripe payment, and cancelling in the Stripe portal. Prove all four before inviting participants.
 
 **Activation occurs when an author first sees a generated chapter preview based on their own interview answers.** At that point they can judge the writing. Creating a book or starting a model request tells us little about perceived value. Applying the draft and finding it after reopening are stronger, later signs. Compare subsequent paid conversion for authors who reached preview versus those who did not, allowing for early purchases and selection bias. This review has not yet observed that moment in a browser, because AI requests were blocked to avoid spending.
 
@@ -30,9 +30,11 @@ Design used Chromium at 1440 × 900 and emulated a Pixel 7 at 412 × 839 on an u
 
 One header trial click to a visible email field took 266 ms desktop and 188 ms mobile including automation overhead. The slowest mobile landing load took 1,744 ms. The [timing samples](onboarding-1381/proof/staging-timings.json) and [screenshot gallery](onboarding-1381/1381-gallery.md) accompany this report.
 
-The hero button was visible on both screens. The nearby export promise leaves out the Pro requirement that pricing makes explicit. The cream and orange presentation then switches to a dark, unbranded “Create Account” form with no way back to pricing on the form. It drops the one-chapter offer, no-card reassurance and upcoming email step. The invalid email and password mismatch messages were clear. The effect on signup is unknown.
+These screenshots and timings were taken before the fixes. The hero button was visible on both screens. The nearby export promise leaves out the Pro requirement that pricing makes explicit. The cream and orange presentation then switches to a dark, unbranded “Create Account” form with no way back to pricing on the form. It drops the one-chapter offer, no-card reassurance and upcoming email step. The invalid email and password mismatch messages were clear. The effect on signup is unknown. #1386 and #1387 have since fixed the missing offer, email step, branding and Pro wording.
 
 ## Signed-in staging walkthrough
+
+This section records staging before the fixes. [After the fixes](#after-the-fixes) has the repeat check.
 
 Design walked the path on staging on 19 December 2026, 01:41 to 01:58 UTC, with one disposable account per device and the same two browser setups. AI requests were blocked in the browser and no card details were entered. Both accounts were deleted afterwards.
 
@@ -56,7 +58,7 @@ Each timing is a single automated run on a fast connection, so treat it as an in
 
 1. **Book page links lose the book ([#1388](https://github.com/frankbria/auto-author/issues/1388)), on both devices.** “Complete Book Summary”, “Generate TOC” and “Generate Table of Contents” all lead to [“Failed to load book details”](onboarding-1381/proof/walkthrough/07-link-complete-summary-desktop.png) ([mobile](onboarding-1381/proof/walkthrough/07-link-complete-summary-mobile.png)). Try Again cannot help, because the address has no book ID. Both outline links fail even when the summary is ready. The way round is “Start with Book Summary” or “Edit Book Summary”, then “Continue to TOC Generation”. The book page also offered the outline for a 9-word summary that the [summary page rejects](onboarding-1381/proof/walkthrough/08-summary-short-desktop.png).
 2. **The chapter workspace does not work on phones ([#1390](https://github.com/frankbria/auto-author/issues/1390)).** At 360, 390 and 412 px the [editor has no width](onboarding-1381/proof/walkthrough/17-chapter-workspace-mobile.png) and other controls cover the Interview Questions tab. At 600 px the editor is 59 px wide. On phones the page also grows sideways to about 464 px. In portrait, a phone user can neither write nor reach the interview, so they cannot reach activation. Landscape was not tested. The chapter picker and writing area share one row (`components/chapters/ChapterTabs.tsx` 240).
-3. **The final Export button is off the screen, on both devices.** The [dialog](onboarding-1381/proof/walkthrough/21-export-options-desktop.png) ([mobile](onboarding-1381/proof/walkthrough/21-export-options-mobile.png)) is taller than the window and does not scroll (`components/export/ExportOptionsModal.tsx` 201). On a 900 px high desktop window the button starts at 1,132 px. Trial users therefore miss the message that explains Pro and links to Billing. **Pro accounts are affected too.** A local account set to Pro, running the same code, could not scroll to the button either. This has no issue of its own yet.
+3. **The final Export button is off the screen, on both devices.** The [dialog](onboarding-1381/proof/walkthrough/21-export-options-desktop.png) ([mobile](onboarding-1381/proof/walkthrough/21-export-options-mobile.png)) is taller than the window and does not scroll (`components/export/ExportOptionsModal.tsx` 201). On a 900 px high desktop window the button starts at 1,132 px. Trial users therefore miss the message that explains Pro and links to Billing. **Pro accounts are affected too.** A local account set to Pro, running the same code, could not scroll to the button either. Reported as [#1396](https://github.com/frankbria/auto-author/issues/1396).
 
 ### Recovery and smaller findings
 
@@ -67,11 +69,36 @@ Each timing is a single automated run on a fast connection, so treat it as an in
 - The sample summary describes a fantasy novel in a non-fiction product.
 - After a book is created, the message says to click “Open Project”, which is not on that page.
 - After writing is saved, the dashboard card still says “Ready to start writing!”.
-- Separately, local tests showed that signing out on a slow connection can land on sign-in instead of the home page. The user is still signed out ([#1391](https://github.com/frankbria/auto-author/issues/1391)).
+- Separately, local tests showed that signing out on a slow connection can land on sign-in instead of the home page. The user is still signed out ([#1391](https://github.com/frankbria/auto-author/issues/1391), since fixed).
+
+## After the fixes
+
+Design repeated the affected steps on staging on 19 December 2026, 07:04 to 07:20 UTC, after `5e067079` was deployed. The setup was the same: two browser setups, a new disposable account for each, AI requests blocked and no card details. Both accounts were deleted afterwards.
+
+| Check | Desktop | Emulated mobile |
+|---|---|---|
+| Signup shows the free offer and the email step (#1386, #1387) | [Pass](onboarding-1381/proof/after-fixes/02-signup-desktop.png) | [Pass](onboarding-1381/proof/after-fixes/02-signup-mobile.png) |
+| Outline and summary links keep the book, and a 9-word summary no longer offers the outline (#1388) | [Pass](onboarding-1381/proof/after-fixes/10-ready-step2-generate-toc-desktop.png) | [Pass](onboarding-1381/proof/after-fixes/10-ready-step2-generate-toc-mobile.png) |
+| Write, save, switch chapter and come back (#1390) | Pass | [Pass](onboarding-1381/proof/after-fixes/22-written-mobile.png) |
+| Open Interview Questions (#1390) | Pass | [Pass](onboarding-1381/proof/after-fixes/21-interview-mobile.png) |
+| Scroll to the Export button without a script (#1396) | [Pass](onboarding-1381/proof/after-fixes/31-export-scrolled-desktop.png) | [Pass](onboarding-1381/proof/after-fixes/31-export-scrolled-mobile.png) |
+| Trial export refusal leads to Billing | [Pass](onboarding-1381/proof/after-fixes/32-export-refused-desktop.png) | [Pass](onboarding-1381/proof/after-fixes/32-export-refused-mobile.png) |
+| Sign out to the home page, normally and with the session check slowed (#1391) | Pass | Pass |
+| Back after signing out shows no private page or text | [Pass](onboarding-1381/proof/after-fixes/52-back-chapter-slow-desktop.png) | [Pass](onboarding-1381/proof/after-fixes/52-back-chapter-slow-mobile.png) |
+| Return from checkout without a confirmed payment (#1383) | [Partly checked](onboarding-1381/proof/after-fixes/42-checkout-unconfirmed-desktop.png) | Partly checked |
+| “Free trial used up” leads to Billing (#1384) | [Partly checked](onboarding-1381/proof/after-fixes/43-trial-used-up-faked-desktop.png) | Partly checked |
+
+- The outline screenshots show an error because AI requests were blocked. They prove that the link opens the right page for the book, not that the outline works.
+- For #1383, the return address was opened by hand on an account that had not paid. The page never claimed Pro and warned against paying twice. Nobody has seen it change to Pro after a real payment.
+- For #1384, the “used up” reply was faked in the browser. That proves the deployed notice and its Upgrade button, not that staging sends that reply.
+- Back was checked in Chromium only, with one tab open.
+- Once, right after a desktop sign-in, the dashboard said “Failed to load your books”. The cause is unknown and it did not recur in 18 later sign-ins ([#1408](https://github.com/frankbria/auto-author/issues/1408)).
+
+The [automated staging tests](https://github.com/frankbria/auto-author/actions/runs/50457565450) on the same version passed 10 of 12, including the verification email. The two failures are the tests that call the AI provider.
 
 ## Walkthrough and recovery by step
 
-The table above records what was seen. This one describes source behavior on both layouts, including failures nobody triggered in the browser. Every AI wait, payment and webhook delay remains unmeasured in the browser. Paths below are relative to `frontend/src` or `backend/app`.
+The tables above record what was seen. This one describes source behavior at `80fcb307`, before the fixes, on both layouts, including failures nobody triggered in the browser. Every AI wait, payment and webhook delay remains unmeasured in the browser. Paths below are relative to `frontend/src` or `backend/app`.
 
 | Step and action | Failure, friction and return | Evidence |
 |---|---|---|
@@ -91,12 +118,12 @@ The table above records what was seen. This one describes source behavior on bot
 
 ### Two reproduced problems at the upgrade decision
 
-Engineering reproduced both locally. Each has a browser test that failed on the current code and passes with the fix, using a real backend and database. The usage counter and the webhook event were set up by the tests, and neither test contacted Stripe.
+Engineering reproduced both locally, and both fixes are now merged. Each has a browser test that failed on the old code and passes with the fix, using a real backend and database. The usage counter and the webhook event were set up by the tests, and neither test contacted Stripe.
 
 1. **Trial exhausted ([#1384](https://github.com/frankbria/auto-author/issues/1384)).** “Free trial used up” explains the limit but offers no action. The quota branch sets a permanent error with no suggested actions (`lib/api/aiErrorHandler.ts` 238–259). The entitlement branch supplies Upgrade (`components/errors/ErrorNotification.tsx` 99–109). A clear benefit loses its direct route to purchase.
 2. **Late confirmation ([#1383](https://github.com/frankbria/auto-author/issues/1383)).** The success query triggers “Payment received” while the profile is fetched independently (`app/dashboard/settings/page.tsx` 56–78, 104–116). If the webhook arrives after that read, the page keeps showing Free and Upgrade. A reload can recover after webhook processing. This was a simulated delay, not measured Stripe latency.
 
-The [19 December staging sandbox run](https://github.com/frankbria/auto-author/actions/runs/50426607563) passed steps 57–63 and cleanup. Trial export and a second chapter draft returned 402. The script verified the $49 monthly Checkout session, expired it and subscribed via API (`scripts/staging_billing_box.py` 172–196). The webhook granted Pro and PDF export worked. Scheduled cancellation preserved Pro until the script ended the subscription, then trial access resumed. All three subscription events received 2xx responses. This test generated no revenue. Its PDF export did not use the export dialog's button. Hosted payment and clicking Cancel in the portal remain unverified.
+The [19 December staging sandbox run](https://github.com/frankbria/auto-author/actions/runs/50426607563) passed steps 57–63 and cleanup. Trial export and a second chapter draft returned 402. The script verified the $49 monthly Checkout session, expired it and subscribed via API (`scripts/staging_billing_box.py` 142–190). The webhook granted Pro and PDF export worked. Scheduled cancellation preserved Pro until the script ended the subscription, then trial access resumed. All three subscription events received 2xx responses. This test generated no revenue. Its PDF export did not use the export dialog's button. Hosted payment and clicking Cancel in the portal remain unverified.
 
 ## Smallest useful measurement
 
@@ -119,32 +146,31 @@ Keep joins internal and project only the needed IDs, dates and states. Publish a
 
 This order replaces the numbers in the issue titles. Defects that stop a new user before activation come first, then those that affect paying, then measurement and wording. Impact is a hypothesis and effort a relative engineering estimate.
 
-“Reviewed, not merged” means a reviewer who did not write the fix approved it on 19 December 2026. Those fixes are in local branches only. They are not on `main`, staging or production.
+“Fixed” means merged to `main` and checked on staging on 19 December 2026. “Partly proven” means the fix is merged and on staging, but the issue still needs a check that this review could not do. Nothing here is in production.
 
 | Rank and issue | Why it ranks here | Effort | Status | Before campaign |
 |---|---|---|---|---|
 | 1. [#1382 · Verify a single signup host before sending traffic](https://github.com/frankbria/auto-author/issues/1382) | Nobody can start if production verification email fails. Delivery is proven on staging only | Unknown until host confirmed | Open | Yes |
-| 2. [#1388 · Keep the book ID and readiness rules on return to the outline](https://github.com/frankbria/auto-author/issues/1388) | Confirmed on both devices. Dead ends on the main path, with a way round that users must find | Small | Reviewed, not merged | Yes |
-| 3. [#1390 · Make the chapter workspace usable on phones](https://github.com/frankbria/auto-author/issues/1390) | Confirmed. Phone users cannot write or reach the interview in portrait. Landscape was not tested | Small | Reviewed, not merged | Yes |
-| 4. Keep the Export button reachable (no issue yet) | Confirmed. Blocks a benefit Pro customers pay for and hides the trial's upgrade prompt | Small | Reviewed, not merged | Yes |
-| 5. [#1383 · Reconcile Billing after returning from Checkout](https://github.com/frankbria/auto-author/issues/1383) | A stale Free label can mislead someone who has just paid | Medium | Reviewed, not merged | Yes |
-| 6. [#1384 · Offer Billing at the lifetime AI limit](https://github.com/frankbria/auto-author/issues/1384) | Direct recovery at a hard limit | Small | Reviewed, not merged | Yes |
+| 2. [#1388 · Keep the book ID and readiness rules on return to the outline](https://github.com/frankbria/auto-author/issues/1388) | Confirmed on both devices. Dead ends on the main path, with a way round that users must find | Small | Fixed | Yes |
+| 3. [#1390 · Make the chapter workspace usable on phones](https://github.com/frankbria/auto-author/issues/1390) | Confirmed. Phone users cannot write or reach the interview in portrait. Landscape was not tested | Small | Fixed | Yes |
+| 4. [#1396 · Keep the Export button reachable](https://github.com/frankbria/auto-author/issues/1396) | Confirmed. Blocks a benefit Pro customers pay for and hides the trial's upgrade prompt | Small | Fixed | Yes |
+| 5. [#1383 · Reconcile Billing after returning from Checkout](https://github.com/frankbria/auto-author/issues/1383) | A stale Free label can mislead someone who has just paid | Medium | Partly proven | Yes |
+| 6. [#1384 · Offer Billing at the lifetime AI limit](https://github.com/frankbria/auto-author/issues/1384) | Direct recovery at a hard limit | Small | Partly proven | Yes |
 | 7. [#1385 · Measure first previews and trial refusals privately](https://github.com/frankbria/auto-author/issues/1385) | Enables a measurable pilot, indirect conversion impact | Medium | Open | Yes |
-| 8. [#1386 · Carry the free offer through signup](https://github.com/frankbria/auto-author/issues/1386) | Reduce uncertainty before entering personal details | Small | Open | Yes |
-| 9. [#1387 · Clarify Pro-only export beside the trial button](https://github.com/frankbria/auto-author/issues/1387) | Avoid a surprise when exporting | Small | Open | Yes |
-| 10. [#1391 · Signing out can land on sign-in on a slow connection](https://github.com/frankbria/auto-author/issues/1391) | Confusing but harmless, and after the visit. The user is signed out | Small | Open | No |
+| 8. [#1386 · Carry the free offer through signup](https://github.com/frankbria/auto-author/issues/1386) | Reduce uncertainty before entering personal details | Small | Fixed | Yes |
+| 9. [#1387 · Clarify Pro-only export beside the trial button](https://github.com/frankbria/auto-author/issues/1387) | Avoid a surprise when exporting | Small | Fixed | Yes |
+| 10. [#1391 · Signing out can land on sign-in on a slow connection](https://github.com/frankbria/auto-author/issues/1391) | Confusing but harmless, and after the visit. The user is signed out | Small | Fixed | No |
 
-Review does not finish #1383 or #1384. Both still need checks their issues ask for: #1383 in Stripe test mode, and #1384 on the remaining trial-limit paths. The smaller walkthrough findings above are unranked and have no issues yet.
+#1383 still needs a real purchase in Stripe test mode, and #1384 needs the remaining trial-limit paths. The smaller walkthrough findings above are unranked and are listed in [#1409](https://github.com/frankbria/auto-author/issues/1409). A fix is in progress so that the app says AI is unavailable when the provider account has no credit, not that the user hit a rate limit ([#1407](https://github.com/frankbria/auto-author/issues/1407)).
 
 ## Remaining proof
 
 #1381 remains incomplete until these are done:
 
 - **Production signup:** verification, resend and expired-link recovery on the supported host, with separate approval for production work.
-- **AI steps on staging:** outline, interview questions, first draft and preview, with waits timed on both devices. Staging's AI provider has been refusing requests with rate-limit errors ([#1312](https://github.com/frankbria/auto-author/issues/1312)), and the no-spend position must be confirmed first. Use a non-exempt isolated account with enforcement enabled and bypass off (`api/dependencies.py` 299–303, 341–345). The staging E2E exemption can skip the chapter cap (`api/dependencies.py` 322–334). Use a separate cohort for the total cap.
+- **AI steps on staging:** outline, interview questions, first draft and preview, with waits timed on both devices. Staging's AI provider account is out of credit ([#1312](https://github.com/frankbria/auto-author/issues/1312)), so this waits for a decision to add some. Use a non-exempt isolated account with enforcement enabled and bypass off (`api/dependencies.py` 299–303, 341–345). The staging E2E exemption can skip the chapter cap (`api/dependencies.py` 322–334). Use a separate cohort for the total cap.
 - **Hosted test purchase:** pay on Stripe's sandbox page, return to the app, check a delayed confirmation and a Pro-only operation, then cancel in the portal through expiry. Confirm test keys and webhook routing privately first.
-- **The merged fixes on staging:** repeat the three confirmed defects after deployment. They have been tested only on local copies.
-- **Real devices and other browsers:** a physical phone, Safari and Firefox. All browser evidence here is Chromium, and mobile is emulated.
+- **Real devices and other browsers:** a physical phone, Safari and Firefox, including Back after signing out. All browser evidence here is Chromium, and mobile is emulated.
 - **Interruptions:** resume after saves, quota errors and reload persistence for AI steps.
 
 Redact all identifying details. No human task durations exist from this review.
