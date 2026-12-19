@@ -19,12 +19,20 @@
 # dependency here at all.
 FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS base
 
-# Alpine 3.24's busybox 1.37.0-r32 (CVE-2026-140044) and OpenSSL 3.5.10-r0
-# (CVE-2026-107494, CVE-2026-124709) are newer than this digest, so the image
-# scan fails on the base layer alone (found 2026-12-02 on PR #1340). Upgrade just
-# those packages until Dependabot moves the digest to one that carries them; then
-# delete this.
-RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libcrypto3 libssl3
+# Alpine 3.24's busybox 1.37.0-r35 (CVE-2026-140044, CVE-2026-38754,
+# CVE-2026-124747) and OpenSSL 3.5.10-r0 (CVE-2026-107494, CVE-2026-124709) are
+# newer than this digest, so the image scan fails on the base layer alone. Ask
+# for just those versions or later until Dependabot moves the digest to one that
+# carries them; then delete this.
+#
+# The minimum versions are what keeps this current (#1397). Docker reuses this
+# layer for as long as the line reads the same, whatever Alpine has published
+# since (--no-cache is about apk's own index). When the scan names a newer fixed
+# version, raise the minimum here: that rebuilds the layer, and the build fails
+# if Alpine does not have that version.
+RUN apk add --no-cache --upgrade \
+      'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35' \
+      'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 
 # ---- deps: install with the lockfile only, so this layer caches on lock changes
 FROM base AS deps

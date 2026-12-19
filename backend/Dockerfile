@@ -27,10 +27,22 @@ FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637e
 # escalation through OUTPUT_CHARSET): the pinned base ships 2.41-12+deb13u4.
 # shadow likewise (1:4.17.5-0+deb13u1, CVE-2026-150246, local privilege
 # escalation): the pinned base ships login.defs and passwd 1:4.17.4-2.
+#
+# The minimum versions are what keeps this current (#1397). Docker reuses this
+# layer for as long as the line reads the same, whatever Debian has published
+# since. When the scan names a newer fixed version, raise the minimum here: that
+# rebuilds the layer, and the build fails if Debian does not have that version.
 RUN apt-get update \
-    && apt-get install --yes --only-upgrade --no-install-recommends \
-        zlib1g libzstd1 openssl libssl3t64 openssl-provider-legacy \
-        libc6 libc-bin login.defs passwd \
+    && apt-get satisfy --yes --no-install-recommends \
+        "zlib1g (>= 1:1.3.dfsg+really1.3.1-1+deb13u1), \
+         libzstd1 (>= 1.5.7+dfsg-1+deb13u1), \
+         openssl (>= 3.5.10-1~deb13u1), \
+         libssl3t64 (>= 3.5.10-1~deb13u1), \
+         openssl-provider-legacy (>= 3.5.10-1~deb13u1), \
+         libc6 (>= 2.41-12+deb13u6), \
+         libc-bin (>= 2.41-12+deb13u6), \
+         login.defs (>= 1:4.17.5-0+deb13u1), \
+         passwd (>= 1:4.17.5-0+deb13u1)" \
     && rm -rf /var/lib/apt/lists/*
 
 # uv, by version and digest (#819). `:latest` was whatever was newest on the day
