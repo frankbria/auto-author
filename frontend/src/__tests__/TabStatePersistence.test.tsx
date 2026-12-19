@@ -98,6 +98,7 @@ describe('Tab State Persistence', () => {
       active_chapter_id: 'ch3',
       open_tab_ids: ['ch2', 'ch3'],
       tab_order: ['ch2', 'ch3'],
+      custom_order: true,
       last_updated: new Date().toISOString()
     };
     mockLocalStorage.setItem(`tabState_${bookId}`, JSON.stringify(savedState));
@@ -171,6 +172,7 @@ describe('Tab State Persistence', () => {
         active_chapter_id: 'ch3',
         open_tab_ids: ['ch1', 'ch3'],
         tab_order: ['ch1', 'ch3'],
+        custom_order: true,
         last_updated: new Date().toISOString(), // now
       }
     };

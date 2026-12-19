@@ -62,6 +62,7 @@ describe('reconcileTabState', () => {
       open_tab_ids: ['c1', 'c2'],
       tab_order: ['c1', 'c2', 'c3'],
       closed_tab_ids: [],
+      custom_order: false,
     });
   });
 
@@ -71,11 +72,12 @@ describe('reconcileTabState', () => {
       open_tab_ids: ['c2'],
       tab_order: ['c2', 'c3'],
       closed_tab_ids: [],
+      custom_order: false,
     });
   });
 
   it('keeps the order the reader gave the tabs and puts new chapters after it', () => {
-    expect(reconcileTabState(['c1', 'c2', 'c3', 'c4'], saved('c3', ['c3', 'c1'], ['c3', 'c1'])).tab_order).toEqual([
+    expect(reconcileTabState(['c1', 'c2', 'c3', 'c4'], { ...saved('c3', ['c3', 'c1'], ['c3', 'c1']), custom_order: true }).tab_order).toEqual([
       'c3', 'c1', 'c2', 'c4',
     ]);
   });
@@ -86,6 +88,7 @@ describe('reconcileTabState', () => {
       open_tab_ids: ['c1', 'c3'],
       tab_order: ['c1', 'c2', 'c3'],
       closed_tab_ids: [],
+      custom_order: false,
     });
   });
 
@@ -99,15 +102,17 @@ describe('reconcileTabState', () => {
       open_tab_ids: ['c1'],
       tab_order: ['c1', 'c2'],
       closed_tab_ids: [],
+      custom_order: false,
     });
   });
 
   it('lists a chapter once however often the saved state names it', () => {
-    expect(reconcileTabState(['c1', 'c2'], saved('c1', ['c1', 'c1'], ['c2', 'c1', 'c2']))).toEqual({
+    expect(reconcileTabState(['c1', 'c2'], { ...saved('c1', ['c1', 'c1'], ['c2', 'c1', 'c2']), custom_order: true })).toEqual({
       active_chapter_id: 'c1',
       open_tab_ids: ['c1'],
       tab_order: ['c2', 'c1'],
       closed_tab_ids: [],
+      custom_order: true,
     });
   });
 
@@ -117,6 +122,7 @@ describe('reconcileTabState', () => {
       open_tab_ids: [],
       tab_order: [],
       closed_tab_ids: [],
+      custom_order: false,
     });
   });
 });

@@ -214,7 +214,7 @@ export default function SettingsPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-6 w-full">
+        <TabsList className="mb-6 w-full max-sm:h-auto max-sm:flex-wrap">
           <TabsTrigger value="writing">Writing</TabsTrigger>
           <TabsTrigger value="export">Export</TabsTrigger>
           <TabsTrigger value="notifications">Notifications</TabsTrigger>

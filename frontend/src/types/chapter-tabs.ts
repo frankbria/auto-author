@@ -22,6 +22,8 @@ export interface ChapterTabsState {
   open_tab_ids: string[];
   tab_order: string[];
   closed_tab_ids: string[];
+  /** The writer dragged the tabs into an order of their own; otherwise they follow the outline (#1425). */
+  custom_order?: boolean;
   is_loading: boolean;
   error: string | null;
   last_active_chapter?: string;
