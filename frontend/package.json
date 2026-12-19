@@ -55,7 +55,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
-    "better-auth": "^1.7.29",
+    "better-auth": "^1.7.30",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.0.0",
     "dompurify": "^3.5.1",
