@@ -329,6 +329,8 @@ class TabStateRequest(BaseModel):
     closed_tab_ids: List[Annotated[str, Field(max_length=64)]] = Field(
         default_factory=list, max_length=500
     )
+    # The writer dragged the tabs into this order; otherwise they follow the outline (#1425).
+    custom_order: bool = False
 
     @field_validator("tab_order")
     @classmethod
@@ -369,6 +371,7 @@ class TabStateResponse(BaseModel):
     open_tab_ids: List[str]
     tab_order: List[str]
     closed_tab_ids: List[str] = []
+    custom_order: bool = False
     last_updated: datetime
 
 

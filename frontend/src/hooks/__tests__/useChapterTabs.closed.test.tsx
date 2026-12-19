@@ -60,6 +60,7 @@ describe('reconcileTabState with closed tabs', () => {
       open_tab_ids: ['c1'],
       tab_order: ['c1', 'c3', 'c4'],
       closed_tab_ids: ['c2'],
+      custom_order: false,
     });
   });
 
@@ -73,6 +74,7 @@ describe('reconcileTabState with closed tabs', () => {
       open_tab_ids: ['c1'],
       tab_order: ['c1', 'c2'],
       closed_tab_ids: [],
+      custom_order: false,
     });
   });
 

@@ -3,6 +3,7 @@
 Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep that file small. Newest entries first (some dates appear out of order — entries were appended as work landed).
 
 ### 2026-12-19
+- **Opening a chapter no longer moves it to the bottom of the desktop list (#1425)**: `setActiveChapter` took a chapter being opened for the first time out of `tab_order` and put it at the end, and that order was saved. The list now follows the outline, including when the outline changes, until the writer drags a chapter; the saved tab state records that as `custom_order`. A list saved before this has no such mark and cannot be told from the fault, so it goes back to the outline's order once, and an order someone had dragged before needs dragging again. Only the list changes: outlines, text and exports never read it.
 - **Every dialog can be scrolled on a short screen (#1424)**: Create New Book was 800px tall with no scrolling, so at 360x560 a new user could not reach its button, and Delete Book hid its Cancel. `DialogContent` and `AlertDialogContent` now stop at 90% of the visible height and scroll, in place of a limit set on six dialogs one by one.
 
 - **A trial user learns that a second chapter needs Pro before answering its questions (#1418).** The trial covers one chapter's interview and AI draft, but only the draft was checked, so someone could answer a second chapter's questions and then be refused.
