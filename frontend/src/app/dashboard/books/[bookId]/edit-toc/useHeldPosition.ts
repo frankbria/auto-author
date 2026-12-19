@@ -18,8 +18,10 @@ export function useHeldPosition() {
     const page = document.documentElement;
     const above = Math.min(top.current.offsetHeight, window.scrollY);
     if (above > 0) {
+      // Worked out first: at the bottom, a shorter page scrolls up by itself (#1445).
+      const target = window.scrollY - above;
       top.current.style.height = `${top.current.offsetHeight - above}px`;
-      window.scrollBy({ top: -above, behavior: 'instant' });
+      window.scrollTo({ top: target, behavior: 'instant' });
     }
     const below = Math.min(bottom.current.offsetHeight, page.scrollHeight - page.clientHeight - window.scrollY);
     if (below > 0) bottom.current.style.height = `${bottom.current.offsetHeight - below}px`;

@@ -206,13 +206,19 @@ describe('pressing Move again in the same spot (#1439)', () => {
   function layOutPage(scrollY: number, contentHeight: number) {
     const spacers = () => [...document.querySelectorAll<HTMLElement>('[aria-hidden="true"]')].filter((e) => e.tagName === 'DIV' && !e.className);
     const height = (e?: HTMLElement) => parseFloat(e?.style.height || '0');
-    const page = { scrollY };
+    const at = { scrollY };
     const full = () => Math.max(800, contentHeight + height(spacers()[0]) + height(spacers()[1]));
+    // A page that gets shorter than where it is scrolled to is pulled up at once (#1445).
+    const page = {
+      get scrollY() { return (at.scrollY = Math.min(at.scrollY, full() - 800)); },
+      set scrollY(y) { at.scrollY = Math.min(full() - 800, Math.max(0, y)); },
+    };
     jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return height(this); });
     jest.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800);
     jest.spyOn(document.documentElement, 'scrollHeight', 'get').mockImplementation(full);
     Object.defineProperty(window, 'scrollY', { configurable: true, get: () => page.scrollY });
-    window.scrollBy = ((to: ScrollToOptions) => { page.scrollY = Math.min(full() - 800, Math.max(0, page.scrollY + to.top!)); }) as never;
+    window.scrollTo = ((to: ScrollToOptions) => { page.scrollY = to.top!; }) as never;
+    window.scrollBy = ((to: ScrollToOptions) => { page.scrollY += to.top!; }) as never;
     (HTMLElement.prototype.getBoundingClientRect as jest.Mock).mockImplementation(function (this: HTMLElement) {
       const row = [...document.querySelectorAll('[data-chapter-row]')].indexOf(this.closest('[data-chapter-row]')!);
       return { top: 300 + height(spacers()[0]) + row * 100 - page.scrollY } as DOMRect;
@@ -270,6 +276,17 @@ describe('pressing Move again in the same spot (#1439)', () => {
     window.scrollBy({ top: 150 });
     fireEvent(window, new Event('scrollend'));
     expect([top('Move C up'), space(), page.scrollY]).toEqual([up - 150, [50, 0], 0]);
+  });
+
+  it('stays where it is when the space closes at the very bottom (#1445)', async () => {
+    await open(item('A'), item('B'), item('C'));
+    const { page, space } = layOutPage(0, 2000);
+    for (let press = 0; press < 2; press++) fireEvent.click(screen.getByRole('button', { name: 'Move C up' }), { detail: 1 });
+    expect(space()).toEqual([200, 0]);
+    window.scrollTo({ top: 1e6 });
+    const there = top('Move C up');
+    fireEvent(window, new Event('scrollend'));
+    expect([top('Move C up'), space(), page.scrollY]).toEqual([there, [0, 0], 1200]);
   });
 
   it('leaves the page alone for the keyboard, which the focus already follows', async () => {
