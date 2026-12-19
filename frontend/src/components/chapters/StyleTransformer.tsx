@@ -129,7 +129,7 @@ export function StyleTransformer({
       </Button>
 
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>Transform Writing Style</DialogTitle>
             <DialogDescription>

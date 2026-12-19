@@ -244,7 +244,7 @@ export function DraftGenerator({
       </Button>
 
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>Generate AI Draft for &quot;{chapterTitle}&quot;</DialogTitle>
             <DialogDescription>

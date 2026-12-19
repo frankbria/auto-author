@@ -264,7 +264,7 @@ export function DraftGenerationButton({
       </div>
 
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto transition-all">
+        <DialogContent className="max-w-4xl transition-all">
           <DialogHeader>
             <DialogTitle className="transition-all">Generate AI Draft for &quot;{chapterTitle}&quot;</DialogTitle>
             <DialogDescription className="transition-all">
