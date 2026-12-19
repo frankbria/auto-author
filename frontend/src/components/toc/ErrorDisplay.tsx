@@ -1,6 +1,8 @@
+import { AddChaptersYourself, AddChaptersYourselfButton } from '@/components/books/AddChaptersYourself';
 import { isQuotaCapMessage } from '@/lib/api/aiErrorHandler';
 
 interface ErrorDisplayProps {
+  bookId: string;
   error: string;
   onRetry: () => void;
   /** HTTP status of the failure — 402 renders the upgrade panel instead of retry (issue #247). */
@@ -9,7 +11,7 @@ interface ErrorDisplayProps {
   isOutage?: boolean;
 }
 
-export default function ErrorDisplay({ error, onRetry, statusCode, isOutage }: ErrorDisplayProps) {
+export default function ErrorDisplay({ bookId, error, onRetry, statusCode, isOutage }: ErrorDisplayProps) {
   const isEntitlementError = statusCode === 402;
 
   // Plan quota cap (#766): the message states the cap and reset time. Retrying
@@ -29,6 +31,7 @@ export default function ErrorDisplay({ error, onRetry, statusCode, isOutage }: E
           >
             View plan limits
           </a>
+          <AddChaptersYourself bookId={bookId} />
         </div>
       </div>
     );
@@ -42,6 +45,7 @@ export default function ErrorDisplay({ error, onRetry, statusCode, isOutage }: E
             AI Service Unavailable
           </h2>
           <p className="text-muted-foreground max-w-md mx-auto">{error}</p>
+          <AddChaptersYourselfButton bookId={bookId} />
         </div>
       </div>
     );
@@ -71,6 +75,7 @@ export default function ErrorDisplay({ error, onRetry, statusCode, isOutage }: E
           >
             Upgrade Plan
           </a>
+          <AddChaptersYourself bookId={bookId} />
 
           <p className="text-muted-foreground text-sm mt-6 max-w-md mx-auto">
             Contact support if you believe this is a mistake.
@@ -106,6 +111,7 @@ export default function ErrorDisplay({ error, onRetry, statusCode, isOutage }: E
           </svg>
           Try Again
         </button>
+        <AddChaptersYourself bookId={bookId} />
 
         <div className="mt-8 bg-muted/50 border border-border rounded-lg p-4 max-w-md mx-auto">
           <h4 className="text-muted-foreground font-medium mb-2">Possible solutions:</h4>

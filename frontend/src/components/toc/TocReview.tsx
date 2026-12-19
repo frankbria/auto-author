@@ -11,6 +11,19 @@ interface TocReviewProps {
   isLoading: boolean;
 }
 
+const plural = (n: number, one: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
+
+/** The writing and answers that go with the replaced chapters (#1430). */
+function whatIsLost({ replaces_drafts: drafts, replaces_answers: answers }: TocGenerationResult): string {
+  const lost = [
+    drafts ? `the text of ${plural(drafts, 'chapter')}` : '',
+    answers == null ? 'any interview answers you have given' : answers ? plural(answers, 'interview answer') : '',
+  ].filter(Boolean);
+  return lost.length
+    ? `It permanently deletes ${lost.join(' and ')}.`
+    : 'Their titles and descriptions will be lost.';
+}
+
 export default function TocReview({ tocResult, onAccept, onRegenerate, isLoading }: TocReviewProps) {
   const [expandedChapters, setExpandedChapters] = useState<Set<string>>(new Set());
 
@@ -45,16 +58,15 @@ export default function TocReview({ tocResult, onAccept, onRegenerate, isLoading
         </p>
       </div>
 
-      {!!tocResult.replaces_drafts && (
+      {!!tocResult.replaces_chapters && (
         <div
           role="alert"
           className="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
         >
-          <p className="font-medium">Accepting this replaces your current table of contents.</p>
+          <p className="font-medium">Accepting this replaces every chapter in your book.</p>
           <p className="mt-1">
-            You have {tocResult.replaces_drafts} chapter{tocResult.replaces_drafts === 1 ? '' : 's'} with
-            written content. Accepting removes them and their text. Nothing has been changed yet; to keep
-            your drafts, leave this page without accepting.
+            {whatIsLost(tocResult)} Nothing has changed yet. To keep your chapters, leave this page
+            without accepting.
           </p>
         </div>
       )}

@@ -11,18 +11,7 @@ import { triggerTocUpdateEvent } from '@/hooks/useTocSync';
 import { ChapterStatusIndicator } from '@/components/ui/ChapterStatusIndicator';
 import { ChapterStatus } from '@/types/chapter-tabs';
 import { ConfirmChapterDelete, RemovedOnSave, whatDeletingLoses, type PendingDelete } from './ConfirmChapterDelete';
-
-type Chapter = {
-  id: string;
-  title: string;
-  description?: string;
-  parent?: string;
-  children: Chapter[];
-  depth: number;
-  status?: ChapterStatus;
-  word_count?: number;
-  estimated_reading_time?: number;
-};
+import { moveChapter, storedSubchapters, type Chapter } from './outlineTree';
 
 // Helper functions to convert between API format and local format
 const convertTocDataToChapters = (tocData: {
@@ -52,31 +41,14 @@ const convertTocDataToChapters = (tocData: {
 
   tocData.chapters.forEach((apiChapter) => {    const chapter: Chapter = {
       id: apiChapter.id,
-      title: apiChapter.title,
+      title: apiChapter.title || '',
       description: apiChapter.description || '',
       depth: 0, // Top-level chapters have depth 0
-      children: [],
+      children: storedSubchapters(apiChapter.subchapters, apiChapter.id),
       status: (apiChapter as { status?: ChapterStatus }).status || ChapterStatus.DRAFT,
       word_count: (apiChapter as { word_count?: number }).word_count || 0,
       estimated_reading_time: (apiChapter as { estimated_reading_time?: number }).estimated_reading_time || 0
     };
-
-    // Convert subchapters to children
-    if (apiChapter.subchapters && apiChapter.subchapters.length > 0) {
-      apiChapter.subchapters.forEach((apiSubchapter) => {        const subchapter: Chapter = {
-          id: apiSubchapter.id,
-          title: apiSubchapter.title,
-          description: apiSubchapter.description || '',
-          parent: apiChapter.id,
-          depth: 1, // Subchapters have depth 1
-          children: [],
-          status: (apiSubchapter as { status?: ChapterStatus }).status || ChapterStatus.DRAFT,
-          word_count: (apiSubchapter as { word_count?: number }).word_count || 0,
-          estimated_reading_time: (apiSubchapter as { estimated_reading_time?: number }).estimated_reading_time || 0
-        };
-        chapter.children.push(subchapter);
-      });
-    }
 
     chapters.push(chapter);
   });
@@ -159,6 +131,9 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
   const [storedChapters, setStoredChapters] = useState<Map<string, string>>(new Map());
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // The item just added, whose title takes the cursor, and the ones a save found without a title (#1428).
+  const [addedId, setAddedId] = useState<string | null>(null);
+  const [untitled, setUntitled] = useState<Set<string>>(new Set());
   // Fetch the TOC on mount and on Reload
   useEffect(() => {
     const fetchTOC = async () => {
@@ -201,8 +176,8 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
   const addNewChapter = () => {
     const newId = crypto.randomUUID();    const newChapter: Chapter = {
       id: newId,
-      title: 'New Chapter',
-      description: 'Description of the new chapter',
+      title: '',
+      description: '',
       depth: 0,
       children: [],
       status: ChapterStatus.DRAFT,
@@ -211,6 +186,7 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
     };
 
     setToc([...toc, newChapter]);
+    setAddedId(newId);
   };
 
   const addSubchapter = (parentId: string) => {
@@ -222,7 +198,7 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
         if (chapters[i].id === parentId) {
           const newId = crypto.randomUUID();          const newSubchapter: Chapter = {
             id: newId,
-            title: 'New Subchapter',
+            title: '',
             parent: parentId,
             depth: chapters[i].depth + 1,
             children: [],
@@ -232,6 +208,7 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
           };
 
           chapters[i].children.push(newSubchapter);
+          setAddedId(newId);
           return true;
         }
 
@@ -327,8 +304,7 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
     }
 
     // Reorder the chapters
-    const reorderedToc = reorderChapters(toc, draggedItem, targetId);
-    setToc(reorderedToc);
+    setToc(moveChapter(toc, draggedItem, targetId));
 
     setDraggedItem(null);
     setDragOverItem(null);
@@ -349,80 +325,15 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
 
     flatten(chapters);
     return flattened;
-  };  // Helper function to reorder chapters in the TOC structure
-  const reorderChapters = (originalToc: Chapter[], draggedId: string, targetId: string): Chapter[] => {
-    // Create a deep copy
-    let newToc = JSON.parse(JSON.stringify(originalToc)) as Chapter[];
+  };
 
-    // Find and remove the dragged item
-    let draggedChapter: Chapter | null = null;
-
-    const removeDraggedItem = (chapters: Chapter[]): Chapter[] => {
-      return chapters.filter(chapter => {
-        if (chapter.id === draggedId) {
-          draggedChapter = { ...chapter };
-          return false;
-        }
-        chapter.children = removeDraggedItem(chapter.children);
-        return true;
-      });
-    };
-
-    newToc = removeDraggedItem(newToc);
-
-    if (!draggedChapter) return originalToc;
-
-    // Find target and determine insertion logic
-    const insertDraggedItem = (chapters: Chapter[], parent: Chapter | null = null): boolean => {
-      for (let i = 0; i < chapters.length; i++) {
-        if (chapters[i].id === targetId) {
-          // Determine the appropriate depth for the dragged item
-          const newDepth = parent ? parent.depth + 1 : 0;
-            // Update the dragged chapter's depth and parent relationship
-          const updatedChapter = draggedChapter as Chapter;
-          updatedChapter.depth = newDepth;
-          updatedChapter.parent = parent?.id;
-
-          // Recursively update children depths
-          const updateChildrenDepth = (chapter: Chapter, baseDepth: number) => {
-            chapter.depth = baseDepth;
-            chapter.children.forEach(child => updateChildrenDepth(child, baseDepth + 1));
-          };
-
-          updateChildrenDepth(updatedChapter, newDepth);
-
-          // Insert before the target
-          chapters.splice(i, 0, updatedChapter);
-          return true;
-        }
-
-        if (chapters[i].children.length > 0) {
-          if (insertDraggedItem(chapters[i].children, chapters[i])) {
-            return true;
-          }
-        }
-      }
-      return false;
-    };    if (!insertDraggedItem(newToc)) {
-      // If target not found, add at the end of top level
-      if (draggedChapter) {
-        const updatedChapter = draggedChapter as Chapter;
-        updatedChapter.depth = 0;
-        delete updatedChapter.parent;
-
-        // Update children depths
-        const updateChildrenDepth = (chapter: Chapter, baseDepth: number) => {
-          chapter.depth = baseDepth;
-          chapter.children.forEach(child => updateChildrenDepth(child, baseDepth + 1));
-        };
-
-        updateChildrenDepth(updatedChapter, 0);
-        newToc.push(updatedChapter);
-      }
+  const handleSaveTOC = async () => {
+    const missing = flattenTocForReordering(toc).filter((c) => !c.title.trim());
+    setUntitled(new Set(missing.map((c) => c.id)));
+    if (missing.length > 0) {
+      document.getElementById(`title-${missing[0].id}`)?.focus();
+      return;
     }
-
-    return newToc;
-  };  const handleSaveTOC = async () => {
     setIsLoading(true);
     setError('');
 
@@ -467,6 +378,9 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
     const renderChapterItem = (chapter: Chapter) => {
     const isDragging = draggedItem === chapter.id;
     const isDragOver = dragOverItem === chapter.id;
+    const kind = chapter.depth === 0 ? 'chapter' : 'subchapter';
+    const titleLabel = chapter.depth === 0 ? 'Chapter title' : 'Subchapter title';
+    const needsTitle = untitled.has(chapter.id) && !chapter.title.trim();
 
     return (
       <div
@@ -488,7 +402,13 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
         <div className="bg-muted p-3 rounded-t-lg flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2 flex-1">
             <input
+              id={`title-${chapter.id}`}
               type="text"
+              aria-label={titleLabel}
+              placeholder={titleLabel}
+              autoFocus={chapter.id === addedId}
+              aria-invalid={needsTitle || undefined}
+              aria-describedby={needsTitle ? `title-error-${chapter.id}` : undefined}
               value={chapter.title}
               onChange={(e) => updateChapter(chapter.id, 'title', e.target.value)}
               className="bg-muted border-none focus:ring-1 focus:ring-indigo-500 outline-hidden text-foreground font-medium min-w-0 flex-1"
@@ -502,16 +422,18 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
             )}
           </div>
           <div className="flex shrink-0 items-center space-x-2">
-            <button
-              onClick={() => addSubchapter(chapter.id)}
-              className="text-muted-foreground hover:text-indigo-700 dark:hover:text-indigo-400 p-1"
-              title="Add Subchapter"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                <path d="M5 3a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM5 11a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2v-2a2 2 0 00-2-2H5z" />
-                <path d="M11 5a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V5zM14 11a1 1 0 011 1v1h1a1 1 0 110 2h-1v1a1 1 0 11-2 0v-1h-1a1 1 0 110-2h1v-1a1 1 0 011-1z" />
-              </svg>
-            </button>
+            {chapter.depth === 0 && (
+              <button
+                onClick={() => addSubchapter(chapter.id)}
+                className="text-muted-foreground hover:text-indigo-700 dark:hover:text-indigo-400 p-1"
+                title="Add Subchapter"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M5 3a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM5 11a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2v-2a2 2 0 00-2-2H5z" />
+                  <path d="M11 5a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V5zM14 11a1 1 0 011 1v1h1a1 1 0 110 2h-1v1a1 1 0 11-2 0v-1h-1a1 1 0 110-2h1v-1a1 1 0 011-1z" />
+                </svg>
+              </button>
+            )}
             <button
               onClick={() => void requestDelete(chapter)}
               className="text-muted-foreground hover:text-red-700 dark:hover:text-red-400 p-1"
@@ -531,6 +453,11 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
             </button>
           </div>
         </div>
+        {needsTitle && (
+          <p id={`title-error-${chapter.id}`} className="bg-muted px-3 pb-3 text-sm text-red-700 dark:text-red-400">
+            This {kind} needs a title. Add one, or delete the {kind}.
+          </p>
+        )}
         <div className="p-3 bg-card rounded-b-lg">
           <textarea
             value={chapter.description || ''}

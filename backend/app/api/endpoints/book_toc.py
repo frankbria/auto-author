@@ -20,7 +20,8 @@ from app.api.dependencies import (
 )
 from app.core.security import get_current_user_from_session
 from app.db.database import get_book_by_id, get_book_fields, get_book_metadata_by_id
-from app.db.toc_transactions import update_toc_with_transaction, _walk_toc
+from app.db.questions import count_answers_for_chapters
+from app.db.toc_transactions import update_toc_with_transaction, _chapter_ids, _walk_toc
 from app.schemas.ai_input import GenerateTocRequest
 from app.schemas.book import MAX_TOC_BODY_BYTES
 from app.services.ai_errors import AIServiceError
@@ -173,18 +174,28 @@ async def generate_table_of_contents(
         stored_toc = book.get("table_of_contents") or {}
         base_version = stored_toc.get("version", 1)
         # What accepting this proposal would replace, so the wizard can say so.
+        stored_chapters = list(_walk_toc(stored_toc.get("chapters") or []))
         replaces_drafts = sum(
-            1
-            for item in _walk_toc(stored_toc.get("chapters") or [])
-            if str(item.get("content") or "").strip()
+            1 for item in stored_chapters if str(item.get("content") or "").strip()
         )
+        # Accepting deletes these too (#1430). None when they cannot be counted:
+        # the user has spent an AI request, so the proposal is still returned.
+        replaces_answers: Optional[int] = None
+        try:
+            replaces_answers = await count_answers_for_chapters(
+                book_id, _chapter_ids(stored_toc), book["owner_id"]
+            )
+        except Exception:
+            logger.warning("Could not count the answers a new TOC replaces", exc_info=True)
 
         return {
             "book_id": book_id,
             "toc": toc_result["toc"],
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "base_version": base_version,
+            "replaces_chapters": len(stored_chapters),
             "replaces_drafts": replaces_drafts,
+            "replaces_answers": replaces_answers,
             "chapters_count": toc_result["chapters_count"],
             "has_subchapters": toc_result["has_subchapters"],
             "success": toc_result["success"],

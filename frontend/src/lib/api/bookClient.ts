@@ -815,6 +815,8 @@ export class BookClient {
     has_subchapters: boolean;
     base_version?: number;
     replaces_drafts?: number;
+    replaces_chapters?: number;
+    replaces_answers?: number | null;
   }> {
     const response = await apiFetch(`${this.baseUrl}/books/${bookId}/generate-toc`, {
       method: 'POST',
