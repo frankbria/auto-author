@@ -159,6 +159,9 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
   const [storedChapters, setStoredChapters] = useState<Map<string, string>>(new Map());
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // The item just added, whose title takes the cursor, and the ones a save found without a title (#1428).
+  const [addedId, setAddedId] = useState<string | null>(null);
+  const [untitled, setUntitled] = useState<Set<string>>(new Set());
   // Fetch the TOC on mount and on Reload
   useEffect(() => {
     const fetchTOC = async () => {
@@ -201,8 +204,8 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
   const addNewChapter = () => {
     const newId = crypto.randomUUID();    const newChapter: Chapter = {
       id: newId,
-      title: 'New Chapter',
-      description: 'Description of the new chapter',
+      title: '',
+      description: '',
       depth: 0,
       children: [],
       status: ChapterStatus.DRAFT,
@@ -211,6 +214,7 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
     };
 
     setToc([...toc, newChapter]);
+    setAddedId(newId);
   };
 
   const addSubchapter = (parentId: string) => {
@@ -222,7 +226,7 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
         if (chapters[i].id === parentId) {
           const newId = crypto.randomUUID();          const newSubchapter: Chapter = {
             id: newId,
-            title: 'New Subchapter',
+            title: '',
             parent: parentId,
             depth: chapters[i].depth + 1,
             children: [],
@@ -232,6 +236,7 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
           };
 
           chapters[i].children.push(newSubchapter);
+          setAddedId(newId);
           return true;
         }
 
@@ -423,6 +428,12 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
 
     return newToc;
   };  const handleSaveTOC = async () => {
+    const missing = flattenTocForReordering(toc).filter((c) => !c.title.trim());
+    setUntitled(new Set(missing.map((c) => c.id)));
+    if (missing.length > 0) {
+      document.getElementById(`title-${missing[0].id}`)?.focus();
+      return;
+    }
     setIsLoading(true);
     setError('');
 
@@ -467,6 +478,9 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
     const renderChapterItem = (chapter: Chapter) => {
     const isDragging = draggedItem === chapter.id;
     const isDragOver = dragOverItem === chapter.id;
+    const kind = chapter.depth === 0 ? 'chapter' : 'subchapter';
+    const titleLabel = chapter.depth === 0 ? 'Chapter title' : 'Subchapter title';
+    const needsTitle = untitled.has(chapter.id) && !chapter.title.trim();
 
     return (
       <div
@@ -488,7 +502,13 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
         <div className="bg-muted p-3 rounded-t-lg flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2 flex-1">
             <input
+              id={`title-${chapter.id}`}
               type="text"
+              aria-label={titleLabel}
+              placeholder={titleLabel}
+              autoFocus={chapter.id === addedId}
+              aria-invalid={needsTitle || undefined}
+              aria-describedby={needsTitle ? `title-error-${chapter.id}` : undefined}
               value={chapter.title}
               onChange={(e) => updateChapter(chapter.id, 'title', e.target.value)}
               className="bg-muted border-none focus:ring-1 focus:ring-indigo-500 outline-hidden text-foreground font-medium min-w-0 flex-1"
@@ -531,6 +551,11 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
             </button>
           </div>
         </div>
+        {needsTitle && (
+          <p id={`title-error-${chapter.id}`} className="bg-muted px-3 pb-3 text-sm text-red-700 dark:text-red-400">
+            This {kind} needs a title. Add one, or delete the {kind}.
+          </p>
+        )}
         <div className="p-3 bg-card rounded-b-lg">
           <textarea
             value={chapter.description || ''}

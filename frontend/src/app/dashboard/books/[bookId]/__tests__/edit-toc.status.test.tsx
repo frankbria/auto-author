@@ -99,14 +99,15 @@ describe('Edit TOC page: editing a TOC that has in-progress chapters (#861)', ()
     fireEvent.click(screen.getAllByTitle('Add Subchapter')[0]);
     fireEvent.click(screen.getByRole('button', { name: /add chapter/i }));
     await deleteChapterAt(2, { confirm: true }); // One, its new subchapter, then Two
-    expect(screen.getByDisplayValue('New Chapter')).toBeInTheDocument();
+    fireEvent.change(screen.getAllByRole('textbox', { name: 'Chapter title' })[1], { target: { value: 'Added' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Subchapter title' }), { target: { value: 'Nested' } });
     expect(screen.queryByDisplayValue('Two')).not.toBeInTheDocument();
     expect(screen.getByText('In Progress')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /save & continue/i }));
     await waitFor(() => expect(mockBookClient.updateToc).toHaveBeenCalled());
     const saved = mockBookClient.updateToc.mock.calls[0][1] as { chapters: { title: string; subchapters: unknown[] }[] };
-    expect(saved.chapters.map((c) => c.title)).toEqual(['One renamed', 'New Chapter']);
+    expect(saved.chapters.map((c) => c.title)).toEqual(['One renamed', 'Added']);
     expect(saved.chapters[0].subchapters).toHaveLength(1);
   });
 
@@ -124,6 +125,9 @@ describe('Edit TOC page: editing a TOC that has in-progress chapters (#861)', ()
     fireEvent.click(screen.getAllByTitle('Add Subchapter')[0]);
     await deleteChapterAt(1); // One's first subchapter: added here, empty
     fireEvent.click(screen.getAllByTitle('Add Subchapter')[0]);
+    for (const title of screen.getAllByRole('textbox', { name: /title$/ })) {
+      fireEvent.change(title, { target: { value: 'Titled' } });
+    }
 
     fireEvent.click(screen.getByRole('button', { name: /save & continue/i }));
     await waitFor(() => expect(mockBookClient.updateToc).toHaveBeenCalled());

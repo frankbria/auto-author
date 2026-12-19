@@ -1,5 +1,6 @@
 import { logger } from '@/lib/logger';
 import { useState } from 'react';
+import { AddChaptersYourself } from '@/components/books/AddChaptersYourself';
 import { useRouter } from 'next/navigation';
 import { TocReadiness } from '@/types/toc';
 import { bookClient } from '@/lib/api/bookClient';
@@ -119,6 +120,9 @@ export default function NotReadyMessage({ readiness, onRetry, bookId }: NotReady
         >
           Check Again
         </button>
+      </div>
+      <div className="text-center">
+        <AddChaptersYourself bookId={bookId} />
       </div>
 
       <div className="mt-6 bg-muted/50 border border-border rounded-lg p-4">
