@@ -102,16 +102,12 @@ describe('SettingsPage billing tab', () => {
     expect(screen.queryByRole('button', { name: /save settings/i })).not.toBeInTheDocument();
   });
 
-  it('selects the Billing tab and shows a success toast for ?checkout=success', async () => {
+  it('selects the Billing tab for ?checkout=success and strips the parameter', async () => {
     setSearch('?checkout=success');
     mockProfile(loadedProfile('free'));
     render(<SettingsPage />);
 
-    await waitFor(() =>
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Checkout complete' })
-      )
-    );
+    expect(await screen.findByText(/confirming your subscription/i)).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /billing/i })).toHaveAttribute(
       'data-state',
       'active'
