@@ -28,7 +28,7 @@ from app.schemas.ai_input import (
     MAX_WRITING_STYLE_CHARS,
 )
 from app.services.ai_errors import AIInvalidRequestError
-from app.services.ai_service import ai_service, model_call_attempted
+from app.services.ai_service import ai_service, model_call_may_be_billed
 from tests.test_api.test_ai_quota_charging import _charged
 from tests.test_api.test_rate_limit_routes import _seed_toc, _small_toc
 from tests.test_services.openai_autospec import autospec_openai_client
@@ -311,7 +311,7 @@ class TestStoredTextIsBoundedOnItsWayIntoAPrompt:
 
     async def test_no_prompt_over_the_ceiling_is_sent_whatever_road_it_came_by(self, author):
         _, _, model_call = author
-        model_call_attempted.set(False)
+        model_call_may_be_billed.set(False)
 
         with pytest.raises(AIInvalidRequestError, match=str(MAX_PROMPT_CHARS)):
             await ai_service._make_openai_request(
@@ -322,7 +322,7 @@ class TestStoredTextIsBoundedOnItsWayIntoAPrompt:
             )
 
         assert not model_call.called
-        assert not model_call_attempted.get()
+        assert not model_call_may_be_billed.get()
 
     async def test_a_prompt_at_the_ceiling_is_sent(self, author):
         _, _, model_call = author

@@ -185,7 +185,7 @@ async def test_concurrent_drafts_cannot_both_take_the_last_slot(reinit_db):
             *(deps.claim_trial_draft_chapter(user, "b1", f"ch{i}") for i in range(5)),
             return_exceptions=True,
         )
-    assert sum(r is None for r in results) == 1
+    assert sum(not isinstance(r, Exception) for r in results) == 1
     assert len(await _drafted("draft-4")) == 1
 
 
