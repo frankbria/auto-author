@@ -270,6 +270,25 @@ describe('ChapterTabs', () => {
       expect(screen.queryByTestId('tab-bar')).not.toBeInTheDocument();
     });
 
+    it('stacks the picker above the writing area on phones, and keeps desktop side by side (#1381)', () => {
+      mockUseMediaQuery.mockReturnValue(true);
+      const { unmount } = render(<ChapterTabs bookId="book-1" className="h-full" />);
+      expect(screen.getByTestId('chapter-tabs-container')).toHaveClass('flex', 'flex-col');
+      expect(screen.getAllByTestId('tab-context-menu')).toHaveLength(1);
+      unmount();
+
+      mockUseMediaQuery.mockReturnValue(false);
+      render(<ChapterTabs bookId="book-1" className="h-full" />);
+      expect(screen.getByTestId('chapter-tabs-container')).toHaveClass('flex', 'h-full');
+      expect(screen.getByTestId('chapter-tabs-container')).not.toHaveClass('flex-col');
+      expect(screen.getAllByTestId('tab-context-menu')).toHaveLength(1);
+    });
+
+    it('switches to the phone layout below 768px, where the phone picker is visible', () => {
+      render(<ChapterTabs bookId="book-1" />);
+      expect(mockUseMediaQuery).toHaveBeenCalledWith('(max-width: 767px)');
+    });
+
     it('shows overflow indicators when chapters exceed 20', () => {
       const manyChapters = Array.from({ length: 21 }, (_, i) => makeChapter(`ch-${i + 1}`));
       mockUseChapterTabs.mockReturnValue({

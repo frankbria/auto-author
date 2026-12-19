@@ -16,10 +16,16 @@ import {
 import { toast } from '@/lib/toast';
 import { navigateTo } from '@/lib/navigation';
 
+/** Back from Stripe checkout: still reading the plan, or stopped without seeing Pro. */
+export type CheckoutConfirmation = 'checking' | 'unconfirmed';
+
 interface BillingSettingsFormProps {
   plan?: string;
   /** True when the user has a Stripe customer — the portal's exact backend gate. */
   hasBillingAccount?: boolean;
+  /** Set while a checkout awaits confirmation; the upgrade is not offered meanwhile. */
+  checkoutConfirmation?: CheckoutConfirmation | null;
+  onCheckAgain?: () => void;
 }
 
 const limit = (n: number | null) => (n === null ? 'unlimited' : String(n));
@@ -72,7 +78,12 @@ function freeTrialCopy(q: PlanQuotas): string {
  * Self-serves its own actions, so it doesn't go through the shared
  * preferences Save button (mirrors SecuritySettingsForm's contract).
  */
-export default function BillingSettingsForm({ plan, hasBillingAccount }: BillingSettingsFormProps) {
+export default function BillingSettingsForm({
+  plan,
+  hasBillingAccount,
+  checkoutConfirmation,
+  onCheckAgain,
+}: BillingSettingsFormProps) {
   const { startCheckout, openBillingPortal, getPlanQuotas, getRenewalDisclosure } =
     useBillingApi();
   const [quotas, setQuotas] = useState<PlanQuotas | null>(null);
@@ -165,6 +176,29 @@ export default function BillingSettingsForm({ plan, hasBillingAccount }: Billing
               Thanks for supporting Auto Author.
               {quotas && ` Your plan includes ${proIncludes(quotas.pro)}.`}
             </p>
+          </div>
+        ) : checkoutConfirmation ? (
+          <div className="space-y-3 rounded-md border p-4">
+            <div role="status" className="space-y-1">
+              <p className="font-medium">
+                {checkoutConfirmation === 'checking'
+                  ? 'Confirming your subscription…'
+                  : "We haven't received confirmation yet"}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {checkoutConfirmation === 'checking'
+                  ? 'We are waiting for Stripe to confirm it. This usually takes a few seconds, and this page updates by itself.'
+                  : "If you finished checkout, please don't pay again: confirmation can take a few minutes. If you didn't finish it, reload this page to start over."}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onCheckAgain}
+              busy={checkoutConfirmation === 'checking'}
+            >
+              {checkoutConfirmation === 'checking' ? 'Checking…' : 'Check again'}
+            </Button>
           </div>
         ) : (
           <>
