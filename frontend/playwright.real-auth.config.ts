@@ -56,7 +56,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // Only what browsers do differently: Firefox has an undo of its own, as Chromium does (#1441).
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testMatch: 'undo-keeps-chapter.spec.ts' },
+  ],
   webServer: [
     {
       command: `mkdir -p "${path.dirname(BACKEND_LOG)}" && uv run uvicorn app.main:app --host 127.0.0.1 --port 8001 > "${BACKEND_LOG}" 2>&1`,
