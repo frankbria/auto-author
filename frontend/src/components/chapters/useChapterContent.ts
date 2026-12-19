@@ -32,6 +32,7 @@ import {
   SeenChapters,
   readHasBackup,
 } from './chapterContentSave';
+import { loadChapterText } from './loadChapterText';
 
 // Storage raises no event for writes in the same tab: the writers here re-render.
 export const subscribeToNothing = () => () => {};
@@ -249,7 +250,7 @@ export function useChapterContent({
   useEffect(() => {
     if (!editor || loaded?.key !== backupKey) return;
     // Loading is not an edit: no update event, so nothing is marked unsaved (#831).
-    editor.commands.setContent(loaded.content, { emitUpdate: false });
+    loadChapterText(editor, loaded.content, { emitUpdate: false });
     seenRef.current.set(loaded.key, { lastModified: loaded.lastModified, content: loaded.content });
     unsavedRef.current = null;
     ownBackups.current.delete(backupKey);
@@ -363,7 +364,7 @@ export function useChapterContent({
   // Update content if initialContent changes
   useEffect(() => {
     if (editor && initialContent && editor.getHTML() !== initialContent) {
-      editor.commands.setContent(initialContent, { emitUpdate: false });
+      loadChapterText(editor, initialContent, { emitUpdate: false });
       unsavedRef.current = null;
       // Synchronising an external system (#584): the TipTap editor is imperative,
       // and whether it needs new content is only knowable by reading it. The saved
@@ -438,7 +439,7 @@ export function useChapterContent({
     // The conflict-time backup is older text the dropped copy already holds.
     localStorage.removeItem(backupKey);
     noteBackupWrite();
-    editor.commands.setContent(conflict.currentContent);
+    loadChapterText(editor, conflict.currentContent);
     unsavedRef.current = null;
     setLastAutoSavedContent(conflict.currentContent);
     setAutoSavePending(false);
@@ -560,7 +561,7 @@ export function useChapterContent({
       }
       setOlderBackup(null);
       try {
-        editor.commands.setContent(backup.content);
+        loadChapterText(editor, backup.content);
         if (backup.hasNewDraft) noteDraftUsed(bookId, chapterId, backup.content);
         setAutoSavePending(true); // Trigger auto-save of recovered content
         setHasUnsavedChanges(true);
