@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useTheme } from 'next-themes';
 import { useEffect, useRef, useState } from 'react';
 
-import BillingSettingsForm from '@/components/settings/BillingSettingsForm';
+import BillingSettingsForm, { type CheckoutConfirmation } from '@/components/settings/BillingSettingsForm';
 import ExportSettingsForm from '@/components/settings/ExportSettingsForm';
 import NotificationSettingsForm from '@/components/settings/NotificationSettingsForm';
 import SecuritySettingsForm from '@/components/settings/SecuritySettingsForm';
@@ -20,6 +20,11 @@ import { toast } from '@/lib/toast';
 
 // Keep in sync with the TabsTrigger values rendered below.
 const SETTINGS_TABS = ['writing', 'export', 'notifications', 'billing', 'security'];
+
+// After checkout, how often and for how long the plan is read again. GET /users/me
+// allows 20 reads a minute, and this stays well inside that.
+const CONFIRM_EVERY_MS = 5_000;
+const CONFIRM_FOR_MS = 60_000;
 
 export default function SettingsPage() {
   const { getUserProfile, updateUserProfile } = useProfileApi();
@@ -50,6 +55,8 @@ export default function SettingsPage() {
   const [plan, setPlan] = useState<string | undefined>(undefined);
   // Stripe customer linkage (#222) — gates the billing-portal button exactly like the backend.
   const [hasBillingAccount, setHasBillingAccount] = useState(false);
+  // Set on the way back from Stripe checkout, until the plan is Pro.
+  const [checkoutConfirmation, setCheckoutConfirmation] = useState<CheckoutConfirmation | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -77,8 +84,47 @@ export default function SettingsPage() {
     };
   }, [getUserProfile, loadAttempt]);
 
-  // Land back from Stripe checkout (issue #221) on the Billing tab with a status toast,
-  // then strip the query param so a refresh can't re-toast. Also honor ?tab= deep links
+  // The redirect back from Stripe proves nothing (anyone can open that URL): only the
+  // webhook changes the plan. So read the plan again until it is Pro or the time is up.
+  // Only the billing fields are taken, so edits on the other tabs are left alone.
+  useEffect(() => {
+    if (checkoutConfirmation !== 'checking' || loadState === 'loading') return;
+    let active = true;
+    let next: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      active = false;
+      clearTimeout(next);
+      clearTimeout(deadline);
+    };
+    // Its own timer, not a count of reads: a read that never answers must not
+    // leave the page confirming forever.
+    const deadline = setTimeout(() => {
+      stop();
+      setCheckoutConfirmation('unconfirmed');
+    }, CONFIRM_FOR_MS);
+    const check = async () => {
+      const profile = await getUserProfile().catch(() => null);
+      if (!active) return;
+      if (profile?.plan !== 'pro') {
+        next = setTimeout(check, CONFIRM_EVERY_MS);
+        return;
+      }
+      stop();
+      setPlan(profile.plan);
+      setHasBillingAccount(Boolean(profile.stripe_customer_id));
+      setCheckoutConfirmation(null);
+      toast({
+        title: "You're on Pro",
+        description: 'Your subscription is confirmed.',
+        variant: 'success',
+      });
+    };
+    void check();
+    return stop;
+  }, [checkoutConfirmation, getUserProfile, loadState]);
+
+  // Land back from Stripe checkout (issue #221) on the Billing tab with its status,
+  // then strip the query param so a refresh can't repeat it. Also honor ?tab= deep links
   // (issue #222) — window.location.search instead of useSearchParams keeps the page out
   // of a Suspense boundary; the param is benign so it stays in the URL.
   useEffect(() => {
@@ -102,11 +148,7 @@ export default function SettingsPage() {
       setActiveTab(landingTab);
     }
     if (checkout === 'success') {
-      toast({
-        title: 'Checkout complete',
-        description: 'Payment received — your plan will update shortly once Stripe confirms it.',
-        variant: 'success',
-      });
+      setCheckoutConfirmation('checking');
     } else if (checkout === 'cancel') {
       toast({
         title: 'Checkout canceled',
@@ -209,7 +251,12 @@ export default function SettingsPage() {
               />
             </TabsContent>
             <TabsContent value="billing">
-              <BillingSettingsForm plan={plan} hasBillingAccount={hasBillingAccount} />
+              <BillingSettingsForm
+                plan={plan}
+                hasBillingAccount={hasBillingAccount}
+                checkoutConfirmation={checkoutConfirmation}
+                onCheckAgain={() => setCheckoutConfirmation('checking')}
+              />
             </TabsContent>
           </>
         )}

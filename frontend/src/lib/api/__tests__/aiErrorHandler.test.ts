@@ -4,6 +4,7 @@
 
 import { handleAIServiceError, createRetryHandler } from '../aiErrorHandler';
 import * as ErrorNotification from '@/components/errors/ErrorNotification';
+import { ErrorType } from '@/lib/errors';
 
 // Mock the error notification module
 jest.mock('@/components/errors/ErrorNotification', () => ({
@@ -242,6 +243,23 @@ describe('aiErrorHandler', () => {
       expect(ErrorNotification.showErrorNotification).toHaveBeenCalledWith(
         expect.objectContaining({ message: title, details: 'You have used your allowance.', retryable: false }),
         expect.not.objectContaining({ onRetry })
+      );
+    });
+
+    // Only the trial is over for good: a day or month allowance comes back, so
+    // those keep the plain notice.
+    it.each([
+      ['trial', 'You have used your allowance.', ErrorType.ENTITLEMENT],
+      [undefined, "AI usage limit reached (30 AI generations in the free trial). The free trial doesn't reset.", ErrorType.ENTITLEMENT],
+      ['day', 'You have used your allowance.', ErrorType.PERMANENT],
+      ['month', 'You have used your allowance.', ErrorType.PERMANENT],
+      [undefined, 'AI usage limit reached (50 generations per day on the pro plan).', ErrorType.PERMANENT],
+    ])('links to billing only when the free trial is used up (%s, %s)', async (quotaPeriod, message, type) => {
+      await handleAIServiceError(Object.assign(new Error(message), { statusCode: 429, quotaPeriod }));
+
+      expect(ErrorNotification.showErrorNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ type, details: message, retryable: false }),
+        expect.any(Object)
       );
     });
 

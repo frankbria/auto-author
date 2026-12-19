@@ -1,0 +1,111 @@
+import { createHmac } from 'crypto';
+import { expect, test, type Page } from '@playwright/test';
+import { MongoClient } from 'mongodb';
+import {
+  API,
+  DATABASE,
+  MONGO,
+  STRIPE_TEST_PRICE_ID,
+  STRIPE_TEST_WEBHOOK_SECRET,
+} from '../../../playwright.real-auth.config';
+import { SAME_ORIGIN, signUpAndVerify } from './helpers';
+
+/**
+ * The two places a trial user becomes a Pro user, against the real backend and
+ * database: the notice when the trial runs out, and the return from checkout.
+ *
+ * Stripe is never called. The subscription event is built here and signed with
+ * the test server's own webhook secret, so the backend verifies and applies it
+ * as it would Stripe's; the hosted checkout page itself is not covered.
+ */
+
+let mongo: MongoClient;
+test.beforeAll(async () => {
+  mongo = await new MongoClient(MONGO).connect();
+});
+test.afterAll(async () => {
+  await mongo.close();
+});
+const db = () => mongo.db(DATABASE);
+const userId = async (email: string) => String((await db().collection('users').findOne({ email }))?._id);
+
+async function deliverActiveSubscription(page: Page, authId: string) {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = JSON.stringify({
+    id: `evt_${authId}`,
+    object: 'event',
+    type: 'customer.subscription.created',
+    created: now,
+    data: {
+      object: {
+        id: `sub_${authId}`,
+        object: 'subscription',
+        customer: `cus_${authId}`,
+        status: 'active',
+        metadata: { auth_id: authId },
+        items: { data: [{ price: { id: STRIPE_TEST_PRICE_ID } }] },
+      },
+    },
+  });
+  const signature = createHmac('sha256', STRIPE_TEST_WEBHOOK_SECRET).update(`${now}.${payload}`).digest('hex');
+  const response = await page.request.post(`${API}/webhooks/stripe`, {
+    headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${now},v1=${signature}` },
+    data: payload,
+  });
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toEqual({ status: 'processed', plan: 'pro' });
+}
+
+test('the page back from checkout becomes Pro by itself when the webhook arrives', async ({ page }) => {
+  const email = `checkout-return-${Date.now()}@example.com`;
+  await signUpAndVerify(page, email);
+
+  await page.goto('/dashboard/settings?checkout=success');
+  await expect(page.getByRole('status').filter({ hasText: 'Confirming your subscription' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upgrade to Pro' })).toHaveCount(0);
+  // The redirect alone changed nothing.
+  expect((await db().collection('users').findOne({ email }))?.plan ?? 'free').toBe('free');
+
+  await deliverActiveSubscription(page, await userId(email));
+
+  await expect(page.getByText("You're on the Pro plan")).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Manage billing' })).toBeVisible();
+});
+
+test('running out of the trial in a chapter offers the way to billing', async ({ page }) => {
+  const email = `trial-used-up-${Date.now()}@example.com`;
+  await signUpAndVerify(page, email);
+
+  const created = await page.request.post(`${API}/books/`, {
+    headers: SAME_ORIGIN,
+    data: { title: 'Trial used up' },
+  });
+  expect(created.status()).toBe(201);
+  const { id: book } = await created.json();
+  const saved = await page.request.put(`${API}/books/${book}/toc`, {
+    headers: SAME_ORIGIN,
+    data: {
+      toc: {
+        chapters: [{ id: 'ch-1', title: 'One', description: '', level: 1, order: 1, subchapters: [] }],
+      },
+    },
+  });
+  expect(saved.status()).toBe(200);
+  const chapter = (await saved.json()).toc.chapters[0].id;
+
+  // All 30 spent, so the next request is refused before any model is called.
+  const id = await userId(email);
+  await db()
+    .collection<{ _id: string; user_id: string; count: number }>('usage_counters')
+    .insertOne({ _id: `${id}:trial:total`, user_id: id, count: 30 });
+
+  await page.goto(`/dashboard/books/${book}?chapter=${chapter}`);
+  await page.getByRole('tab', { name: /Interview Questions/i }).click();
+  await page.getByRole('button', { name: /generate.*questions/i }).first().click();
+
+  const notice = page.locator('[data-sonner-toast]').filter({ hasText: 'Free trial used up' });
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', { name: 'Upgrade' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/settings\?tab=billing/);
+  await expect(page.getByRole('tab', { name: 'Billing' })).toHaveAttribute('aria-selected', 'true');
+});
