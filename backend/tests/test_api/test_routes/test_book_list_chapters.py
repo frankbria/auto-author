@@ -66,7 +66,11 @@ async def test_saved_writing_reaches_the_list(auth_client_factory, test_book):
     {},
     {"chapters": None},
     {"chapters": [{"id": None, "title": None, "status": "unheard-of", "word_count": None, "subchapters": None}]},
-], ids=["no contents", "empty", "null chapters", "damaged chapter"])
+    {"chapters": [{"id": "ch1", "title": "One", "status": ["draft"], "word_count": "many", "subchapters": "none"}]},
+    {"chapters": ["not a chapter"]},
+    "not a table of contents",
+], ids=["no contents", "empty", "null chapters", "nulls in a chapter", "wrong types in a chapter",
+        "chapter not an object", "contents not an object"])
 async def test_a_damaged_contents_never_hides_the_library(auth_client_factory, test_book, toc):
     api = await auth_client_factory()
     book_id = await _with_toc(api, test_book, toc)

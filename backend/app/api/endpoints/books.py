@@ -100,19 +100,22 @@ def _chapter_items(toc: Optional[Dict]) -> List[Dict]:
     items = []
 
     def add(chapters, level):
-        for chapter in chapters or []:
+        for chapter in chapters if isinstance(chapters, list) else []:
+            if not isinstance(chapter, dict):
+                continue
             status_ = chapter.get("status")
+            words = chapter.get("word_count")
             items.append({
                 "id": str(chapter.get("id") or ""),
                 "title": str(chapter.get("title") or ""),
                 "level": level,
                 "order": len(items) + 1,
-                "status": status_ if status_ in statuses else ChapterStatus.DRAFT.value,
-                "word_count": chapter.get("word_count") or 0,
+                "status": status_ if isinstance(status_, str) and status_ in statuses else ChapterStatus.DRAFT.value,
+                "word_count": words if isinstance(words, int) else 0,
             })
             add(chapter.get("subchapters"), level + 1)
 
-    add((toc or {}).get("chapters"), 1)
+    add(toc.get("chapters") if isinstance(toc, dict) else None, 1)
     return items
 
 
