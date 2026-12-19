@@ -1,4 +1,4 @@
-import { createEvent, fireEvent, screen } from '@testing-library/react';
+import { createEvent, fireEvent, screen, within } from '@testing-library/react';
 
 /**
  * Dragging on the outline page, for jsdom, which has no layout and drops an
@@ -16,6 +16,8 @@ export function layOutRows() {
 
 const rowOf = (title: string) => screen.getByDisplayValue(title).closest<HTMLElement>('[data-chapter-row]')!;
 
+const handleOf = (title: string) => within(rowOf(title)).getByTitle('Drag to reorder');
+
 const at = (kind: 'dragOver' | 'drop', row: HTMLElement, clientY: number) => {
   const event = createEvent[kind](row);
   Object.defineProperty(event, 'clientY', { value: clientY });
@@ -24,12 +26,15 @@ const at = (kind: 'dragOver' | 'drop', row: HTMLElement, clientY: number) => {
 
 const PLACES = { 'upper half': 10, 'lower half': 70, 'gap below': 90 };
 
+/** The picture the browser was told to show while dragging. */
+export const setDragImage = jest.fn();
+
 export function dragOver(dragged: string, target: string, place: keyof typeof PLACES) {
-  fireEvent.dragStart(rowOf(dragged));
+  fireEvent.dragStart(handleOf(dragged), { dataTransfer: { setDragImage } });
   const row = rowOf(target);
   const y = rows().indexOf(row) * 100 + PLACES[place];
   at('dragOver', row, y);
-  return { release: () => at('drop', row, y), cancel: () => fireEvent.dragEnd(rowOf(dragged)) };
+  return { release: () => at('drop', row, y), cancel: () => fireEvent.dragEnd(handleOf(dragged)) };
 }
 
 export const dragTo = (...args: Parameters<typeof dragOver>) => dragOver(...args).release();

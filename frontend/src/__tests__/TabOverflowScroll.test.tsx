@@ -37,7 +37,7 @@ describe('Tab Overflow and Scrolling', () => {
     const { chapters, tabOrder } = generateChaptersFixture(20);
 
     render(
-      <TabBar
+      <TabBar bookId="book-1"
         chapters={chapters}
         activeChapterId="ch-1"
         tabOrder={tabOrder}
@@ -80,7 +80,7 @@ describe('Tab Overflow and Scrolling', () => {
     }) as any;
 
     render(
-      <TabBar
+      <TabBar bookId="book-1"
         chapters={chapters}
         activeChapterId="ch-1"
         tabOrder={tabOrder}
@@ -192,7 +192,7 @@ describe('Tab Overflow and Scrolling', () => {
     }) as any;
 
     render(
-      <TabBar
+      <TabBar bookId="book-1"
         chapters={chapters}
         activeChapterId="ch-15" // Tab that would be offscreen
         tabOrder={tabOrder}
@@ -223,7 +223,7 @@ describe('Tab Overflow and Scrolling', () => {
     const { chapters, tabOrder } = generateChaptersFixture(20);
 
     render(
-      <TabBar
+      <TabBar bookId="book-1"
         chapters={chapters}
         activeChapterId="ch-1"
         tabOrder={tabOrder}

@@ -123,7 +123,7 @@ export const ChapterTab = forwardRef<HTMLDivElement, ChapterTabProps>(
             aria-label={`Open chapter ${chapter.title}`}
             aria-selected={isActive}
             className={cn(
-              "group relative flex items-center gap-2 cursor-pointer transition-colors focus:outline-hidden focus:ring-2 focus:ring-primary focus:ring-offset-2",
+              "group relative flex select-none items-center gap-2 cursor-pointer transition-colors focus:outline-hidden focus:ring-2 focus:ring-primary focus:ring-offset-2",
               orientation === 'horizontal'
                 ? "px-3 py-2 border-r min-w-0 max-w-[200px]"
                 : "px-3 py-3 w-full min-h-[48px]",

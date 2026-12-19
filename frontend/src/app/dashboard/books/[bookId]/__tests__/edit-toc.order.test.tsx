@@ -4,12 +4,12 @@
  * one place down or to the end, and nothing but a mouse could move it.
  */
 import React, { Suspense } from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSession } from '@/lib/auth-client';
 import { bookClient } from '@/lib/api/bookClient';
 import EditTOCPage from '../edit-toc/page';
-import { dragOver, dragTo, layOutRows } from '@/__tests__/helpers/outlineDrag';
+import { dragOver, dragTo, layOutRows, setDragImage } from '@/__tests__/helpers/outlineDrag';
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/lib/auth-client');
@@ -85,6 +85,14 @@ describe('dragging', () => {
     await open(item('A'), item('B', [item('b1')]));
     dragTo('A', 'b1', 'gap below');
     expect(shown()).toEqual(['B', '-b1', 'A']);
+  });
+
+  it('starts at the handle only, and shows the whole row', async () => {
+    await open(item('A'), item('B'));
+    const row = screen.getByDisplayValue('A').closest('[data-chapter-row]')!;
+    expect([...row.parentElement!.querySelectorAll('[draggable="true"]')].map((e) => e.getAttribute('title'))).toEqual(['Drag to reorder']);
+    dragOver('A', 'B', 'lower half');
+    expect(setDragImage).toHaveBeenCalledWith(row, expect.any(Number), expect.any(Number));
   });
 
   it('moves a subchapter below another', async () => {
@@ -163,5 +171,112 @@ describe('Move up and Move down', () => {
     await user.click(button('Move untitled chapter up'));
     expect(shown()).toEqual(['', 'A']);
     expect(screen.getByText('Untitled, chapter 1 of 2')).toHaveAttribute('role', 'status');
+  });
+});
+
+describe('the outline on the chapter that moved', () => {
+  const outlined = () => [...document.querySelectorAll('[data-just-moved]')].map((e) => e.querySelector('input')!.value);
+
+  it('is on one chapter at a time, for 1.5 seconds after its last move', async () => {
+    await open(item('A'), item('B'), item('C'));
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Move A down' }));
+      act(() => jest.advanceTimersByTime(1000));
+      fireEvent.click(screen.getByRole('button', { name: 'Move A down' }));
+      act(() => jest.advanceTimersByTime(1000));
+      expect(outlined()).toEqual(['A']);
+      fireEvent.click(screen.getByRole('button', { name: 'Move C up' }));
+      expect(outlined()).toEqual(['C']);
+      act(() => jest.advanceTimersByTime(1500));
+      expect(outlined()).toEqual([]);
+      dragTo('A', 'B', 'upper half');
+      expect(outlined()).toEqual(['A']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe('pressing Move again in the same spot (#1439)', () => {
+  /**
+   * A page 1000 tall above and around the outline, in a window 800 tall: rows
+   * are 100 apart, and the spacers push or extend it as they would for real.
+   */
+  function layOutPage(scrollY: number, contentHeight: number) {
+    const spacers = () => [...document.querySelectorAll<HTMLElement>('[aria-hidden="true"]')].filter((e) => e.tagName === 'DIV' && !e.className);
+    const height = (e?: HTMLElement) => parseFloat(e?.style.height || '0');
+    const page = { scrollY };
+    const full = () => Math.max(800, contentHeight + height(spacers()[0]) + height(spacers()[1]));
+    jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return height(this); });
+    jest.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800);
+    jest.spyOn(document.documentElement, 'scrollHeight', 'get').mockImplementation(full);
+    Object.defineProperty(window, 'scrollY', { configurable: true, get: () => page.scrollY });
+    window.scrollBy = ((to: ScrollToOptions) => { page.scrollY = Math.min(full() - 800, Math.max(0, page.scrollY + to.top!)); }) as never;
+    (HTMLElement.prototype.getBoundingClientRect as jest.Mock).mockImplementation(function (this: HTMLElement) {
+      const row = [...document.querySelectorAll('[data-chapter-row]')].indexOf(this.closest('[data-chapter-row]')!);
+      return { top: 300 + height(spacers()[0]) + row * 100 - page.scrollY } as DOMRect;
+    });
+    return { page, space: () => spacers().map(height) };
+  }
+  afterEach(() => {
+    jest.restoreAllMocks();
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+  });
+  const top = (name: string) => screen.getByRole('button', { name }).getBoundingClientRect().top;
+
+  it('scrolls the page where it can, and adds no space', async () => {
+    await open(...['A', 'B', 'C', 'D'].map((id) => item(id)));
+    const { page, space } = layOutPage(200, 2000);
+    const before = top('Move B down');
+    fireEvent.click(screen.getByRole('button', { name: 'Move B down' }), { detail: 1 });
+    expect([top('Move B down'), page.scrollY, space()]).toEqual([before, 300, [0, 0]]);
+    fireEvent.click(screen.getByRole('button', { name: 'Move B up' }), { detail: 1 });
+    expect([top('Move B down'), page.scrollY, space()]).toEqual([before, 200, [0, 0]]);
+  });
+
+  it('makes room on a page too short to scroll, and takes it away out of sight', async () => {
+    await open(item('A'), item('B'), item('C'));
+    const { page, space } = layOutPage(0, 700);
+    const down = top('Move A down');
+    for (let press = 0; press < 3; press++) {
+      fireEvent.click(screen.getByRole('button', { name: 'Move A down' }), { detail: 1 });
+      expect(top('Move A down')).toBe(down);
+    }
+    expect(shown()).toEqual(['B', 'C', 'A']);
+    // The 100 the page was short of the window, and the 200 A moved.
+    expect([page.scrollY, space()]).toEqual([200, [0, 300]]);
+
+    // Back up past where it started: the scrolling goes first, then space above.
+    fireEvent.click(screen.getByRole('button', { name: 'Move A up' }), { detail: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Move C up' }), { detail: 1 });
+    const c = top('Move C up');
+    expect(space()[1]).toBeLessThan(300);
+
+    window.scrollBy({ top: 60 });
+    const scrolled = top('Move C up');
+    fireEvent(window, new Event('scrollend'));
+    expect(top('Move C up')).toBe(scrolled);
+    expect(c - scrolled).toBeGreaterThanOrEqual(0);
+  });
+
+  it('opens space above for a chapter moved to the top', async () => {
+    await open(item('A'), item('B'), item('C'));
+    const { page, space } = layOutPage(0, 2000);
+    const up = top('Move C up');
+    for (let press = 0; press < 3; press++) fireEvent.click(screen.getByRole('button', { name: 'Move C up' }), { detail: 1 });
+    expect([shown(), top('Move C up'), space()]).toEqual([['C', 'A', 'B'], up, [200, 0]]);
+
+    window.scrollBy({ top: 150 });
+    fireEvent(window, new Event('scrollend'));
+    expect([top('Move C up'), space(), page.scrollY]).toEqual([up - 150, [50, 0], 0]);
+  });
+
+  it('leaves the page alone for the keyboard, which the focus already follows', async () => {
+    await open(item('A'), item('B'));
+    const { space } = layOutPage(0, 700);
+    const scroll = jest.spyOn(Element.prototype, 'scrollIntoView');
+    fireEvent.click(screen.getByRole('button', { name: 'Move A down' }), { detail: 0 });
+    expect([space(), scroll.mock.calls]).toEqual([[0, 0], [[{ block: 'nearest', behavior: 'instant' }]]]);
   });
 });

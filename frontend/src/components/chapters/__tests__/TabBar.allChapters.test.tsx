@@ -11,7 +11,7 @@ const chapter = (id: string) => ({
 
 function setup(onTabSelect = jest.fn()) {
   render(
-    <TabBar
+    <TabBar bookId="book-1"
       chapters={[chapter('c1'), chapter('c2'), chapter('c3')]}
       activeChapterId="c1"
       tabOrder={['c1', 'c3']}

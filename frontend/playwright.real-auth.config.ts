@@ -58,8 +58,12 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    // Only what browsers do differently: Firefox has an undo of its own, as Chromium does (#1441).
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testMatch: 'undo-keeps-chapter.spec.ts' },
+    // Only what browsers do differently: selecting text near something draggable (#1439), and undo (#1441).
+    {
+      name: 'firefox',
+      use: { ...devices['Desktop Firefox'] },
+      testMatch: ['outline-by-mouse.spec.ts', 'undo-keeps-chapter.spec.ts'],
+    },
   ],
   webServer: [
     {

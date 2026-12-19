@@ -73,15 +73,44 @@ export const isChapterConflict = (err: unknown): err is ChapterSaveConflict =>
 export const isChapterTooLarge = (err: unknown) =>
   (err as { statusCode?: unknown } | null)?.statusCode === 413;
 
+// Saves still on their way, by book.
+const underway = new Map<string, Set<Promise<unknown>>>();
+function track<T>(bookId: string, save: Promise<T>): Promise<T> {
+  const saves = underway.get(bookId) ?? new Set();
+  underway.set(bookId, saves.add(save));
+  const done = () => void saves.delete(save);
+  save.then(done, done);
+  return save;
+}
+
+/**
+ * Settles once the book's chapter saves have, or after 10 seconds. Saving a
+ * chapter also changes the outline's version (its word counts), so an outline
+ * read during the save made on leaving the editor would already be out of date,
+ * and the writer's own save of it refused (#1440).
+ */
+export async function chapterSavesSettled(bookId: string): Promise<void> {
+  const saves = underway.get(bookId);
+  if (!saves?.size) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const longEnough = new Promise((resolve) => { timer = setTimeout(resolve, 10_000); });
+  await Promise.race([Promise.allSettled(saves), longEnough]);
+  clearTimeout(timer);
+}
+
 /**
  * Saves an edit on the token last seen for its chapter, and records the token
  * the save returns before resolving, so a save queued behind this one sends it.
  */
-export async function saveChapterEdit(
+export function saveChapterEdit(
   edit: PendingChapterEdit,
   seen: SeenChapters,
   options: { keepalive?: boolean } = {}
 ) {
+  return track(edit.bookId, sendChapterEdit(edit, seen, options));
+}
+
+async function sendChapterEdit(edit: PendingChapterEdit, seen: SeenChapters, options: { keepalive?: boolean }) {
   const key = chapterBackupKey(edit.bookId, edit.chapterId);
   const known = seen.get(key);
   // Read now: a draft used while this save is on its way isn't in it.
@@ -217,11 +246,20 @@ export function backupChapterContent(
 /** Saved; not saved but backed up in this browser; or not saved and not kept anywhere. */
 export type FlushOutcome = 'saved' | 'kept' | 'lost';
 
-export async function flushChapterContent(
+export function flushChapterContent(
   edit: PendingChapterEdit,
   seen: SeenChapters,
   inFlightSave: Promise<unknown> | null = null,
   startedIn: number = signOutCount()
+): Promise<FlushOutcome> {
+  return track(edit.bookId, saveOnLeaving(edit, seen, inFlightSave, startedIn));
+}
+
+async function saveOnLeaving(
+  edit: PendingChapterEdit,
+  seen: SeenChapters,
+  inFlightSave: Promise<unknown> | null,
+  startedIn: number
 ): Promise<FlushOutcome> {
   if (signOutCount() !== startedIn) return 'lost';
   await inFlightSave?.catch(() => {});

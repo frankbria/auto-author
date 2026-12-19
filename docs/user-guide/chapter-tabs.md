@@ -36,7 +36,7 @@ These are the only tab shortcuts. Shortcuts such as Ctrl+Tab, Ctrl+W or Ctrl+Shi
 | Problem | Likely cause | What to do |
 |---------|--------------|------------|
 | Tabs are not restored on the next visit | The saved tab state could not be stored (browser storage blocked or cleared, or you are signed out) | Make sure you are signed in and the site may use local storage. Tab state is saved to your browser and to your account about a second after each change; the newer copy wins |
-| The tabs are not in the order you dragged them into earlier | Tabs could once be dragged into an order of their own, which exports did not use. They now follow the table of contents | Click "Edit TOC", move the chapters there and click "Save & Continue" |
+| The tabs are not in the order you dragged them into earlier | Tabs could once be dragged into an order of their own, which exports did not use. They now follow the table of contents | Click "Change order" at the top of the chapter list (on a phone, under "Chapter Options"), move the chapters there and click "Save & Continue" |
 | A deleted chapter still has a tab, or a new chapter has none | The tabs were out of date | Reload the page. Saved tabs for chapters that no longer exist are dropped, and new chapters appear where they are in the table of contents |
 | "Error loading chapters" with a Retry button | The chapter list could not be loaded | Click Retry. If it keeps failing, check the network connection and that you are still signed in |
 | Ctrl+number does nothing | There is no tab at that position in the tab bar | Click the tab instead |
