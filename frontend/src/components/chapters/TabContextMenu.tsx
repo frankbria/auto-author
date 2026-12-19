@@ -5,6 +5,10 @@ import { Button } from '@/components/ui/button';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { MoreVerticalIcon, Edit01Icon, Delete02Icon, Copy01Icon, ViewIcon } from '@hugeicons/core-free-icons';
 import { ChapterStatus } from '@/types/chapter-tabs';
+import { cn } from '@/lib/utils';
+
+// max-md:min-h-11 is the 44px touch target the shared Button has on phones; these rows are plain buttons.
+const ACTION = 'flex w-full items-center rounded-sm px-2 py-1.5 text-sm max-md:min-h-11';
 
 interface TabContextMenuProps {
   chapterId?: string;
@@ -64,7 +68,7 @@ export default function TabContextMenu({
           <div className="absolute right-0 top-full z-20 mt-1 w-48 rounded-md border border-border bg-popover text-popover-foreground p-1 shadow-md">
             {onPreview && (
               <button
-                className="flex w-full items-center rounded-sm px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+                className={cn(ACTION, 'hover:bg-accent hover:text-accent-foreground')}
                 onClick={() => handleAction(() => onPreview(chapterId))}
               >
                 <HugeiconsIcon icon={ViewIcon} size={16} className="mr-2" />
@@ -74,7 +78,7 @@ export default function TabContextMenu({
 
             {onEdit && (
               <button
-                className="flex w-full items-center rounded-sm px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+                className={cn(ACTION, 'hover:bg-accent hover:text-accent-foreground')}
                 onClick={() => handleAction(() => onEdit(chapterId))}
               >
                 <HugeiconsIcon icon={Edit01Icon} size={16} className="mr-2" />
@@ -84,7 +88,7 @@ export default function TabContextMenu({
 
             {onDuplicate && (
               <button
-                className="flex w-full items-center rounded-sm px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+                className={cn(ACTION, 'hover:bg-accent hover:text-accent-foreground')}
                 onClick={() => handleAction(() => onDuplicate(chapterId))}
               >
                 <HugeiconsIcon icon={Copy01Icon} size={16} className="mr-2" />
@@ -95,25 +99,25 @@ export default function TabContextMenu({
             <div className="my-1 h-px bg-border" />
 
             <button
-              className="flex w-full items-center rounded-sm px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+              className={cn(ACTION, 'hover:bg-accent hover:text-accent-foreground')}
               onClick={() => handleStatusUpdate(ChapterStatus.DRAFT)}
             >
               Mark as Draft
             </button>
             <button
-              className="flex w-full items-center rounded-sm px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+              className={cn(ACTION, 'hover:bg-accent hover:text-accent-foreground')}
               onClick={() => handleStatusUpdate(ChapterStatus.IN_PROGRESS)}
             >
               Mark as In Progress
             </button>
             <button
-              className="flex w-full items-center rounded-sm px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+              className={cn(ACTION, 'hover:bg-accent hover:text-accent-foreground')}
               onClick={() => handleStatusUpdate(ChapterStatus.COMPLETED)}
             >
               Mark as Completed
             </button>
             <button
-              className="flex w-full items-center rounded-sm px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+              className={cn(ACTION, 'hover:bg-accent hover:text-accent-foreground')}
               onClick={() => handleStatusUpdate(ChapterStatus.PUBLISHED)}
             >
               Mark as Published
@@ -123,7 +127,7 @@ export default function TabContextMenu({
 
             {onDelete && (
               <button
-                className="flex w-full items-center rounded-sm px-2 py-1.5 text-sm text-destructive hover:bg-destructive-surface hover:text-destructive-foreground"
+                className={cn(ACTION, 'text-destructive hover:bg-destructive-surface hover:text-destructive-foreground')}
                 onClick={() => handleAction(() => onDelete(chapterId))}
               >
                 <HugeiconsIcon icon={Delete02Icon} size={16} className="mr-2" />

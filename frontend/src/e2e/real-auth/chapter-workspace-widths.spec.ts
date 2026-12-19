@@ -17,6 +17,12 @@ const SECOND = 'Scope Only the Work That Informs It';
 const USABLE_WIDTH = 240;
 /** The editor's own minimum height. */
 const USABLE_HEIGHT = 500;
+/** The project's touch target on phones; see components/ui/button.tsx. */
+const TOUCH_TARGET = 44;
+const WIDTHS = [360, 390, 412, 600, 767, 768, 1024, 1440];
+const PHONE_WIDTHS = WIDTHS.filter((w) => w < 768);
+const MENU_ACTIONS = ['Edit', 'Mark as Draft', 'Mark as In Progress', 'Mark as Completed', 'Mark as Published', 'Delete'];
+const spare = (width: number) => `Spare chapter ${width}`;
 
 test.use({ hasTouch: true });
 
@@ -48,6 +54,76 @@ async function swipeLeft(page: Page) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
+/** Opens Chapter options and taps one action. */
+async function tapMenuAction(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Chapter options', exact: true }).tap();
+  await page.getByRole('button', { name, exact: true }).tap();
+  await expect(page.getByRole('button', { name, exact: true })).toBeHidden();
+}
+
+test('every chapter option is a 44px target and works on phones', async ({ page }, testInfo) => {
+  test.setTimeout(480_000);
+  await signUpAndVerify(page, `workspace-menu-${Date.now()}@example.com`);
+  const created = await page.request.post(`${API}/books/`, { data: { title: 'The Decision Brief' } });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  const chapters = [chapter('ch1', FIRST, 1), ...PHONE_WIDTHS.map((w, i) => chapter(`spare${w}`, spare(w), i + 2))];
+  const outline = await page.request.put(`${API}/books/${id}/toc`, {
+    data: { toc: { chapters, total_chapters: chapters.length } },
+  });
+  expect(outline.status()).toBe(200);
+
+  for (const width of PHONE_WIDTHS) {
+    await test.step(`${width}px`, async () => {
+      await page.setViewportSize({ width, height: 840 });
+      await page.goto(`/dashboard/books/${id}`);
+      await expect(tab(page, 'Chapter Editor')).toBeVisible();
+      await selectChapter(page, width, FIRST);
+      await expect(editor(page)).toBeVisible();
+
+      const trigger = page.getByRole('button', { name: 'Chapter options', exact: true });
+      await trigger.tap();
+      const sizes: string[] = [];
+      for (const name of MENU_ACTIONS) {
+        const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+        sizes.push(`${name} ${Math.round(box.width)}x${Math.round(box.height)}`);
+        expect.soft(box.height, `${name} height at ${width}px`).toBeGreaterThanOrEqual(TOUCH_TARGET);
+        expect.soft(box.x, `${name} left edge at ${width}px`).toBeGreaterThanOrEqual(0);
+        expect.soft(box.x + box.width, `${name} right edge at ${width}px`).toBeLessThanOrEqual(width);
+      }
+      const dots = (await trigger.boundingBox())!;
+      testInfo.annotations.push({
+        type: 'layout',
+        description: `${width}px: trigger ${Math.round(dots.width)}x${Math.round(dots.height)}; ${sizes.join(', ')}`,
+      });
+      await testInfo.attach(`menu-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+
+      await page.getByRole('button', { name: 'Edit', exact: true }).tap();
+      await expect(editor(page)).toBeFocused();
+
+      // The server only allows neighbouring steps, so go up to published and back down.
+      for (const name of [
+        'Mark as In Progress', 'Mark as Completed', 'Mark as Published',
+        'Mark as Completed', 'Mark as In Progress', 'Mark as Draft',
+      ]) {
+        const saved = page.waitForResponse((r) => r.url().endsWith('/bulk-status') && r.request().method() === 'PATCH');
+        await tapMenuAction(page, name);
+        expect((await saved).status(), `${name} at ${width}px`).toBe(200);
+      }
+
+      await selectChapter(page, width, spare(width));
+      await expect(page.getByRole('combobox')).toContainText(spare(width));
+      const deleted = page.waitForResponse((r) => r.request().method() === 'DELETE');
+      await tapMenuAction(page, 'Delete');
+      expect((await deleted).ok(), `Delete at ${width}px`).toBe(true);
+      const { toc } = await (await page.request.get(`${API}/books/${id}/toc`)).json();
+      const titles = toc.chapters.map((c: { title: string }) => c.title);
+      expect(titles).not.toContain(spare(width));
+      expect(titles).toContain(FIRST);
+    });
+  }
+});
+
 test('a writer can open the interview, write and change chapter at every width', async ({ page }, testInfo) => {
   test.setTimeout(480_000); // eight widths, each waiting for an autosave
   await signUpAndVerify(page, `workspace-widths-${Date.now()}@example.com`);
@@ -59,7 +135,7 @@ test('a writer can open the interview, write and change chapter at every width',
   });
   expect(outline.status()).toBe(200);
 
-  for (const width of [360, 390, 412, 600, 767, 768, 1024, 1440]) {
+  for (const width of WIDTHS) {
     await test.step(`${width}px`, async () => {
       await page.setViewportSize({ width, height: 840 });
       await page.goto(`/dashboard/books/${id}`);
