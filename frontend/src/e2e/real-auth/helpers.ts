@@ -51,12 +51,15 @@ export async function signUpAndVerify(page: Page, email: string) {
 export const LONG_TITLE = 'Why the Work That Informs a Decision Is Worth More Than the Work That Only Fills the Report Nobody Reads!';
 export const TITLES = ['One-to-ones', 'What Your Team Needs From Its Newest Manager Now', LONG_TITLE, 'Delegating', 'Giving feedback', 'Saying no'];
 
-/** A book with these chapters, in this order, through the API. */
-export async function bookWith(page: Page, titles: string[]) {
+/** A book with these chapters, in this order, through the API. `subs` are a chapter's subchapters, by its place. */
+export async function bookWith(page: Page, titles: string[], subs: Record<number, string[]> = {}) {
   const created = await page.request.post(`${API}/books/`, { headers: SAME_ORIGIN, data: { title: 'The Decision Brief' } });
   expect(created.status()).toBe(201);
   const { id } = await created.json();
-  const chapters = titles.map((title, i) => ({ id: `c${i}`, title, description: '', level: 1, order: i + 1, subchapters: [] }));
+  const chapters = titles.map((title, i) => ({
+    id: `c${i}`, title, description: '', level: 1, order: i + 1,
+    subchapters: (subs[i] ?? []).map((sub, j) => ({ id: `c${i}s${j}`, title: sub, description: '', level: 2, order: j + 1 })),
+  }));
   const saved = await page.request.put(`${API}/books/${id}/toc`, { headers: SAME_ORIGIN, data: { toc: { chapters, total_chapters: titles.length } } });
   expect(saved.status()).toBe(200);
   const ids: string[] = (await saved.json()).toc.chapters.map((c: { id: string }) => c.id);

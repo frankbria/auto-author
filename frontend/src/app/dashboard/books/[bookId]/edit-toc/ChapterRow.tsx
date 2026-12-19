@@ -14,12 +14,15 @@ interface ChapterRowProps {
   isFirst: boolean;
   isLast: boolean;
   isDragging: boolean;
+  /** It has just moved, so it is outlined for a moment. */
+  justMoved: boolean;
   /** The line showing where a dragged chapter will land, at that chapter's new depth. */
   line?: { place: Landing['place']; depth: number };
   needsTitle: boolean;
   autoFocusTitle: boolean;
   onChange: (field: 'title' | 'description', value: string) => void;
-  onMove: (by: -1 | 1) => void;
+  /** `pressedAt`: how far down the screen the button was pressed, unless the keyboard pressed it. */
+  onMove: (by: -1 | 1, pressedAt?: number) => void;
   onAddSubchapter: () => void;
   onDelete: () => void;
   onDragStart: () => void;
@@ -27,7 +30,7 @@ interface ChapterRowProps {
 }
 
 export function ChapterRow({
-  chapter, isFirst, isLast, isDragging, line, needsTitle, autoFocusTitle,
+  chapter, isFirst, isLast, isDragging, justMoved, line, needsTitle, autoFocusTitle,
   onChange, onMove, onAddSubchapter, onDelete, onDragStart, onDragEnd,
 }: ChapterRowProps) {
   const kind = chapter.depth === 0 ? 'chapter' : 'subchapter';
@@ -41,12 +44,14 @@ export function ChapterRow({
       <button
         id={moveButtonId(chapter.id, by)}
         type="button"
-        onClick={() => { if (!atEnd) onMove(by); }}
+        onClick={(e) => {
+          if (!atEnd) onMove(by, e.detail > 0 ? e.currentTarget.getBoundingClientRect().top : undefined);
+        }}
         // Not `disabled`, which would drop the keyboard focus on reaching the end.
         aria-disabled={atEnd || undefined}
         aria-label={`Move ${name} ${way}`}
         title={`Move ${way}`}
-        className={`${ICON_BUTTON} ${atEnd ? 'cursor-not-allowed opacity-40' : 'hover:text-indigo-700 dark:hover:text-indigo-400'}`}
+        className={`${ICON_BUTTON} touch-manipulation ${atEnd ? 'cursor-not-allowed opacity-40' : 'hover:text-indigo-700 dark:hover:text-indigo-400'}`}
       >
         <HugeiconsIcon icon={by < 0 ? ArrowUp01Icon : ArrowDown01Icon} size={20} />
       </button>
@@ -59,9 +64,6 @@ export function ChapterRow({
       className="relative mb-3 scroll-mt-24"
       style={{ marginLeft: `${chapter.depth * 20}px` }}
       data-chapter-row={chapter.id}
-      draggable
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
     >
       {line && (
         <div
@@ -74,7 +76,12 @@ export function ChapterRow({
           style={{ left: `${(line.depth - chapter.depth) * 20}px` }}
         />
       )}
-      <div className={`border border-border rounded-lg transition-opacity duration-200 ${isDragging ? 'opacity-50' : ''}`}>
+      <div
+        data-just-moved={justMoved || undefined}
+        className={`border border-border rounded-lg ring-indigo-600 transition duration-200 motion-reduce:transition-none dark:ring-indigo-400 ${
+          isDragging ? 'opacity-50' : ''
+        } ${justMoved ? 'ring-3' : ''}`}
+      >
         <div className="bg-muted p-3 rounded-t-lg flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-2 sm:flex-1">
             <input
@@ -121,8 +128,20 @@ export function ChapterRow({
                 <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
               </svg>
             </button>
-            {/* For the mouse only: not a button, which the keyboard would stop at for nothing. */}
-            <span className="hidden cursor-move p-1 text-muted-foreground sm:block" title="Drag to reorder">
+            {/* For the mouse only: not a button, which the keyboard would stop at for nothing.
+                Only this is draggable: a draggable row takes over selecting text in its fields (#1439). */}
+            <span
+              className="hidden cursor-move p-1 text-muted-foreground sm:block"
+              title="Drag to reorder"
+              draggable
+              onDragStart={(e) => {
+                const row = e.currentTarget.closest('[data-chapter-row]')!;
+                const { left, top } = row.getBoundingClientRect();
+                e.dataTransfer.setDragImage(row, e.clientX - left, e.clientY - top);
+                onDragStart();
+              }}
+              onDragEnd={onDragEnd}
+            >
               <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                 <path d="M5 4a1 1 0 012 0v7.268a2 2 0 000 3.464V16a1 1 0 11-2 0v-1.268a2 2 0 000-3.464V4zM11 4a1 1 0 112 0v1.268a2 2 0 000 3.464V16a1 1 0 11-2 0V8.732a2 2 0 000-3.464V4z" />
               </svg>

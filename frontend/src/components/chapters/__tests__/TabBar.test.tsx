@@ -107,7 +107,7 @@ const renderTabBar = ({
   onTabClose = jest.fn(),
 }: RenderOptions = {}) =>
   render(
-    <TabBar
+    <TabBar bookId="book-1"
       chapters={chapters}
       activeChapterId={activeChapterId}
       tabOrder={tabOrder}

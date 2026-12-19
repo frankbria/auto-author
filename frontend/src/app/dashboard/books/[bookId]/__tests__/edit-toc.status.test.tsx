@@ -1,8 +1,10 @@
 import React, { Suspense } from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import EditTOCPage from '../edit-toc/page';
 import { useSession } from '@/lib/auth-client';
 import bookClient from '@/lib/api/bookClient';
+import { flushChapterContent } from '@/components/chapters/chapterContentSave';
+import { dragTo, layOutRows } from '@/__tests__/helpers/outlineDrag';
 
 jest.mock('@/lib/auth-client');
 jest.mock('@/lib/api/bookClient');
@@ -141,18 +143,14 @@ describe('Edit TOC page: editing a TOC that has in-progress chapters (#861)', ()
 
   it('reorders by drag and drop', async () => {
     renderPage();
-    const first = (await screen.findByDisplayValue('One')).closest('[draggable]') as HTMLElement;
-    const second = screen.getByDisplayValue('Two').closest('[draggable]') as HTMLElement;
-    fireEvent.dragStart(first);
-    fireEvent.dragEnter(second);
-    fireEvent.dragOver(second);
-    fireEvent.dragLeave(second);
-    fireEvent.dragEnter(second);
-    fireEvent.drop(second);
+    layOutRows();
+    await screen.findByDisplayValue('One');
+    dragTo('Two', 'One', 'upper half');
     fireEvent.click(screen.getByRole('button', { name: /save & continue/i }));
     await waitFor(() => expect(mockBookClient.updateToc).toHaveBeenCalled());
     const saved = mockBookClient.updateToc.mock.calls[0][1] as { chapters: { title: string }[] };
-    expect(saved.chapters.map((c) => c.title).sort()).toEqual(['One', 'Two']);
+    expect(saved.chapters.map((c) => c.title)).toEqual(['Two', 'One']);
+    jest.restoreAllMocks();
   });
 
   it('shows an error when the save fails', async () => {
@@ -206,6 +204,45 @@ describe('Edit TOC page: optimistic lock (#750)', () => {
     fireEvent.click(screen.getByRole('button', { name: /save & continue/i }));
     await waitFor(() => expect(mockBookClient.updateToc).toHaveBeenCalled());
     expect(mockBookClient.updateToc.mock.calls[0][1]).toEqual(expect.objectContaining({ expected_version: 1 }));
+  });
+
+  it('reads the outline only once text still being saved from the editor has landed (#1440)', async () => {
+    const edit = { bookId: 'book-1', chapterId: 'c1', content: '<p>Typed</p>' };
+    for (const landed of [true, false]) {
+      mockBookClient.getToc.mockClear();
+      let finish!: () => void;
+      mockBookClient.saveChapterContent.mockReturnValue(new Promise((resolve, reject) => {
+        finish = () => (landed ? resolve({ last_modified: 'later' } as never) : reject(new Error('offline')));
+      }));
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const save = flushChapterContent(edit, new Map());
+      const { unmount } = renderPage();
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(mockBookClient.getToc).not.toHaveBeenCalled();
+      finish();
+      await save;
+      await screen.findByDisplayValue('One');
+      unmount();
+    }
+  });
+
+  it('does not wait for ever for a save that never ends', async () => {
+    jest.useFakeTimers();
+    try {
+      mockBookClient.getToc.mockClear();
+      let finish!: () => void;
+      mockBookClient.saveChapterContent.mockReturnValue(new Promise((resolve) => { finish = () => resolve({ last_modified: 'later' } as never); }));
+      const save = flushChapterContent({ bookId: 'book-1', chapterId: 'c1', content: '<p>Typed</p>' }, new Map());
+      renderPage();
+      await act(async () => { await jest.advanceTimersByTimeAsync(9_900); });
+      expect(mockBookClient.getToc).not.toHaveBeenCalled();
+      await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+      expect(mockBookClient.getToc).toHaveBeenCalled();
+      finish(); // or the tests after this one would wait for it
+      await save;
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('on a 409 says the TOC changed elsewhere and Reload refetches the new version', async () => {

@@ -5,12 +5,14 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowUp01Icon, ArrowDown01Icon } from '@hugeicons/core-free-icons';
+import { ChangeOrderLink } from './ChangeOrderLink';
 import { ChapterTab } from './ChapterTab';
 import { TabOverflowMenu } from './TabOverflowMenu';
 import { AllChaptersMenu } from './AllChaptersMenu';
 import { ChapterTabMetadata } from '@/types/chapter-tabs';
 
 interface TabBarProps {
+  bookId: string;
   chapters: ChapterTabMetadata[];
   activeChapterId: string | null;
   tabOrder: string[];
@@ -21,6 +23,7 @@ interface TabBarProps {
 }
 
 export function TabBar({
+  bookId,
   chapters,
   activeChapterId,
   tabOrder,
@@ -106,10 +109,13 @@ export function TabBar({
     <div
       data-testid={testId}
       className={orientation === 'vertical'
-        ? "flex flex-col w-64 border-r border-border bg-background h-full relative"
+        ? "flex flex-col w-64 border-r border-border bg-background h-full"
         : "flex border-b border-border bg-background"
       }
     >
+      {orientation === 'vertical' && <ChangeOrderLink bookId={bookId} className="px-3 py-2" />}
+      {/* The arrows are laid over the list, not over the link above it. */}
+      <div className={orientation === 'vertical' ? "relative flex min-h-0 flex-1 flex-col" : "contents"}>
       {orientation === 'vertical' && (
         <>
           <Button
@@ -157,6 +163,7 @@ export function TabBar({
           ))}
         </div>
       </ScrollArea>
+      </div>
 
       <AllChaptersMenu
         chapters={chapters}

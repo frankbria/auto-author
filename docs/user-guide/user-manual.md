@@ -109,7 +109,7 @@ Auto Author transforms the daunting task of writing a book into a guided, intera
 **What it does**: Refine and customize your AI-generated table of contents.
 
 **How to use it**:
-1. Click "Edit TOC" on your book page
+1. Click "Edit TOC" on your book page, or "Change order" at the top of the chapter list
 2. Reorder chapters with the Move up and Move down arrows, or drag them with a mouse
 3. Click on chapter titles to edit them
 4. Click "Add Chapter" (or "Add Subchapter" on a chapter) to add one manually

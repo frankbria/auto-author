@@ -255,6 +255,7 @@ export function ChapterTabs({ bookId, initialActiveChapter, className, orientati
         <div className="flex items-start">
           <div className="flex-1 min-w-0">
             <MobileChapterTabs
+              bookId={bookId}
               chapters={state.chapters}
               activeChapterId={state.active_chapter_id}
               onChapterSelect={handleTabSelect}
@@ -265,6 +266,7 @@ export function ChapterTabs({ bookId, initialActiveChapter, className, orientati
         </div>
       ) : (
         <TabBar
+          bookId={bookId}
           chapters={state.chapters}
           activeChapterId={state.active_chapter_id}
           tabOrder={state.tab_order}

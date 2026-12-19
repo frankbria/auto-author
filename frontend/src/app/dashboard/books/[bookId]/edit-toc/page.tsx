@@ -3,14 +3,16 @@
 
 import { logger } from '@/lib/logger';
 
-import { useState, useEffect, useRef, use } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, use } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from '@/lib/auth-client';
+import { chapterSavesSettled } from '@/components/chapters/chapterContentSave';
 import bookClient from '@/lib/api/bookClient';
 import { triggerTocUpdateEvent } from '@/hooks/useTocSync';
 import { ChapterStatus } from '@/types/chapter-tabs';
 import { ConfirmChapterDelete, RemovedOnSave, whatDeletingLoses, type PendingDelete } from './ConfirmChapterDelete';
 import { ChapterRow, moveButtonId } from './ChapterRow';
+import { useHeldPosition } from './useHeldPosition';
 import {
   convertChaptersToTocData, convertTocDataToChapters, landingAt, moveChapter, placeOf, siblingsOf, stepChapter,
   type Chapter, type Landing,
@@ -31,8 +33,11 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
   const [draggedItem, setDraggedItem] = useState<string | null>(null);
   const [landing, setLanding] = useState<Landing | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  // The last chapter moved, said aloud; `focus` is the button that moved it (#1434).
-  const [moved, setMoved] = useState<{ id: string; focus?: string } | null>(null);
+  // The last chapter moved, said aloud; `focus` is the button that moved it (#1434),
+  // and `pressedAt` where on the screen it was pressed (#1439).
+  const [moved, setMoved] = useState<{ id: string; focus?: string; pressedAt?: number } | null>(null);
+  const [outlinedId, setOutlinedId] = useState<string | null>(null);
+  const { top: spaceAbove, bottom: spaceBelow, hold } = useHeldPosition();
   // The chapters as stored, id -> title: deleting one of them deletes its answers on save (#906).
   const [storedChapters, setStoredChapters] = useState<Map<string, string>>(new Map());
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -44,7 +49,8 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
   useEffect(() => {
     const fetchTOC = async () => {
       try {
-        // Fetch TOC from the backend API
+        // Text still being saved from the editor changes the version read here (#1440).
+        await chapterSavesSettled(bookId);
         const response = await bookClient.getToc(bookId);
 
         if (response.toc) {
@@ -211,21 +217,32 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
     if (to) {
       setToc(moveChapter(toc, draggedItem, to));
       setMoved({ id: draggedItem });
+      setOutlinedId(draggedItem);
     }
     endDrag();
   };
 
-  const move = (id: string, by: -1 | 1) => {
+  const move = (id: string, by: -1 | 1, pressedAt?: number) => {
     setToc(stepChapter(toc, id, by));
-    setMoved({ id, focus: moveButtonId(id, by) });
+    setMoved({ id, focus: moveButtonId(id, by), pressedAt });
+    setOutlinedId(id);
   };
 
-  // Reordering the page can drop the focus from the button just pressed.
-  useEffect(() => {
+  // Before the browser paints, so the moved row is never seen anywhere else.
+  useLayoutEffect(() => {
     const button = moved?.focus ? document.getElementById(moved.focus) : null;
-    button?.focus({ preventScroll: true });
+    if (!button) return;
+    // Reordering the page can drop the focus from the button just pressed.
+    button.focus({ preventScroll: true });
+    if (moved?.pressedAt !== undefined) hold(button, moved.pressedAt);
     // At once, not the page's smooth scrolling, so pressing again quickly keeps up.
-    button?.closest('[data-chapter-row]')?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    else button.closest('[data-chapter-row]')?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }, [moved, hold]);
+
+  useEffect(() => {
+    if (!moved) return;
+    const timer = setTimeout(() => setOutlinedId(null), 1500);
+    return () => clearTimeout(timer);
   }, [moved]);
 
   // Helper function to flatten TOC for easier reordering calculations
@@ -306,11 +323,12 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
         isFirst={siblings[0] === chapter}
         isLast={siblings.at(-1) === chapter}
         isDragging={draggedItem === chapter.id}
+        justMoved={outlinedId === chapter.id}
         line={landing && target && lineRowId === chapter.id ? { place: landing.place, depth: target.depth } : undefined}
         needsTitle={untitled.has(chapter.id) && !chapter.title.trim()}
         autoFocusTitle={chapter.id === addedId}
         onChange={(field, value) => updateChapter(chapter.id, field, value)}
-        onMove={(by) => move(chapter.id, by)}
+        onMove={(by, pressedAt) => move(chapter.id, by, pressedAt)}
         onAddSubchapter={() => addSubchapter(chapter.id)}
         onDelete={() => void requestDelete(chapter)}
         onDragStart={() => setDraggedItem(chapter.id)}
@@ -331,6 +349,9 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
   }
 
   return (
+    // Scroll anchoring off: it would move the page a second time after a move.
+    <div className="[overflow-anchor:none]">
+    <div ref={spaceAbove} aria-hidden="true" />
     <div className="container mx-auto px-4 py-8 max-w-4xl">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-foreground mb-3">Edit Table of Contents</h1>
@@ -446,6 +467,8 @@ export default function EditTOCPage({ params }: { params: Promise<{ bookId: stri
           <li>You can always come back to edit your TOC later</li>
         </ul>
       </div>
+    </div>
+    <div ref={spaceBelow} aria-hidden="true" />
     </div>
   );
 }

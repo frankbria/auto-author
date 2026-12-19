@@ -7,16 +7,19 @@ import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Menu01Icon } from '@hugeicons/core-free-icons';
+import { ChangeOrderLink } from './ChangeOrderLink';
 import { ChapterTabMetadata, ChapterStatus } from '@/types/chapter-tabs';
 import { cn } from '@/lib/utils';
 
 interface MobileChapterTabsProps {
+  bookId: string;
   chapters: ChapterTabMetadata[];
   activeChapterId: string | null;
   onChapterSelect: (chapterId: string) => void;
 }
 
 export function MobileChapterTabs({
+  bookId,
   chapters,
   activeChapterId,
   onChapterSelect
@@ -65,7 +68,10 @@ export function MobileChapterTabs({
         </SheetTrigger>
         <SheetContent side="bottom" className="h-[50vh]">
           <div className="space-y-4">
-            <h3 className="text-lg font-medium">Chapters</h3>
+            <div className="flex items-center gap-4">
+              <h3 className="text-lg font-medium">Chapters</h3>
+              <ChangeOrderLink bookId={bookId} />
+            </div>
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {chapters.map((chapter) => (
                 <div
