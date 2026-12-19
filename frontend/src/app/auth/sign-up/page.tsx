@@ -71,10 +71,16 @@ function getErrorMessage(error: { message?: string; code?: string } | null): str
   return "Unable to create account. Please try again later";
 }
 
-/** The page background both views of this page sit on. */
+// The page wears the marketing palette (see auth/layout.tsx): the brand's link,
+// and a focus ring at full strength, since half of this one is under 3:1.
+const LINK = "font-semibold text-cta-deep underline underline-offset-4";
+const FIELD = "focus-visible:ring-ring";
+const INVALID_FIELD = "border-destructive focus-visible:ring-destructive";
+
+/** Centres both views of this page under the header. */
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-900 px-4">
+    <div className="flex flex-1 items-center justify-center px-4 py-8">
       {children}
     </div>
   );
@@ -157,9 +163,9 @@ export default function SignUpPage() {
   if (sentTo) {
     return (
       <Shell>
-        <Card className="w-full max-w-md">
+        <Card className="w-full max-w-md rounded-3xl">
           <CardHeader>
-            <CardTitle className="text-2xl">
+            <CardTitle className="text-2xl font-extrabold">
               <h1>Check your email</h1>
             </CardTitle>
             <CardDescription>
@@ -183,11 +189,17 @@ export default function SignUpPage() {
 
   return (
     <Shell>
-      <Card className="w-full max-w-md">
+      <Card className="w-full max-w-md rounded-3xl">
         <CardHeader>
-          <CardTitle className="text-2xl">Create Account</CardTitle>
-          <CardDescription>
-            Sign up to start creating your books
+          <CardTitle className="text-2xl font-extrabold">
+            <h1>Start your free trial</h1>
+          </CardTitle>
+          <CardDescription className="space-y-2">
+            <p>Take one chapter from questions to draft. No card needed.</p>
+            <p>
+              Next, we&apos;ll email you a link to confirm your address. Open it to
+              get started.
+            </p>
           </CardDescription>
         </CardHeader>
         <form onSubmit={handleSubmit}>
@@ -203,6 +215,8 @@ export default function SignUpPage() {
               <Input
                 id="name"
                 type="text"
+                autoComplete="name"
+                className={FIELD}
                 placeholder="John Doe"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -215,19 +229,18 @@ export default function SignUpPage() {
               <Input
                 id="email"
                 type="email"
+                autoComplete="email"
                 placeholder="you@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
                 disabled={loading}
                 className={
-                  emailTouched && !isEmailValid
-                    ? "border-red-500 focus-visible:ring-red-500"
-                    : ""
+                  emailTouched && !isEmailValid ? INVALID_FIELD : FIELD
                 }
               />
               {emailTouched && !isEmailValid && (
-                <p className="text-sm text-red-500">
+                <p className="text-sm text-destructive">
                   Please enter a valid email address
                 </p>
               )}
@@ -238,17 +251,18 @@ export default function SignUpPage() {
                 <Input
                   id="password"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   disabled={loading}
-                  className="pr-10 max-md:pr-14"
+                  className={`pr-10 max-md:pr-14 ${FIELD}`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 max-md:min-h-11 max-md:min-w-11"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:min-w-11"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
                   {showPassword ? (
@@ -266,21 +280,20 @@ export default function SignUpPage() {
                 <Input
                   id="confirmPassword"
                   type={showConfirmPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   placeholder="••••••••"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required
                   disabled={loading}
                   className={`pr-10 max-md:pr-14 ${
-                    !passwordsMatch
-                      ? "border-red-500 focus-visible:ring-red-500"
-                      : ""
+                    !passwordsMatch ? INVALID_FIELD : FIELD
                   }`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 max-md:min-h-11 max-md:min-w-11"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:min-w-11"
                   aria-label={
                     showConfirmPassword ? "Hide password" : "Show password"
                   }
@@ -293,25 +306,25 @@ export default function SignUpPage() {
                 </button>
               </div>
               {!passwordsMatch && (
-                <p className="text-sm text-red-500">Passwords do not match</p>
+                <p className="text-sm text-destructive">Passwords do not match</p>
               )}
             </div>
           </CardContent>
           <CardFooter className="flex flex-col space-y-4 pt-4">
             {/* #335: legal docs must be reachable from the sign-up flow.
                 #789: above the button, so it is read before the account exists. */}
-            <p className="text-xs text-center text-gray-500 dark:text-gray-400">
+            <p className="text-xs text-center text-muted-foreground">
               By creating an account, you agree to our{" "}
               <Link
                 href="/terms"
-                className="text-blue-600 hover:underline dark:text-blue-400"
+                className={LINK}
               >
                 Terms of Service
               </Link>{" "}
               and{" "}
               <Link
                 href="/privacy"
-                className="text-blue-600 hover:underline dark:text-blue-400"
+                className={LINK}
               >
                 Privacy Policy
               </Link>
@@ -319,16 +332,17 @@ export default function SignUpPage() {
             </p>
             <Button
               type="submit"
-              className="w-full"
+              busy={loading}
+              className="h-11 w-full rounded-full bg-cta font-bold text-white hover:bg-cta-deep focus-visible:ring-ring focus-visible:ring-offset-2"
               disabled={loading || !isPasswordValid(password) || !passwordsMatch}
             >
               {loading ? "Creating account..." : "Sign Up"}
             </Button>
-            <p className="text-sm text-center text-gray-600 dark:text-gray-400">
+            <p className="text-sm text-center text-muted-foreground">
               Already have an account?{" "}
               <Link
                 href="/auth/sign-in"
-                className="text-blue-600 hover:underline dark:text-blue-400"
+                className={LINK}
               >
                 Sign in
               </Link>

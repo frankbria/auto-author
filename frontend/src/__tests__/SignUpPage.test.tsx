@@ -126,6 +126,35 @@ describe("SignUpPage (#198)", () => {
   });
 });
 
+// #1386: the visitor clicked "Start free trial"; the form has to still be that.
+describe("The free offer on the sign-up form (#1386)", () => {
+  it("repeats the offer and says an email confirmation comes next", () => {
+    setup();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Start your free trial" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Take one chapter from questions to draft. No card needed.")
+    ).toBeInTheDocument();
+    const next = screen.getByText(/we.ll email you a link to confirm your address/i);
+    expect(
+      next.compareDocumentPosition(screen.getByLabelText(/^name$/i)) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  // WCAG 2.1 AA 1.3.5, and what browsers and password managers fill from.
+  it.each([
+    [/^name$/i, "name"],
+    [/^email$/i, "email"],
+    [/^password$/i, "new-password"],
+    [/confirm password/i, "new-password"],
+  ])("tells the browser what %s is for", (label, token) => {
+    setup();
+    expect(screen.getByLabelText(label)).toHaveAttribute("autocomplete", token);
+  });
+});
+
 describe("Check your email: resend (#969)", () => {
   beforeEach(() => {
     jest.clearAllMocks();

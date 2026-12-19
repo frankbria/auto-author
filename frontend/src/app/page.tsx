@@ -49,15 +49,15 @@ const STEPS = [
 
 const COMPARISONS = [
   {
-    against: 'A general AI chat',
+    against: 'a general AI chat',
     body: 'Not a blank chat box. A book structure and an interview for every chapter, with drafts built from your answers.',
   },
   {
-    against: 'One-shot AI book generators',
+    against: 'one-shot AI book generators',
     body: 'They write a book about your topic from a few questions. Auto Author asks for every chapter, and drafts from what you said.',
   },
   {
-    against: 'A ghostwriter',
+    against: 'a ghostwriter',
     body: "The ghostwriter's interview process, at a self-serve price. You keep editorial control.",
   },
 ];
@@ -83,8 +83,8 @@ export default function Home() {
             <p className="mx-auto mt-6 max-w-xl text-lg text-muted-ink lg:mx-0">
               You already know what your book should say. You say it to clients every week. Auto Author
               asks the right questions for each chapter, lets you answer by typing or talking, and drafts
-              the chapter from what you said. Then you edit it in a real editor and export it as DOCX, EPUB
-              or PDF.
+              the chapter from what you said. Then you edit it in a real editor. With Pro, you can export it
+              as DOCX, EPUB or PDF.
             </p>
             <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
               <Link href="/auth/sign-up" data-goatcounter-click="cta-hero-trial" className={CTA}>
@@ -162,7 +162,7 @@ export default function Home() {
             <dl className="mt-8 grid gap-6 md:grid-cols-3">
               {COMPARISONS.map((c) => (
                 <div key={c.against} className="rounded-3xl bg-white p-7">
-                  <dt className="font-extrabold text-ink">Compared with {c.against.toLowerCase()}</dt>
+                  <dt className="font-extrabold text-ink">Compared with {c.against}</dt>
                   <dd className="mt-2 text-muted-ink">{c.body}</dd>
                 </div>
               ))}

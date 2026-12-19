@@ -48,7 +48,7 @@ interface RequirementItemProps {
 
 function RequirementItem({ met, text }: RequirementItemProps) {
   return (
-    <li className={`flex items-center gap-2 text-sm ${met ? "text-green-600 dark:text-green-400" : "text-muted-foreground"}`}>
+    <li className={`flex items-center gap-2 text-sm ${met ? "text-green-700 dark:text-green-400" : "text-muted-foreground"}`}>
       {met ? (
         <HugeiconsIcon icon={Tick02Icon} size={16} aria-hidden="true" />
       ) : (
@@ -85,10 +85,10 @@ export function PasswordRequirements({
             <span
               className={
                 strength.label === "weak"
-                  ? "text-red-500"
+                  ? "text-destructive"
                   : strength.label === "medium"
-                  ? "text-yellow-600 dark:text-yellow-400"
-                  : "text-green-600 dark:text-green-400"
+                  ? "text-yellow-700 dark:text-yellow-400"
+                  : "text-green-700 dark:text-green-400"
               }
             >
               {strength.label.charAt(0).toUpperCase() + strength.label.slice(1)}

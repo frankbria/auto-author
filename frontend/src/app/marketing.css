@@ -1,4 +1,4 @@
-/* Marketing pages only (landing, pricing): their palette and their wrapper.
+/* Marketing pages only (landing, pricing, sign-up): their palette and their wrapper.
    Kept out of globals.css so that file stays under the repo's 500-line limit.
    Imported by globals.css, so Tailwind sees this @theme like its own. */
 
@@ -37,4 +37,7 @@
   --accent-foreground: #1F3B3A;
   --border: rgb(31 59 58 / 16%);
   --ring: #9A3412;
+  /* Form controls (sign-up): a field border at 3:1 on white, and red-700 errors. */
+  --input: #748583;
+  --destructive-rgb: 185 28 28;
 }
