@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import SettingsPage from '@/app/dashboard/settings/page';
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/constants/contact';
 import { toast } from '@/lib/toast';
 
 // Coming back from Stripe is a redirect anyone can type, so the page must not
@@ -93,6 +94,24 @@ describe('returning from Stripe checkout', () => {
     await advance(120_000);
     expect(profileReads()).toBe(reads);
     expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('gives someone still unconfirmed a way to reach support, and only them', async () => {
+    const supportLink = () => screen.queryByRole('link', { name: SUPPORT_EMAIL });
+    await open('?checkout=success');
+    expect(supportLink()).not.toBeInTheDocument();
+
+    await advance(60_000);
+    expect(supportLink()).toHaveAttribute('href', SUPPORT_MAILTO);
+    // Inside the status, so a screen reader hears it with the news.
+    const status = screen.getByRole('status');
+    expect(status).toContainElement(supportLink());
+    // We don't know whether they paid, so it must not say that the payment failed.
+    expect(status).toHaveTextContent(/please don't pay again/i);
+    expect(status).not.toHaveTextContent(/fail|declin|unsuccessful|try again/i);
+
+    fireEvent.click(screen.getByRole('button', { name: /check again/i }));
+    expect(supportLink()).not.toBeInTheDocument();
   });
 
   it('checks again when asked', async () => {
