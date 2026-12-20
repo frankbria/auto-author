@@ -13,6 +13,7 @@ import {
   type PlanQuotas,
   type RenewalDisclosure,
 } from '@/hooks/useBillingApi';
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/constants/contact';
 import { toast } from '@/lib/toast';
 import { navigateTo } from '@/lib/navigation';
 
@@ -190,6 +191,15 @@ export default function BillingSettingsForm({
                   ? 'We are waiting for Stripe to confirm it. This usually takes a few seconds, and this page updates by itself.'
                   : "If you finished checkout, please don't pay again: confirmation can take a few minutes. If you didn't finish it, reload this page to start over."}
               </p>
+              {checkoutConfirmation === 'unconfirmed' && (
+                <p className="text-sm text-muted-foreground">
+                  Finished checkout and still not on Pro after a few minutes? Email{' '}
+                  <a href={SUPPORT_MAILTO} className="underline underline-offset-4">
+                    {SUPPORT_EMAIL}
+                  </a>{' '}
+                  from the email address on your account and we&apos;ll look into it.
+                </p>
+              )}
             </div>
             <Button
               variant="outline"

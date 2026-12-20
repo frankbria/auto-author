@@ -8,6 +8,7 @@ import {
   STRIPE_TEST_PRICE_ID,
   STRIPE_TEST_WEBHOOK_SECRET,
 } from '../../../playwright.real-auth.config';
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '../../lib/constants/contact';
 import { SAME_ORIGIN, signUpAndVerify } from './helpers';
 
 /**
@@ -70,6 +71,32 @@ test('the page back from checkout becomes Pro by itself when the webhook arrives
 
   await expect(page.getByText("You're on the Pro plan")).toBeVisible();
   await expect(page.getByRole('button', { name: 'Manage billing' })).toBeVisible();
+});
+
+test('a payment that never confirms leaves a way to reach support, on a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await signUpAndVerify(page, `never-confirmed-${Date.now()}@example.com`);
+
+  await page.clock.install();
+  await page.goto('/dashboard/settings?checkout=success');
+  const support = page.getByRole('link', { name: SUPPORT_EMAIL });
+  await expect(page.getByRole('status').filter({ hasText: 'Confirming your subscription' })).toBeVisible();
+  await expect(support).toHaveCount(0);
+
+  await page.clock.fastForward(61_000);
+  const status = page.getByRole('status').filter({ hasText: "We haven't received confirmation yet" });
+  await expect(status).toContainText(SUPPORT_EMAIL);
+  await expect(support).toHaveAttribute('href', SUPPORT_MAILTO);
+  await support.scrollIntoViewIfNeeded();
+  const box = await support.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  // By keyboard: one Tab on from the link is "Check again".
+  await page.getByRole('button', { name: 'Check again' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(support).toBeFocused();
 });
 
 test('running out of the trial in a chapter offers the way to billing', async ({ page }) => {
