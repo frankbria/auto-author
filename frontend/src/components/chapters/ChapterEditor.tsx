@@ -95,7 +95,7 @@ export function ChapterEditor({
   const [preTransformContent, setPreTransformContent] = useState<string | null>(null);
   // Snapshot + target range before a content enhancement, for single-level revert (#57).
   const [preEnhanceContent, setPreEnhanceContent] = useState<string | null>(null);
-  const enhanceRangeRef = useRef<{ from: number; to: number } | null>(null);
+  const enhanceRangeRef = useRef<{ from: number; to: number; text: string } | null>(null);
   // Toggle between writing the chapter and answering its interview questions (#105/#54/#110).
   // Radix Tabs values: 'editor' = writing view, 'questions' = interview questions.
   // Default is the writing view (matches shipped UX + editor-focused unit tests); the
@@ -181,8 +181,9 @@ export function ChapterEditor({
     if (!editor) return '';
     const { from, to, empty } = editor.state.selection;
     if (!empty) {
-      enhanceRangeRef.current = { from, to };
-      return editor.state.doc.textBetween(from, to, '\n\n');
+      const text = editor.state.doc.textBetween(from, to, '\n\n');
+      enhanceRangeRef.current = { from, to, text };
+      return text;
     }
     enhanceRangeRef.current = null;
     return editor.getHTML();
@@ -193,7 +194,7 @@ export function ChapterEditor({
     setPreEnhanceContent(editor.getHTML());
     const range = enhanceRangeRef.current;
     if (range) {
-      editor.chain().focus().insertContentAt(range, fitRewrite(enhanced)).run();
+      editor.chain().focus().insertContentAt(range, fitRewrite(range.text, enhanced)).run();
     } else {
       editor.commands.setContent(enhanced);
     }

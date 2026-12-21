@@ -91,3 +91,28 @@ describe('quotes, signs and tags in a reply show as they are (#1465)', () => {
     expect(result.html).toBe('<p>He <strong>said</strong>, "&lt;b&gt; no". Then.</p>');
   });
 });
+
+describe('fitting a rewrite into the rest of its paragraph (#1458)', () => {
+  // "A very good result." with "very good" from 3 to 12.
+  it.each([
+    ['ends in a space', { from: 3, to: 13 }, 'great', '<p>A great result.</p>'],
+    ['starts with a space', { from: 2, to: 12 }, 'great', '<p>A great result.</p>'],
+    ['has a space at both ends', { from: 2, to: 13 }, '<strong>great</strong>', '<p>A <strong>great</strong> result.</p>'],
+    ['the reply brings its own spaces', { from: 3, to: 13 }, ' great ', '<p>A great result.</p>'],
+  ])('keeps the spaces of a selection that %s', async (_name, range, reply, html) => {
+    expect((await enhance('<p>A very good result.</p>', range, reply)).html).toBe(html);
+  });
+
+  it.each([
+    ['I kept a count.', '<p>I kept a count. Eleven.</p>'],
+    ['I <strong>kept a count.</strong>', '<p>I <strong>kept a count</strong>. Eleven.</p>'],
+    ['I kept a count...', '<p>I kept a count.... Eleven.</p>'],
+  ])('drops a full stop the reply added: %s', async (reply, html) => {
+    expect((await enhance('<p>I kept count. Eleven.</p>', { from: 1, to: 13 }, reply)).html).toBe(html);
+  });
+
+  it('keeps the full stop of a selection that had one', async () => {
+    const result = await enhance('<p>I kept count. Eleven.</p>', { from: 1, to: 14 }, 'I kept a count.');
+    expect(result.html).toBe('<p>I kept a count. Eleven.</p>');
+  });
+});
