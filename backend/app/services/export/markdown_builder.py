@@ -219,8 +219,6 @@ class MarkdownMixin:
         # level 1 chapter -> '##' (book title owns '#'); deeper nests indent.
         heading = '#' * min(6, chapter.get('level', 1) + 1)
         parts = [f"{heading} {self._chapter_heading(chapter, index)}"]
-        if chapter.get('description'):
-            parts.append(f"*{chapter['description']}*")
         if not chapter.get('heading_only'):
             parts.append(self._content_to_markdown(chapter.get('content', '')))
         return "\n\n".join(parts)

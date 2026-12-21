@@ -694,7 +694,6 @@ class TestPdfMarkupEscaping:
             "table_of_contents": {"chapters": [{
                 "id": "1",
                 "title": "Ch </i> & <b>",
-                "description": "CD </i> <b>",
                 "content": f"<p>body &lt;b&gt;bold&lt;/b&gt; &amp; &lt;/i&gt; &lt;</p><p>&lt;img src=\"{img}\"/&gt;</p>",
                 "order": 1,
             }]},
@@ -714,7 +713,7 @@ class TestPdfMarkupEscaping:
         # the concatenated text with whitespace removed.
         text = b"".join(re.findall(rb"\(([^)]*)\) Tj", pdf))
         text = re.sub(rb"\s+", b"", text)
-        for literal in ("A </i> B <b>x", "Ch </i> & <b>", "CD </i> <b>",
+        for literal in ("A </i> B <b>x", "Ch </i> & <b>",
                         "Desc </b> & <para>", "body <b>bold</b> & </i> <", tag):
             assert re.sub(r"\s+", "", literal).encode() in text, literal
         assert b"/Subtype /Image" not in pdf
