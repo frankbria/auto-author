@@ -14,7 +14,7 @@ export const metadata = {
 // cascade-delete path (#179) and the 18-month deactivated record (#954):
 // deleting your account deletes your books at once and keeps the account and
 // billing record.
-const LAST_UPDATED = 'December 19, 2026';
+const LAST_UPDATED = 'December 21, 2026';
 
 export default function PrivacyPage() {
   return (
@@ -67,7 +67,10 @@ export default function PrivacyPage() {
               <li>
                 <strong>Billing information</strong> — where you subscribe to a
                 paid plan, payment details are handled by our payment processor;
-                we do not store full card numbers.
+                we do not store full card numbers. We keep a record of your
+                plan, your customer and subscription references with that
+                processor and, if you cancel, when your plan ends and whether a
+                payment is overdue.
               </li>
               <li>
                 <strong>Usage data</strong> — basic technical and diagnostic

@@ -3,6 +3,7 @@
 Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep that file small. Newest entries first (some dates appear out of order — entries were appended as work landed).
 
 ### 2026-12-21
+- **The privacy policy names the plan records we keep (#1449)**: since that change we store when a cancelled plan ends and whether its payment is overdue. "Billing information" now says so, along with the plan and the payment processor's references, which it had not mentioned. Last updated December 21, 2026.
 - **Enhancing part of a sentence improves the whole sentence (#1472)**: the AI got only the selected words, so it completed the sentence itself: "had already paid" after "I" came back as "I I had already paid". Enhance and dictation clean-up now widen the selection to whole sentences, send those and replace exactly those. The window says when it did, and "Before" shows all the text that will change. Changing the style always takes the whole chapter, so it wasn't affected.
   - **Where a sentence ends** comes from the browser's `Intl.Segmenter`, joined up again after "Dr." or "U.S." and inside quotations and brackets (`wholeSentences.ts`). In doubt it takes more, up to the paragraph; text without punctuation, such as raw dictation, is a whole paragraph.
   - **Formatting:** selected text with bold, italics, links or line breaks is now sent as HTML, as a whole chapter is, so that the reply can keep them. It used to go as plain text and lose them.

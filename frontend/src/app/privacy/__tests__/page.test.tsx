@@ -137,7 +137,14 @@ describe('Privacy Policy page', () => {
     expect(section(/data retention and deletion/i)).toHaveTextContent(
       'Progress milestones are deleted 180 days after you sign up, or at once if you delete your account.'
     );
-    expect(screen.getByText('Last updated: December 19, 2026')).toBeInTheDocument();
+    expect(screen.getByText('Last updated: December 21, 2026')).toBeInTheDocument();
+  });
+
+  it('says which plan records we keep ourselves (#1449)', () => {
+    render(<PrivacyPage />);
+    expect(screen.getByText(/we do not store full card numbers\./)).toHaveTextContent(
+      'We keep a record of your plan, your customer and subscription references with that processor and, if you cancel, when your plan ends and whether a payment is overdue.'
+    );
   });
 
   it('says billing records stay with the payment processor after deletion (#784)', () => {
