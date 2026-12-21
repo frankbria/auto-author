@@ -30,19 +30,27 @@ test.afterAll(async () => {
 const db = () => mongo.db(DATABASE);
 const userId = async (email: string) => String((await db().collection('users').findOne({ email }))?._id);
 
-async function deliverActiveSubscription(page: Page, authId: string) {
+let deliveries = 0;
+async function deliverSubscription(
+  page: Page,
+  authId: string,
+  { type = 'updated', cancelAt = null, plan = 'pro' }: { type?: string; cancelAt?: number | null; plan?: string } = {}
+) {
   const now = Math.floor(Date.now() / 1000);
   const payload = JSON.stringify({
-    id: `evt_${authId}`,
+    id: `evt_${authId}_${++deliveries}`,
     object: 'event',
-    type: 'customer.subscription.created',
+    type: `customer.subscription.${type}`,
     created: now,
     data: {
       object: {
         id: `sub_${authId}`,
         object: 'subscription',
         customer: `cus_${authId}`,
-        status: 'active',
+        status: type === 'deleted' ? 'canceled' : 'active',
+        // What the portal sends in flexible billing mode, the default for new subscriptions.
+        cancel_at: cancelAt,
+        cancel_at_period_end: false,
         metadata: { auth_id: authId },
         items: { data: [{ price: { id: STRIPE_TEST_PRICE_ID } }] },
       },
@@ -54,8 +62,10 @@ async function deliverActiveSubscription(page: Page, authId: string) {
     data: payload,
   });
   expect(response.status()).toBe(200);
-  expect(await response.json()).toEqual({ status: 'processed', plan: 'pro' });
+  expect(await response.json()).toEqual({ status: 'processed', plan });
 }
+const deliverActiveSubscription = (page: Page, authId: string) =>
+  deliverSubscription(page, authId, { type: 'created' });
 
 test('the page back from checkout becomes Pro by itself when the webhook arrives', async ({ page }) => {
   const email = `checkout-return-${Date.now()}@example.com`;
@@ -71,6 +81,38 @@ test('the page back from checkout becomes Pro by itself when the webhook arrives
 
   await expect(page.getByText("You're on the Pro plan")).toBeVisible();
   await expect(page.getByRole('button', { name: 'Manage billing' })).toBeVisible();
+});
+
+test('billing says when a cancelled plan ends, until it is reactivated or over', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const email = `cancelled-${Date.now()}@example.com`;
+  await signUpAndVerify(page, email);
+  const id = await userId(email);
+  const ends = new Date();
+  ends.setDate(ends.getDate() + 30);
+  const cancelAt = Math.floor(ends.getTime() / 1000);
+  const date = ends.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const billing = () => page.goto('/dashboard/settings?tab=billing');
+  const cancelled = page.getByText('Your Pro plan is cancelled');
+
+  await deliverActiveSubscription(page, id);
+  await deliverSubscription(page, id, { cancelAt });
+  await billing();
+  await expect(cancelled).toBeVisible();
+  await expect(page.getByText(`You can use Pro until ${date}, and you won't be charged again.`)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Manage billing' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  await deliverSubscription(page, id);
+  await billing();
+  await expect(page.getByText("You're on the Pro plan")).toBeVisible();
+  await expect(cancelled).toHaveCount(0);
+
+  await deliverSubscription(page, id, { cancelAt });
+  await deliverSubscription(page, id, { type: 'deleted', cancelAt, plan: 'free' });
+  await billing();
+  await expect(page.getByText('Free trial', { exact: true })).toBeVisible();
+  await expect(cancelled).toHaveCount(0);
 });
 
 test('a payment that never confirms leaves a way to reach support, on a narrow phone', async ({ page }) => {

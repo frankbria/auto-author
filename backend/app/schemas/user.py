@@ -51,6 +51,9 @@ class UserResponse(UserBase):
     # the Stripe webhook. Deliberately NOT mirrored into UserUpdate.
     stripe_customer_id: Optional[str] = None
     stripe_subscription_id: Optional[str] = None
+    stripe_subscription_status: Optional[str] = None
+    # When a cancelled Pro plan ends (#1449); None unless it is cancelled.
+    pro_ends_at: Optional[datetime] = None
     preferences: Optional[UserPreferences] = Field(default_factory=UserPreferences)
 
     model_config = ConfigDict(

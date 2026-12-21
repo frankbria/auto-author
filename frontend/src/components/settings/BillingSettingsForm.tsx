@@ -24,12 +24,20 @@ interface BillingSettingsFormProps {
   plan?: string;
   /** True when the user has a Stripe customer — the portal's exact backend gate. */
   hasBillingAccount?: boolean;
+  /** When a cancelled Pro plan ends (#1449); absent unless it is cancelled. */
+  proEndsAt?: string | null;
+  /** The last payment failed and Stripe is retrying it, so a charge may still follow. */
+  paymentOverdue?: boolean;
   /** Set while a checkout awaits confirmation; the upgrade is not offered meanwhile. */
   checkoutConfirmation?: CheckoutConfirmation | null;
   onCheckAgain?: () => void;
 }
 
 const limit = (n: number | null) => (n === null ? 'unlimited' : String(n));
+
+/** "January 21, 2027", in the reader's own time zone. */
+const longDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
 const EXPORT_FORMATS = 'PDF, DOCX, EPUB and Markdown';
 
@@ -82,6 +90,8 @@ function freeTrialCopy(q: PlanQuotas): string {
 export default function BillingSettingsForm({
   plan,
   hasBillingAccount,
+  proEndsAt,
+  paymentOverdue,
   checkoutConfirmation,
   onCheckAgain,
 }: BillingSettingsFormProps) {
@@ -170,7 +180,19 @@ export default function BillingSettingsForm({
         <CardDescription>Manage your subscription plan</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {isPro ? (
+        {isPro && proEndsAt ? (
+          <div className="space-y-1">
+            <p className="font-medium">Your Pro plan is cancelled</p>
+            <p className="text-sm text-muted-foreground">
+              {paymentOverdue
+                ? `It ends on ${longDate(proEndsAt)}. Your last payment didn't go through, and Stripe may try it again.`
+                : `You can use Pro until ${longDate(proEndsAt)}, and you won't be charged again.`}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              If you change your mind before then, you can reactivate it under Manage billing.
+            </p>
+          </div>
+        ) : isPro ? (
           <div className="space-y-1">
             <p className="font-medium">You&apos;re on the Pro plan</p>
             <p className="text-sm text-muted-foreground">

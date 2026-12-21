@@ -89,6 +89,22 @@ describe('SettingsPage billing tab', () => {
     expect(screen.getByText(/pro plan/i)).toBeInTheDocument();
   });
 
+  it.each([
+    ['active', /you won't be charged again/i],
+    ['past_due', /may try it again/i],
+  ])('says a cancelled plan is cancelled when its status is %s (#1449)', async (status, text) => {
+    setSearch('?tab=billing');
+    mockProfile({
+      ...loadedProfile('pro'),
+      pro_ends_at: '2027-01-21T12:00:00Z',
+      stripe_subscription_status: status,
+    });
+    render(<SettingsPage />);
+
+    expect(await screen.findByText('Your Pro plan is cancelled')).toBeInTheDocument();
+    expect(screen.getByText(text)).toHaveTextContent('January 21, 2027');
+  });
+
   it('hides the shared Save button on the Billing tab', async () => {
     const user = userEvent.setup();
     mockProfile(loadedProfile('free'));

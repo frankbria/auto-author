@@ -298,3 +298,41 @@ describe('BillingSettingsForm', () => {
     expect(screen.queryByText('Free trial')).not.toBeInTheDocument();
   });
 });
+
+describe('BillingSettingsForm for a cancelled Pro plan (#1449)', () => {
+  const ENDS = '2027-01-21T12:00:00Z';
+  beforeEach(() => {
+    mockGetPlanQuotas.mockResolvedValue(QUOTAS);
+    mockGetRenewalDisclosure.mockResolvedValue(DISCLOSURE);
+  });
+
+  it('says it is cancelled, until when Pro works, and that nothing more is charged', async () => {
+    render(<BillingSettingsForm plan="pro" hasBillingAccount proEndsAt={ENDS} />);
+    expect(await screen.findByText('Your Pro plan is cancelled')).toBeInTheDocument();
+    expect(
+      screen.getByText(/You can use Pro until January 21, 2027, and you won't be charged again\./)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/you're on the pro plan|thanks for supporting/i)).not.toBeInTheDocument();
+    // Where it can be reactivated.
+    expect(screen.getByText(/change your mind/i)).toHaveTextContent(/Manage billing/);
+    expect(screen.getByRole('button', { name: 'Manage billing' })).toBeEnabled();
+  });
+
+  it('does not promise no more charges while a failed payment is being retried', async () => {
+    render(
+      <BillingSettingsForm plan="pro" hasBillingAccount proEndsAt={ENDS} paymentOverdue />
+    );
+    expect(await screen.findByText('Your Pro plan is cancelled')).toBeInTheDocument();
+    expect(screen.getByText(/ends on January 21, 2027/)).toHaveTextContent(/may try it again/);
+    expect(document.body).not.toHaveTextContent(/won't be charged again/);
+  });
+
+  it.each([
+    ['pro', null],
+    ['free', ENDS],
+  ])('says nothing about a cancellation on %s with end date %s', async (plan, proEndsAt) => {
+    render(<BillingSettingsForm plan={plan} proEndsAt={proEndsAt} />);
+    await screen.findByText(plan === 'pro' ? /you're on the pro plan/i : 'Free trial');
+    expect(document.body).not.toHaveTextContent(/cancelled/i);
+  });
+});

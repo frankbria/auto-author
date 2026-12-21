@@ -22,6 +22,7 @@ from app.db.stripe_events import is_event_processed, mark_event_processed
 from app.db.user import (
     get_user_by_auth_id,
     get_user_by_stripe_customer_id,
+    record_cancellation,
     update_user,
     was_deleted,
 )
@@ -337,6 +338,7 @@ async def _apply_subscription_event(
             # decides, and a paid session from before a cancellation must not
             # block the next checkout (#912).
             "stripe_checkout_session_id": None,
+            **({"stripe_cancellation": None} if deleted else {}),
             # Watermark the ordering filter above compares against. A keep
             # (past_due) write sets no plan, so it doesn't advance it: otherwise
             # a resent older `active` (its first delivery lost) would be
@@ -377,6 +379,13 @@ async def _apply_subscription_event(
             user["auth_id"],
         )
         return {"status": "stale_event", "event_id": event_id}
+
+    if not deleted:
+        # cancel_at, not cancel_at_period_end: a portal cancellation sets it in
+        # both of Stripe's billing modes, and only classic mode sets the other.
+        cancel_at = subscription.get("cancel_at")
+        ends_at = datetime.fromtimestamp(cancel_at, timezone.utc) if cancel_at else None
+        await record_cancellation(user["auth_id"], event_subscription_id, ends_at, event_created)
 
     # The consent record lives until the subscription ends + 4 years (#948).
     await sync_renewal_consent(user["auth_id"], _ended_at(subscription, event_created))

@@ -76,6 +76,8 @@ async def read_users_me(
             plan=current_user.get("plan", "free"),
             stripe_customer_id=current_user.get("stripe_customer_id"),
             stripe_subscription_id=current_user.get("stripe_subscription_id"),
+            stripe_subscription_status=current_user.get("stripe_subscription_status"),
+            pro_ends_at=current_user.get("pro_ends_at"),
             created_at=current_user.get("created_at"),
             updated_at=current_user.get("updated_at"),
             books=current_user.get("books", []),

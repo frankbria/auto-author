@@ -67,6 +67,16 @@ def as_app_user(doc: Optional[Dict]) -> Optional[Dict]:
         first, _, last = (doc.get("name") or doc["email"].split("@")[0]).partition(" ")
         user.setdefault("first_name", first)
         user.setdefault("last_name", last)
+    # When a cancelled Pro plan ends (#1449). Only for the subscription the user
+    # has now, so one that has ended or been replaced leaves nothing behind.
+    cancellation = doc.get("stripe_cancellation") or {}
+    if (
+        cancellation.get("ends_at")
+        and user["plan"] == "pro"
+        and cancellation["subscription_id"] == doc.get("stripe_subscription_id")
+    ):
+        # Mongo returns naive UTC; say so, or a browser reads it as local time.
+        user["pro_ends_at"] = cancellation["ends_at"].replace(tzinfo=timezone.utc)
     return user
 
 
@@ -213,6 +223,32 @@ async def update_user(
         )
 
     return as_app_user(updated_user)
+
+
+async def record_cancellation(
+    auth_id: str, subscription_id: str, ends_at: Optional[datetime], event_created: Optional[int],
+) -> None:
+    """Store when the user's current subscription is set to end, or None when it
+    is not (#1449), unless a newer event for it already said.
+
+    It has its own event time because the plan's watermark is not advanced by a
+    past_due event (#768), so it cannot order two of them.
+    """
+    created = event_created or 0
+    await users_collection.update_one(
+        {
+            **user_key(auth_id),
+            "deleted_at": {"$exists": False},
+            "stripe_subscription_id": subscription_id,
+            "$or": [
+                {"stripe_cancellation.subscription_id": {"$ne": subscription_id}},
+                {"stripe_cancellation.event_created": {"$lte": created}},
+            ],
+        },
+        {"$set": {"stripe_cancellation": {
+            "subscription_id": subscription_id, "event_created": created, "ends_at": ends_at,
+        }}},
+    )
 
 
 async def swap_checkout_session(auth_id: str, session_id: str) -> Optional[str]:
