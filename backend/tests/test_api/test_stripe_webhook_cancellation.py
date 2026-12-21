@@ -88,6 +88,11 @@ async def test_late_events_change_nothing_while_a_payment_is_being_retried(pro):
     resent = await _post_signed(pro, event("evt_active", 2_500))
     assert resent.json()["status"] == "processed"
     assert await _ends_at() == ENDS_AT
+    # Nor say the payment went through, or Billing promises no more charges.
+    assert (await _user())["pro_payment_overdue"] is True
+
+    await _post_signed(pro, event("evt_paid", 5_000, ENDS))
+    assert (await _user())["pro_payment_overdue"] is False
 
 
 async def test_nothing_is_left_once_the_subscription_ends(pro):
@@ -127,7 +132,7 @@ async def test_a_plan_that_is_not_pro_has_no_pro_end_date(pro):
 async def test_a_failed_write_of_the_date_is_retried_by_stripe(pro, monkeypatch):
     real = webhooks.record_cancellation
 
-    async def fail(*args):
+    async def fail(*args, **kwargs):
         raise RuntimeError("database gone")
 
     monkeypatch.setattr(webhooks, "record_cancellation", fail)

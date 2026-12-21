@@ -16,6 +16,7 @@ CANCELLED = {
         "subscription_id": "sub_1",
         "event_created": 1,
         "ends_at": datetime(2027, 1, 21, 9, 30, tzinfo=timezone.utc),
+        "payment_overdue": True,
     },
 }
 
@@ -33,12 +34,13 @@ async def test_the_profile_gives_the_end_date_with_its_time_zone(auth_client_fac
     saved = (await client.patch("/api/v1/users/me", json={"bio": "Writes."})).json()
     for profile in (read, saved):
         assert profile["pro_ends_at"] == "2027-01-21T09:30:00Z"
-        assert profile["stripe_subscription_status"] == "active"
+        assert profile["pro_payment_overdue"] is True
 
 
 async def test_a_plan_with_no_known_cancellation_has_none(auth_client_factory):
     client = await _client(auth_client_factory, plan="pro", stripe_subscription_id="sub_1")
     assert (await client.get("/api/v1/users/me")).json()["pro_ends_at"] is None
+    assert (await client.get("/api/v1/users/me")).json()["pro_payment_overdue"] is False
 
 
 async def test_nobody_can_set_their_own(auth_client_factory):

@@ -5,7 +5,7 @@ Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep 
 ### 2026-12-20
 - **Billing says when a cancelled Pro plan ends (#1449)**: after cancelling in Stripe's portal, Settings → Billing still said "You're on the Pro plan". It now says the plan is cancelled, until when Pro works, and that nothing more will be charged; while a failed payment is still being retried it says Stripe may try it again instead. Reactivating removes the message, and so does the end of the subscription.
   - **Where the date comes from:** `cancel_at` in the subscription webhook. A portal cancellation sets it in both of Stripe's billing modes; `cancel_at_period_end` stays false in flexible mode, the default for new subscriptions.
-  - **Stored** as `stripe_cancellation` (subscription, event time, end date) by its own conditional write, because the plan's out-of-order mark doesn't advance on `past_due` events. It is read only for the current subscription while the plan is Pro, as `pro_ends_at` on `GET /users/me` and in "Download my data". Deleting the account erases it.
+  - **Stored** as `stripe_cancellation` (subscription, event time, end date, whether a payment is overdue) by its own conditional write, because the plan's out-of-order mark doesn't advance on `past_due` events. It is read only for the current subscription while the plan is Pro, as `pro_ends_at` on `GET /users/me` and in "Download my data". Deleting the account erases it.
   - **Not covered:** a plan cancelled before this version has no stored date until Stripe sends another event for it.
 - **Escape closes "Export Complete!" (#1449)**: the export dialog blocked Escape once the export had finished or failed, which is when nothing is left to interrupt.
 

@@ -385,7 +385,10 @@ async def _apply_subscription_event(
         # both of Stripe's billing modes, and only classic mode sets the other.
         cancel_at = subscription.get("cancel_at")
         ends_at = datetime.fromtimestamp(cancel_at, timezone.utc) if cancel_at else None
-        await record_cancellation(user["auth_id"], event_subscription_id, ends_at, event_created)
+        await record_cancellation(
+            user["auth_id"], event_subscription_id, ends_at, event_created,
+            payment_overdue=status == "past_due",
+        )
 
     # The consent record lives until the subscription ends + 4 years (#948).
     await sync_renewal_consent(user["auth_id"], _ended_at(subscription, event_created))

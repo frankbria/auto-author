@@ -73,8 +73,8 @@ export type UserProfile = {
   preferences: UserPreferences;
   plan?: string; // Entitlement plan (issue #174); optional to tolerate older responses
   stripe_customer_id?: string | null; // Stripe linkage (issue #221/#222)
-  stripe_subscription_status?: string | null;
   pro_ends_at?: string | null; // When a cancelled Pro plan ends (#1449); null unless cancelled
+  pro_payment_overdue?: boolean; // Stripe may still charge for the cancelled plan
 };
 
 export type ProfileUpdateData = {

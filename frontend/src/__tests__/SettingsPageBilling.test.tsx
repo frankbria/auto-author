@@ -90,14 +90,14 @@ describe('SettingsPage billing tab', () => {
   });
 
   it.each([
-    ['active', /you won't be charged again/i],
-    ['past_due', /may try it again/i],
-  ])('says a cancelled plan is cancelled when its status is %s (#1449)', async (status, text) => {
+    [false, /you won't be charged again/i],
+    [true, /may try it again/i],
+  ])('says a cancelled plan is cancelled, with a payment overdue: %s (#1449)', async (overdue, text) => {
     setSearch('?tab=billing');
     mockProfile({
       ...loadedProfile('pro'),
       pro_ends_at: '2027-01-21T12:00:00Z',
-      stripe_subscription_status: status,
+      pro_payment_overdue: overdue,
     });
     render(<SettingsPage />);
 

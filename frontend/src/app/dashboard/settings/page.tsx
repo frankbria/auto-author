@@ -65,7 +65,7 @@ export default function SettingsPage() {
     setPlan(profile?.plan);
     setHasBillingAccount(Boolean(profile?.stripe_customer_id));
     setProEndsAt(profile?.pro_ends_at ?? null);
-    setPaymentOverdue(profile?.stripe_subscription_status === 'past_due');
+    setPaymentOverdue(profile?.pro_payment_overdue ?? false);
   }, []);
 
   useEffect(() => {

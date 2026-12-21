@@ -77,6 +77,8 @@ def as_app_user(doc: Optional[Dict]) -> Optional[Dict]:
     ):
         # Mongo returns naive UTC; say so, or a browser reads it as local time.
         user["pro_ends_at"] = cancellation["ends_at"].replace(tzinfo=timezone.utc)
+        # Not read from stripe_subscription_status, which a late event can change.
+        user["pro_payment_overdue"] = cancellation.get("payment_overdue", False)
     return user
 
 
@@ -227,9 +229,11 @@ async def update_user(
 
 async def record_cancellation(
     auth_id: str, subscription_id: str, ends_at: Optional[datetime], event_created: Optional[int],
+    payment_overdue: bool,
 ) -> None:
     """Store when the user's current subscription is set to end, or None when it
-    is not (#1449), unless a newer event for it already said.
+    is not (#1449), and whether its last payment is overdue, unless a newer
+    event for it already said.
 
     It has its own event time because the plan's watermark is not advanced by a
     past_due event (#768), so it cannot order two of them.
@@ -247,6 +251,7 @@ async def record_cancellation(
         },
         {"$set": {"stripe_cancellation": {
             "subscription_id": subscription_id, "event_created": created, "ends_at": ends_at,
+            "payment_overdue": payment_overdue,
         }}},
     )
 
