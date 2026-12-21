@@ -1,0 +1,96 @@
+"""Model text is turned into the HTML the editor stores (#1452)."""
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from app.services.ai.editor_html import draft_to_html, rewrite_to_html
+from app.services.ai_service import AIService
+
+
+def _reply(text):
+    return Mock(choices=[Mock(message=Mock(content=text), finish_reason="stop")])
+
+
+def test_paragraphs_headings_emphasis_and_lists():
+    assert draft_to_html(
+        "One **bold** and *soft*\nline.\n\n## A part\n\n- first\n- second\n\n1. one\n2. two\n\n> said", "T"
+    ) == (
+        "<p>One <strong>bold</strong> and <em>soft</em> line.</p><h2>A part</h2>"
+        "<ul><li>first</li><li>second</li></ul><ol><li>one</li><li>two</li></ol>"
+        "<blockquote><p>said</p></blockquote>"
+    )
+
+
+@pytest.mark.parametrize("opening", [
+    "**Chapter 3: Naming the Decision**",
+    "**Chapter Title: Naming the Decision**",
+    "# Naming the Decision",
+    "## Chapter 3\n\n# Naming the decision",
+    "Naming the Decision",
+    "# Chapter Three: Naming the Decision",
+    "# Chapter 3 Naming the Decision",
+])
+def test_the_drafts_own_chapter_title_is_dropped(opening):
+    assert draft_to_html(f"{opening}\n\nRay had a shelf.", "Naming the Decision") == "<p>Ray had a shelf.</p>"
+
+
+@pytest.mark.parametrize("opening, html", [
+    ("## Why it matters", "<h2>Why it matters</h2>"),
+    ("## Chapter 3 in brief", "<h2>Chapter 3 in brief</h2>"),
+    ("**Chapter and verse**", "<p><strong>Chapter and verse</strong></p>"),
+    ("Chapter 3 of my first book was about Ray.", "<p>Chapter 3 of my first book was about Ray.</p>"),
+])
+def test_an_opening_that_is_not_the_title_stays(opening, html):
+    assert draft_to_html(f"{opening}\n\nText.", "Naming the Decision") == html + "<p>Text.</p>"
+
+
+def test_a_subheading_that_repeats_the_title_is_dropped():
+    html = draft_to_html("Ray.\n\n## Naming the Decision\n\nText.\n\n## Chapter 2 in brief", "Naming the Decision")
+    assert html == "<p>Ray.</p><p>Text.</p><h2>Chapter 2 in brief</h2>"
+
+
+def test_a_top_level_heading_sits_below_the_chapters_own():
+    assert draft_to_html("Intro.\n\n# Part", "T") == "<p>Intro.</p><h2>Part</h2>"
+
+
+def test_marks_that_mean_nothing_to_the_editor_do_not_show():
+    html = draft_to_html("One.\n\n---\n\nTwo.\n---\n\n    Three.\n\n[Add: what you charged]", "T")
+    assert html == "<p>One.</p><p>Two.</p><p>Three.</p><p>[Add: what you charged]</p>"
+
+
+def test_tags_in_markdown_are_text_not_markup():
+    html = draft_to_html("Hi <script>alert(1)</script> <img src=x onerror=y>", "T")
+    assert "<script" not in html and "<img" not in html
+
+
+def test_html_from_the_model_is_left_as_it_is():
+    html = "<h2>Part</h2><p>2 * 3 * 4 <strong>x</strong></p>"
+    assert rewrite_to_html(html) == html
+    assert rewrite_to_html(f"```html\n{html}\n```") == html
+
+
+def test_a_rewritten_phrase_stays_inside_its_paragraph():
+    assert rewrite_to_html("A *better* phrase & more.") == "A <em>better</em> phrase &amp; more."
+
+
+def test_a_rewrite_of_several_paragraphs_keeps_them():
+    assert rewrite_to_html("One.\n\nTwo.") == "<p>One.</p><p>Two.</p>"
+
+
+async def test_a_generated_draft_is_html_and_its_words_are_counted_without_marks():
+    service = AIService()
+    service._make_openai_request = AsyncMock(return_value=_reply("**Chapter 1: T**\n\nOne **two**.\n\n- three"))
+    result = await service.generate_chapter_draft("T", "", [{"question": "Q", "answer": "A"}])
+    assert result["draft"] == "<p>One <strong>two</strong>.</p><ul><li>three</li></ul>"
+    assert result["metadata"]["word_count"] == 3
+
+
+@pytest.mark.parametrize("call, key", [
+    (lambda s: s.enhance_text("One. Two.", "clarity"), "enhanced"),
+    (lambda s: s.transform_text_style("One. Two.", "professional"), "transformed"),
+    (lambda s: s.enhance_transcription("one two"), "enhanced"),
+])
+async def test_every_rewrite_returns_editor_html(call, key):
+    service = AIService()
+    service._make_openai_request = AsyncMock(return_value=_reply("One **new**.\n\nTwo."))
+    assert (await call(service))[key] == "<p>One <strong>new</strong>.</p><p>Two.</p>"

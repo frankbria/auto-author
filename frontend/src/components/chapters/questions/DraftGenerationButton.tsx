@@ -197,8 +197,8 @@ export function DraftGenerationButton({
   };
 
   const handleUseDraft = () => {
-    if (generatedDraft && onDraftGenerated) {
-      onDraftGenerated(generatedDraft);
+    if (sanitizedDraft && onDraftGenerated) {
+      onDraftGenerated(sanitizedDraft);
       setIsOpen(false);
 
       toast({

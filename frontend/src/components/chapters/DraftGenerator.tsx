@@ -222,8 +222,8 @@ export function DraftGenerator({
   };
 
   const handleUseDraft = () => {
-    if (generatedDraft && onDraftGenerated) {
-      onDraftGenerated(generatedDraft);
+    if (sanitizedDraft && onDraftGenerated) {
+      onDraftGenerated(sanitizedDraft);
       setIsOpen(false);
       toast({
         title: 'Draft Applied',
@@ -402,7 +402,7 @@ export function DraftGenerator({
                 <DraftCheckNotice />
                 <div className="border rounded-lg p-4 max-h-96 overflow-y-auto bg-muted/30">
                   <DraftText
-                    className="text-sm leading-relaxed whitespace-pre-wrap"
+                    className="prose prose-sm max-w-none dark:prose-invert"
                     html={sanitizedDraft || ''}
                   />
                 </div>
@@ -424,7 +424,7 @@ export function DraftGenerator({
               )}
 
               {/* Action Buttons */}
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-3">
                 <Button
                   variant="outline"
                   onClick={() => {

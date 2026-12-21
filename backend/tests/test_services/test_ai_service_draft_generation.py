@@ -68,7 +68,7 @@ class TestAIServiceDraftGeneration:
         # Assertions
         assert result["success"] is True
         assert "draft" in result
-        assert result["draft"] == "This is a generated draft based on the Q&A responses."
+        assert result["draft"] == "<p>This is a generated draft based on the Q&amp;A responses.</p>"
         assert "metadata" in result
         assert result["metadata"]["word_count"] > 0
         assert result["metadata"]["writing_style"] == "informative"

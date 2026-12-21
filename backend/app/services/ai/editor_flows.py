@@ -14,6 +14,7 @@ from app.services.transcription_enhancement import (
     TRANSCRIPTION_ENHANCEMENT_LABEL,
     get_transcription_enhancement_prompt,
 )
+from app.services.ai.editor_html import rewrite_to_html
 from app.services.ai.transport import (
     CLEANUP_MIN_PERCENT_KEPT,
     REWRITE_MIN_PERCENT_KEPT,
@@ -112,7 +113,7 @@ class EditorFlowsMixin:
 
             return {
                 "success": True,
-                "transformed": transformed,
+                "transformed": rewrite_to_html(transformed),
                 "metadata": {
                     "target_style": target_style,
                     "style_label": STYLE_LABELS.get(target_style, target_style),
@@ -223,7 +224,7 @@ class EditorFlowsMixin:
 
             return {
                 "success": True,
-                "enhanced": enhanced,
+                "enhanced": rewrite_to_html(enhanced),
                 "metadata": {
                     "enhancement_type": enhancement_type,
                     "enhancement_label": ENHANCEMENT_LABELS.get(
@@ -322,7 +323,7 @@ class EditorFlowsMixin:
                 }
             return {
                 "success": True,
-                "enhanced": enhanced,
+                "enhanced": rewrite_to_html(enhanced),
                 "metadata": {
                     "enhancement_type": "transcription",
                     "enhancement_label": TRANSCRIPTION_ENHANCEMENT_LABEL,

@@ -77,13 +77,21 @@ def _html_to_markdown(content: str, *, for_a_markdown_reader: bool) -> str:
                 text = re.sub(r"^(\s*)(#{1,6} )", r"\1\\\2", text)
             return super().convert_p(el, text, parent_tags)
 
+        def convert_blockquote(self, el, text, parent_tags):
+            # The builders have no quoted style, and printed the `> ` (#1452).
+            if for_a_markdown_reader:
+                return super().convert_blockquote(el, text, parent_tags)
+            return f"\n\n{text.strip()}\n\n"
+
         def convert_hN(self, n, el, text, parent_tags):
             # markdownify stops at the sixth level itself.
             return super().convert_hN(n + below_the_chapter_heading, el, text, parent_tags)
 
     converter = _Chapter(
         heading_style=ATX,  # the default writes an h1 as text over a row of `=`
-        bullets="*",  # the default changes the bullet at each level of nesting
+        # One bullet for every level of nesting, and for the builders, which print
+        # it, the character itself (#1452).
+        bullets="*" if for_a_markdown_reader else "•",
         # Only ever `img` here. `strip` drops a tag and keeps the text inside
         # it; a <script> or <style> named here would put its code in the book.
         # Left alone, markdownify drops both, text and all.
@@ -112,7 +120,7 @@ def _blocks_for_the_builders(markdown: str) -> str:
         if i % 2:  # the inside of a code block
             parts[i] = textwrap.indent(part, '    ')
         else:
-            parts[i] = re.sub(r'\n(?=[ \t]*(?:\*|\d+\.) )', '\n\n', part)
+            parts[i] = re.sub(r'\n(?=[ \t]*(?:•|\d+\.) )', '\n\n', part)
     return ''.join(parts)
 
 

@@ -6,9 +6,11 @@ from app.schemas.ai_input import (
     MAX_CHAPTER_TITLE_CHARS,
 )
 from app.services.ai_errors import AIServiceError
+from app.services.ai.editor_html import draft_to_html
 from app.services.ai.transport import (
     DRAFT_WORDS_TO_TOKENS_FACTOR,
     logger,
+    visible_text,
 )
 
 DRAFT_SYSTEM_MESSAGE = (
@@ -105,12 +107,13 @@ class DraftFlowsMixin:
             draft_content = choice.message.content
 
             # Calculate metadata
-            word_count = len(draft_content.split())
+            draft_html = draft_to_html(draft_content, chapter_title)
+            word_count = sum(any(c.isalnum() for c in word) for word in visible_text(draft_html).split())
             estimated_reading_time = max(1, word_count // 200)  # ~200 words per minute
 
             return {
                 "success": True,
-                "draft": draft_content,
+                "draft": draft_html,
                 "metadata": {
                     "word_count": word_count,
                     "estimated_reading_time": estimated_reading_time,

@@ -181,7 +181,7 @@ export function ChapterEditor({
     const { from, to, empty } = editor.state.selection;
     if (!empty) {
       enhanceRangeRef.current = { from, to };
-      return editor.state.doc.textBetween(from, to, '\n');
+      return editor.state.doc.textBetween(from, to, '\n\n');
     }
     enhanceRangeRef.current = null;
     return editor.getHTML();

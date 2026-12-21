@@ -805,12 +805,12 @@ class TestHtmlBecomesMarkdownWithoutHtml2text:
         """A tight Markdown list is one block. In a PDF paragraph its lines run together."""
         html = "<ul><li><p>One</p></li><li><p>Two</p></li></ul><ol><li><p>First</p></li><li><p>Second</p></li></ol>"
 
-        assert [text for _, text in self._builders_get(html)] == ["* One", "* Two", "1. First", "2. Second"]
+        assert [text for _, text in self._builders_get(html)] == ["• One", "• Two", "1. First", "2. Second"]
 
     def test_a_nested_list_keeps_every_item(self):
         html = "<ul><li><p>Outer</p><ul><li><p>Inner a</p></li><li><p>Inner b</p></li></ul></li><li><p>Last</p></li></ul>"
 
-        assert [text for _, text in self._builders_get(html)] == ["* Outer", "* Inner a", "* Inner b", "* Last"]
+        assert [text for _, text in self._builders_get(html)] == ["• Outer", "• Inner a", "• Inner b", "• Last"]
 
     def test_a_script_or_a_style_block_contributes_nothing(self):
         """markdownify drops both, text and all, when left alone. Naming them in its `strip`
@@ -855,7 +855,7 @@ class TestHtmlBecomesMarkdownWithoutHtml2text:
     def test_lines_of_code_that_look_like_list_items_stay_in_their_block_for_the_builders(self):
         html = "<p>Notes:</p><pre><code>* not a list\n1. nor this\n</code></pre><ul><li><p>A real item</p></li></ul>"
 
-        assert [text for _, text in self._builders_get(html)] == ["Notes:", "* not a list\n    1. nor this", "* A real item"]
+        assert [text for _, text in self._builders_get(html)] == ["Notes:", "* not a list\n    1. nor this", "• A real item"]
 
     def test_a_comment_in_a_code_block_is_not_moved_down_two_heading_levels(self):
         """The export moves a chapter's headings below its chapter heading. That was done by

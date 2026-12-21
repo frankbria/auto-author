@@ -93,14 +93,14 @@ class TestTextThatOnlyLooksLikeAMarkerIsAsTyped:
 class TestInsideAHeadingAndAListItem:
     async def test_docx(self):
         heading = await _docx_paragraph(NESTED, "A bold heading")
-        item = await _docx_paragraph(NESTED, "* slanted item")
+        item = await _docx_paragraph(NESTED, "• slanted item")
         assert ("bold", True, False) in _styled_runs(heading)
         assert ("slanted", False, True) in _styled_runs(item)
 
     async def test_epub(self):
         chapter = await _epub_chapter(NESTED)
         assert "A <strong>bold</strong> heading" in chapter
-        assert "<p>* <em>slanted</em> item</p>" in chapter
+        assert "<p>• <em>slanted</em> item</p>" in chapter
 
 
 async def test_the_markdown_export_keeps_its_markers():
