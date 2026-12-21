@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useTheme } from 'next-themes';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import BillingSettingsForm, { type CheckoutConfirmation } from '@/components/settings/BillingSettingsForm';
 import ExportSettingsForm from '@/components/settings/ExportSettingsForm';
@@ -14,7 +14,7 @@ import WritingPreferencesForm, {
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useProfileApi, type UserPreferences } from '@/hooks/useProfileApi';
+import { useProfileApi, type UserPreferences, type UserProfile } from '@/hooks/useProfileApi';
 import { invalidateUserPreferencesCache } from '@/hooks/useUserPreferences';
 import { toast } from '@/lib/toast';
 
@@ -55,8 +55,18 @@ export default function SettingsPage() {
   const [plan, setPlan] = useState<string | undefined>(undefined);
   // Stripe customer linkage (#222) — gates the billing-portal button exactly like the backend.
   const [hasBillingAccount, setHasBillingAccount] = useState(false);
+  // Set while a Pro plan is cancelled but still running (#1449).
+  const [proEndsAt, setProEndsAt] = useState<string | null>(null);
+  const [paymentOverdue, setPaymentOverdue] = useState(false);
   // Set on the way back from Stripe checkout, until the plan is Pro.
   const [checkoutConfirmation, setCheckoutConfirmation] = useState<CheckoutConfirmation | null>(null);
+
+  const showBilling = useCallback((profile: UserProfile | null) => {
+    setPlan(profile?.plan);
+    setHasBillingAccount(Boolean(profile?.stripe_customer_id));
+    setProEndsAt(profile?.pro_ends_at ?? null);
+    setPaymentOverdue(profile?.pro_payment_overdue ?? false);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -65,8 +75,7 @@ export default function SettingsPage() {
         if (!active) return;
         const loaded = profile?.preferences ?? {};
         setPreferences(loaded);
-        setPlan(profile?.plan);
-        setHasBillingAccount(Boolean(profile?.stripe_customer_id));
+        showBilling(profile);
         setLoadOutcome({ attempt: loadAttempt, state: 'loaded' });
         // The stored preference is the source of truth — sync next-themes
         // (which persists per-browser) so all devices converge on it.
@@ -82,7 +91,7 @@ export default function SettingsPage() {
     return () => {
       active = false;
     };
-  }, [getUserProfile, loadAttempt]);
+  }, [getUserProfile, loadAttempt, showBilling]);
 
   // The redirect back from Stripe proves nothing (anyone can open that URL): only the
   // webhook changes the plan. So read the plan again until it is Pro or the time is up.
@@ -110,8 +119,7 @@ export default function SettingsPage() {
         return;
       }
       stop();
-      setPlan(profile.plan);
-      setHasBillingAccount(Boolean(profile.stripe_customer_id));
+      showBilling(profile);
       setCheckoutConfirmation(null);
       toast({
         title: "You're on Pro",
@@ -121,7 +129,7 @@ export default function SettingsPage() {
     };
     void check();
     return stop;
-  }, [checkoutConfirmation, getUserProfile, loadState]);
+  }, [checkoutConfirmation, getUserProfile, loadState, showBilling]);
 
   // Land back from Stripe checkout (issue #221) on the Billing tab with its status,
   // then strip the query param so a refresh can't repeat it. Also honor ?tab= deep links
@@ -254,6 +262,8 @@ export default function SettingsPage() {
               <BillingSettingsForm
                 plan={plan}
                 hasBillingAccount={hasBillingAccount}
+                proEndsAt={proEndsAt}
+                paymentOverdue={paymentOverdue}
                 checkoutConfirmation={checkoutConfirmation}
                 onCheckAgain={() => setCheckoutConfirmation('checking')}
               />

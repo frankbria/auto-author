@@ -89,6 +89,22 @@ describe('SettingsPage billing tab', () => {
     expect(screen.getByText(/pro plan/i)).toBeInTheDocument();
   });
 
+  it.each([
+    [false, /you won't be charged again/i],
+    [true, /may try it again/i],
+  ])('says a cancelled plan is cancelled, with a payment overdue: %s (#1449)', async (overdue, text) => {
+    setSearch('?tab=billing');
+    mockProfile({
+      ...loadedProfile('pro'),
+      pro_ends_at: '2027-01-21T12:00:00Z',
+      pro_payment_overdue: overdue,
+    });
+    render(<SettingsPage />);
+
+    expect(await screen.findByText('Your Pro plan is cancelled')).toBeInTheDocument();
+    expect(screen.getByText(text)).toHaveTextContent('January 21, 2027');
+  });
+
   it('hides the shared Save button on the Billing tab', async () => {
     const user = userEvent.setup();
     mockProfile(loadedProfile('free'));

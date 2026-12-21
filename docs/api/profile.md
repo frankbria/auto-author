@@ -71,6 +71,8 @@ Retrieves the authenticated user's profile information.
   "plan": "free",
   "stripe_customer_id": null,
   "stripe_subscription_id": null,
+  "stripe_subscription_status": null,
+  "pro_ends_at": null,
   "preferences": {
     "theme": "dark",
     "email_notifications": true,

@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 # field added to users later is not exported until someone decides it should be.
 EXPORTED_PROFILE_FIELDS = (
     "email", "first_name", "last_name", "display_name", "bio", "avatar_url",
-    "preferences", "plan", "stripe_subscription_status", "created_at",
+    "preferences", "plan", "stripe_subscription_status", "pro_ends_at", "created_at",
     "updated_at", "terms_version", "terms_accepted_at", "milestones", "milestones_off",
 )
 
