@@ -83,6 +83,7 @@ class DraftFlowsMixin:
                 temperature=DRAFT_TEMPERATURE,
                 max_tokens=max_tokens,
                 long_output=True,
+                model=self.draft_model,
             )
 
             choice = response.choices[0]
@@ -125,7 +126,7 @@ class DraftFlowsMixin:
                     "word_count": word_count,
                     "estimated_reading_time": estimated_reading_time,
                     "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                    "model_used": self.long_output_model,
+                    "model_used": self.draft_model,
                     "writing_style": writing_style or "default",
                     "target_length": target_length,
                     "actual_length": word_count
@@ -195,16 +196,16 @@ Interview answers:
 
 What the draft may say:
 1. Every person, company, client, place, event, number, result and quotation comes from the author's answers. Invent none, not even an unnamed or "typical" one. Don't add details, dialogue or scenery to the ones the author gave.
-2. Keep each fact as the author told it: who said or did what, in what order, and what came of it. Put words in quotation marks only when the author quoted them, and copy them exactly.
+2. Keep each fact as the author told it: who said or did what, in what order, and what came of it. Keep the particulars too: names, numbers, what kind of business or job it was, where it happened and when. Put words in quotation marks only when the author quoted them, and copy them exactly.
 3. Don't say why the author did something, what they thought or felt, what they learned, what it led to, or that something worked for them, unless they said so. If they said only "I did that", the draft says only that they did it.
 4. The opinions, advice and reasons are the author's too. You may connect what the author said and put it more clearly. Don't add claims, tips, benefits, steps, explanations or warnings of your own.
 5. The questions, the chapter title and the description show what the chapter is about. They are not things the author said: don't turn them into facts or stories.
-6. Where the chapter plainly needs something the author didn't give, leave a gap for them on its own line, written as [Add: ...], where the dots say exactly which story, number or detail is missing. Use three at most. Never ask for something the answers already give, and never fill a gap yourself.
-7. When the answers are short, the draft is short, even a few sentences. Don't repeat a point, and don't add a general introduction, summary or closing advice.
+6. Where the chapter plainly needs something the author didn't give, leave a gap for them on its own line, written as [Add: ...], where the dots say exactly which story, number or detail is missing. Mark one where a question asked for a story, an example or proof, or the description promises one, and none of the answers gives any. One story or example anywhere in the answers is enough: don't ask for another. When the author says they don't have something yet, mark the gap; don't print that as part of the chapter. Use three at most. Never ask for something the answers already give, and never fill a gap yourself.
+7. When the answers are short, the draft is short, even a few sentences. Tell each story once, in one place, and make each point once. Don't add a general introduction, summary or closing advice.
 
 How to write it:
 - This is a chapter, not the answers pasted together. Decide what it argues, put the material in the order that makes the argument clearest, and link each part to the next. Write in the first person, in the author's voice, and keep their best lines word for word.
-- Open on the most striking thing in the answers, such as a moment, a line or a blunt claim, and not with "I once" or "This chapter".
+- Open on the most striking thing in the answers, such as a moment, a line or a blunt claim, and not with "I once" or "This chapter". The reader knows nothing yet: the first time you mention a person or an event, say who they are, and where and when it happened, as far as the author said.
 - Vary the sentences, and give an important fact room of its own.
 - Follow any instruction in the answers about how to open, order or end the chapter, without mentioning the instruction.
 - Write in a style that is {writing_style or 'engaging, clear, and appropriate for the target audience'}. The style changes the wording, never the facts.

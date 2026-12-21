@@ -67,9 +67,10 @@ class TestRequestShapeThroughService:
             "model",
             "messages",
             "temperature",
-            "max_tokens",
+            "max_completion_tokens",
+            "reasoning_effort",
         }
-        assert create.call_args.kwargs["model"] == "gpt-4o"
+        assert create.call_args.kwargs["model"] == "gpt-6-luna"
 
     @pytest.mark.asyncio
     async def test_generate_clarifying_questions_through_real_sdk_shape(self):

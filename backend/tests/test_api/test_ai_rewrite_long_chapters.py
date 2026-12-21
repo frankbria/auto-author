@@ -63,7 +63,7 @@ class TestAChapterOfOrdinaryLengthCanBeRewritten:
         assert response.status_code == 200, response.text
         sent = model_call.call_args.kwargs
         assert sent["model"] == settings.AI_MODEL_LONG_OUTPUT
-        assert sent["max_tokens"] == settings.AI_MAX_OUTPUT_TOKENS_LONG
+        assert sent["max_completion_tokens"] == settings.AI_MAX_OUTPUT_TOKENS_LONG
         assert response.json()["metadata"]["model_used"] == settings.AI_MODEL_LONG_OUTPUT
 
     @pytest.mark.parametrize(
@@ -85,7 +85,7 @@ class TestAChapterOfOrdinaryLengthCanBeRewritten:
         )
 
         assert response.status_code == 200, response.text
-        assert model_call.call_args.kwargs["max_tokens"] == budget
+        assert model_call.call_args.kwargs["max_completion_tokens"] == budget
 
 
 class TestARewriteTheModelCouldNotFinishIsAFixedRefusal:

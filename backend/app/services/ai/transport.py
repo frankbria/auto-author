@@ -31,18 +31,17 @@ LIST_MARKER = re.compile(r"^(?:\d+[.)](?!\d)\s*|[-•*]\s+)")
 # a title or "e.g." (#850).
 SENTENCE_END = re.compile(r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bSt)(?<!\bvs)(?<!\be\.g)(?<!\bi\.e)\.(?:\s+|$)")
 
-# Drafts and TOCs run on the long-output model class (settings.AI_MODEL_LONG_OUTPUT,
-# default gpt-4o: 128k context / 16k output) so the UI's top length options stay
-# serviceable (#232): gpt-4's 8192-token shared context capped completions at
-# ~4000 tokens. Every other flow uses settings.AI_MODEL_DEFAULT (#917).
+# TOCs and rewrites run on the long-output model class (settings.AI_MODEL_LONG_OUTPUT,
+# default gpt-6-luna), drafts on settings.AI_MODEL_DRAFT with the same cap, so the
+# UI's top length options stay serviceable (#232). Every other flow uses
+# settings.AI_MODEL_DEFAULT (#917).
 # Draft-generation token budget (#181): ~1.6 tokens per English word, clamped by
 # AI_MAX_OUTPUT_TOKENS_LONG (default 8000 covers 5,000 words).
 DRAFT_WORDS_TO_TOKENS_FACTOR = 1.6
 
 # A TOC (6-12 chapters x 2-4 subchapters as pretty JSON) measures ~2k tokens at
 # 8x3 and ~3.7k at 12x4; 1500 truncated every typical one (#774). 6000 leaves
-# headroom over the largest shape the prompt asks for. Runs on the long-output
-# model because gpt-4's 8192-token context is shared with the prompt.
+# headroom over the largest shape the prompt asks for.
 TOC_MAX_COMPLETION_TOKENS = 6000
 
 
@@ -351,6 +350,7 @@ class TransportMixin:
         max_tokens: int = 1000,
         correlation_id: Optional[str] = None,
         long_output: bool = False,
+        model: Optional[str] = None,
     ):
         """
         Make an OpenAI API request with retry logic.
@@ -361,7 +361,8 @@ class TransportMixin:
 
         Args:
             messages: List of message dictionaries for the chat completion
-            temperature: Temperature for response generation
+            temperature: Temperature for response generation; not sent when the
+                model reasons (AI_REASONING_EFFORT)
             max_tokens: Maximum tokens for the response
             correlation_id: Optional correlation ID so retry logs stay
                 correlated with the calling request
@@ -373,18 +374,24 @@ class TransportMixin:
         """
 
         if long_output:
-            model, cap = self.long_output_model, settings.AI_MAX_OUTPUT_TOKENS_LONG
+            default_model, cap = self.long_output_model, settings.AI_MAX_OUTPUT_TOKENS_LONG
         else:
-            model, cap = self.model, settings.AI_MAX_OUTPUT_TOKENS_DEFAULT
+            default_model, cap = self.model, settings.AI_MAX_OUTPUT_TOKENS_DEFAULT
+        model = model or default_model
+
+        # OpenAI's newer models refuse max_tokens; other providers may know only
+        # that name (#1484).
+        budget_name = "max_tokens" if settings.AI_BASE_URL else "max_completion_tokens"
+        # Headroom for hidden reasoning, still under the class cap (#925).
+        options = {budget_name: min(max_tokens + settings.AI_REASONING_HEADROOM_TOKENS, cap)}
+        effort = "" if model.startswith("gpt-4") else settings.AI_REASONING_EFFORT
+        if effort:
+            options["reasoning_effort"] = effort
+        if effort in ("", "none"):
+            options["temperature"] = temperature
 
         def _sync_request():
-            return self.client.chat.completions.create(
-                model=model,
-                messages=messages,
-                temperature=temperature,
-                # Headroom for hidden reasoning, still under the class cap (#925).
-                max_tokens=min(max_tokens + settings.AI_REASONING_HEADROOM_TOKENS, cap),
-            )
+            return self.client.chat.completions.create(model=model, messages=messages, **options)
 
         async def _async_wrapper():
             # Offload the blocking OpenAI HTTP call to a worker thread so it
@@ -424,7 +431,7 @@ class TransportMixin:
             raise
 
     def _untruncated_text(self, response, correlation_id: Optional[str] = None) -> str:
-        """The completion's text, refusing one that hit max_tokens.
+        """The completion's text, refusing one that hit its output budget.
 
         A reasoning model can spend the whole budget thinking and return empty
         content (Nemotron did on analysis, 4 of 4 runs). Parsed anyway, that

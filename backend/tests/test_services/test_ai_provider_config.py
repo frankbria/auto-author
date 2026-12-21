@@ -72,16 +72,17 @@ def stub_service(stub, unset_ai_settings, monkeypatch):
     monkeypatch.setattr(settings, "AI_API_KEY", "stub-key")
     monkeypatch.setattr(settings, "AI_MODEL_DEFAULT", "cheap-default")
     monkeypatch.setattr(settings, "AI_MODEL_LONG_OUTPUT", "cheap-long")
+    monkeypatch.setattr(settings, "AI_MODEL_DRAFT", "good-draft")
     return AIService()
 
 
 def _sent(svc):
     kwargs = svc.client.chat.completions.create.call_args.kwargs
-    return kwargs["model"], kwargs["max_tokens"]
+    return kwargs["model"], kwargs["max_completion_tokens"]
 
 
-class TestDefaultsMatchTodaysRequests:
-    """With nothing configured, every flow sends exactly what it sent before #917."""
+class TestDefaultRequests:
+    """What every flow sends to OpenAI with nothing configured."""
 
     def test_client_targets_openai(self, unset_ai_settings, monkeypatch):
         # The SDK's own OPENAI_BASE_URL fallback would carry the OpenAI key
@@ -94,24 +95,75 @@ class TestDefaultsMatchTodaysRequests:
         svc = AIService()
         svc.client = autospec_openai_client(content="READINESS: Ready")
         await svc.analyze_summary_for_toc(SUMMARY)
-        assert _sent(svc) == ("gpt-4o", 1000)
+        assert _sent(svc) == ("gpt-6-luna", 1000)
 
     @pytest.mark.asyncio
     async def test_long_output_flow_params(self, unset_ai_settings):
         svc = AIService()
         svc.client = autospec_openai_client(content=_toc(3, 2))
         await svc.generate_toc_from_summary_and_responses(SUMMARY, RESPONSES)
-        assert _sent(svc) == ("gpt-4o", 6000)
+        assert _sent(svc) == ("gpt-6-luna", 6000)
 
         svc.client = autospec_openai_client(content="Draft body.")
         result = await svc.generate_chapter_draft("Ch", "Desc", RESPONSES, target_length=5000)
-        assert _sent(svc) == ("gpt-4o", 8000)
-        assert result["metadata"]["model_used"] == "gpt-4o"
+        assert _sent(svc) == ("gpt-6.1-terra", 8000)
+        assert result["metadata"]["model_used"] == "gpt-6.1-terra"
 
         # A rewrite is as long as its source, so it is long output too (#801).
         svc.client = autospec_openai_client(content="Enhanced text.")
         await svc.enhance_text("Some text to enhance.", "clarity")
-        assert _sent(svc) == ("gpt-4o", 4000)
+        assert _sent(svc) == ("gpt-6-luna", 4000)
+
+
+class TestReasoningEffort:
+    """What each kind of model accepts, as OpenAI answered real calls (#1484):
+    gpt-6-luna takes a temperature only with effort "none" and refuses
+    max_tokens; gpt-4o refuses reasoning_effort."""
+
+    async def _request(self):
+        svc = AIService()
+        svc.client = autospec_openai_client(content="READINESS: Ready")
+        await svc.analyze_summary_for_toc(SUMMARY)
+        return svc.client.chat.completions.create.call_args.kwargs
+
+    @pytest.mark.asyncio
+    async def test_default_turns_reasoning_off_and_keeps_the_temperature(self, unset_ai_settings):
+        sent = await self._request()
+        assert (sent["reasoning_effort"], sent["temperature"]) == ("none", 0.3)
+        assert "max_tokens" not in sent
+
+    @pytest.mark.asyncio
+    async def test_a_reasoning_model_gets_no_temperature(self, unset_ai_settings, monkeypatch):
+        monkeypatch.setattr(settings, "AI_REASONING_EFFORT", "low")
+        sent = await self._request()
+        assert sent["reasoning_effort"] == "low"
+        assert "temperature" not in sent
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("effort", ["none", "low"])
+    async def test_going_back_to_gpt_4o_takes_only_the_model_name(self, unset_ai_settings, monkeypatch, effort):
+        monkeypatch.setattr(settings, "AI_MODEL_DEFAULT", "gpt-4o")
+        monkeypatch.setattr(settings, "AI_REASONING_EFFORT", effort)
+        sent = await self._request()
+        assert "reasoning_effort" not in sent
+        assert (sent["model"], sent["temperature"]) == ("gpt-4o", 0.3)
+
+    @pytest.mark.asyncio
+    async def test_empty_leaves_it_out_for_any_other_model_that_refuses_it(self, unset_ai_settings, monkeypatch):
+        monkeypatch.setattr(settings, "AI_REASONING_EFFORT", "")
+        sent = await self._request()
+        assert "reasoning_effort" not in sent
+        assert sent["temperature"] == 0.3
+
+    def test_a_misspelt_effort_stops_the_start(self, monkeypatch):
+        monkeypatch.setenv("AI_REASONING_EFFORT", "non")
+        with pytest.raises(ValidationError) as exc:
+            Settings()
+        assert "AI_REASONING_EFFORT" in str(exc.value)
+
+    def test_empty_in_the_environment_is_allowed(self, monkeypatch):
+        monkeypatch.setenv("AI_REASONING_EFFORT", "")
+        assert Settings().AI_REASONING_EFFORT == ""
 
 
 class TestAlternateProviderOnTheWire:
@@ -123,11 +175,11 @@ class TestAlternateProviderOnTheWire:
 
         assert "error" not in analysis
         assert toc["chapters_count"] == 3
-        assert draft["metadata"]["model_used"] == "cheap-long"
+        assert draft["metadata"]["model_used"] == "good-draft"
         assert [r["body"]["model"] for r in stub.requests] == [
             "cheap-default",
             "cheap-long",
-            "cheap-long",
+            "good-draft",
         ]
         assert {r["path"] for r in stub.requests} == {"/v1/chat/completions"}
         assert {r["auth"] for r in stub.requests} == {"Bearer stub-key"}

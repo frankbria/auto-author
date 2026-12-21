@@ -37,6 +37,7 @@ class AIService(TransportMixin, TocFlowsMixin, TocGenerationMixin, DraftFlowsMix
         )
         self.model = settings.AI_MODEL_DEFAULT
         self.long_output_model = settings.AI_MODEL_LONG_OUTPUT
+        self.draft_model = settings.AI_MODEL_DRAFT
         self.max_retries = settings.AI_MAX_RETRIES
         self.base_delay = 1.0  # Base delay for exponential backoff
         self.max_delay = 60.0  # Maximum delay between retries

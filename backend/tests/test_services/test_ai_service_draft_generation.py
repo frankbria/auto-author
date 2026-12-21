@@ -28,7 +28,7 @@ class TestAIServiceDraftGeneration:
         with patch('app.services.ai_service.OpenAI', return_value=mock_openai_client):
             service = AIService()
             service.client = mock_openai_client
-            # Both model classes default to gpt-4o (#1205); a distinct default
+            # Both model classes have the same default (#1205); a distinct default
             # keeps the draft-only model scoping (#232) observable.
             service.model = "default-class-model"
             return service
@@ -79,8 +79,8 @@ class TestAIServiceDraftGeneration:
         ai_service.client.chat.completions.create.assert_called_once()
         call_args = ai_service.client.chat.completions.create.call_args
         # Drafts use the larger-output model so the UI's top length options are
-        # serviceable (#232); other AI flows stay on gpt-4.
-        assert call_args[1]["model"] == "gpt-4o"
+        # serviceable (#232); other AI flows use the default class.
+        assert call_args[1]["model"] == "gpt-6.1-terra"
         assert call_args[1]["temperature"] == 0.5  # 0.8 dressed the answers up (#1451)
 
     @pytest.mark.asyncio
@@ -199,7 +199,7 @@ class TestAIServiceDraftGeneration:
             target_length=2000,
         )
         call_args = ai_service.client.chat.completions.create.call_args
-        assert call_args[1]["max_tokens"] == 3200  # 2000 words * 1.6
+        assert call_args[1]["max_completion_tokens"] == 3200  # 2000 words * 1.6
 
     @pytest.mark.asyncio
     async def test_max_tokens_clamped_to_model_cap(self, ai_service):
@@ -212,7 +212,7 @@ class TestAIServiceDraftGeneration:
             target_length=10000,
         )
         call_args = ai_service.client.chat.completions.create.call_args
-        assert call_args[1]["max_tokens"] == 8000
+        assert call_args[1]["max_completion_tokens"] == 8000
 
     @pytest.mark.asyncio
     async def test_5000_word_target_is_fully_serviceable(self, ai_service):
@@ -226,8 +226,8 @@ class TestAIServiceDraftGeneration:
             target_length=5000,
         )
         call_args = ai_service.client.chat.completions.create.call_args
-        assert call_args[1]["max_tokens"] == 8000  # 5000 words * 1.6
-        assert call_args[1]["model"] == "gpt-4o"
+        assert call_args[1]["max_completion_tokens"] == 8000  # 5000 words * 1.6
+        assert call_args[1]["model"] == "gpt-6.1-terra"
 
     @pytest.mark.asyncio
     async def test_draft_model_reported_in_metadata(self, ai_service):
@@ -238,7 +238,7 @@ class TestAIServiceDraftGeneration:
             question_responses=[],
             book_metadata={},
         )
-        assert result["metadata"]["model_used"] == "gpt-4o"
+        assert result["metadata"]["model_used"] == "gpt-6.1-terra"
 
     @pytest.mark.asyncio
     async def test_non_draft_flow_still_uses_default_model(self, ai_service):
@@ -258,7 +258,7 @@ class TestAIServiceDraftGeneration:
             target_length=100,
         )
         call_args = ai_service.client.chat.completions.create.call_args
-        assert call_args[1]["max_tokens"] == 500
+        assert call_args[1]["max_completion_tokens"] == 500
 
     @pytest.mark.asyncio
     async def test_truncated_output_is_rejected_not_saved(self, ai_service):

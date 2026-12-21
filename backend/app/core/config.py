@@ -1,7 +1,7 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import field_validator, Field, ValidationInfo
 from dotenv import dotenv_values
-from typing import ClassVar, List, Union
+from typing import ClassVar, List, Literal, Union
 import hashlib
 import logging
 import os
@@ -121,21 +121,27 @@ class Settings(BaseSettings):
 
     # AI provider (#917). Any OpenAI-compatible endpoint works (z.ai, OpenRouter,
     # vLLM, Ollama); empty AI_BASE_URL means api.openai.com. Flows split into
-    # two classes: DEFAULT (analysis, questions, enhance/transform) and
-    # LONG_OUTPUT (drafts, TOC). The token caps clamp each class's requests so
-    # a model with a smaller output limit isn't sent a max_tokens it rejects.
-    # The defaults reproduce the pre-#917 requests exactly.
+    # two classes: DEFAULT (analysis, questions) and LONG_OUTPUT (TOC, enhance/
+    # transform, transcription clean-up). Chapter drafts have the LONG_OUTPUT cap
+    # and a model of their own. The token caps clamp each class's requests so
+    # a model with a smaller output limit isn't sent a budget it rejects.
     # The privacy policy names OpenAI as the AI subprocessor and describes its
     # API terms on training and retention (#788). Pointing AI_BASE_URL at another
     # provider means updating subprocessors.ts and section 4 of /privacy; no test
     # can see a deploy-time value.
     AI_BASE_URL: str = Field("", repr=False)
     AI_API_KEY: str = Field("", repr=False)
-    AI_MODEL_DEFAULT: str = "gpt-4o"  # gpt-4 is retired: OpenAI answers 404 model_not_found (#1205)
-    AI_MODEL_LONG_OUTPUT: str = "gpt-4o"
+    AI_MODEL_DEFAULT: str = "gpt-6-luna"  # gpt-4o ends on 2027-01-14 (#1484)
+    AI_MODEL_LONG_OUTPUT: str = "gpt-6-luna"
+    # Keeps the author's details where luna drops some, but too slow for a TOC (#1484).
+    AI_MODEL_DRAFT: str = "gpt-6.1-terra"
+    # How much the model reasons before it answers. OpenAI's reasoning models take
+    # our temperatures only with "none", so any other level leaves them out. Never
+    # sent to gpt-4 models, which refuse it; empty leaves it out for any other (#1484).
+    AI_REASONING_EFFORT: Literal["", "none", "minimal", "low", "medium", "high", "xhigh", "max"] = "none"
     AI_MAX_OUTPUT_TOKENS_DEFAULT: int = Field(default=4000, ge=1)
     AI_MAX_OUTPUT_TOKENS_LONG: int = Field(default=8000, ge=1)
-    # Reasoning models spend part of max_tokens on hidden reasoning. This is
+    # Reasoning models spend part of the output budget on hidden reasoning. This is
     # added to every flow's budget before the caps above clamp it (#925).
     AI_REASONING_HEADROOM_TOKENS: int = Field(default=0, ge=0)
 
