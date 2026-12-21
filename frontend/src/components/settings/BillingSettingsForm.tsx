@@ -35,9 +35,14 @@ interface BillingSettingsFormProps {
 
 const limit = (n: number | null) => (n === null ? 'unlimited' : String(n));
 
-/** "January 21, 2027", in UTC: the day Stripe shows (#1457). */
-const longDate = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+/**
+ * "January 20, 2027 at 9:55 PM MST", on the reader's own clock (#1457). Stripe's page
+ * gives only a day, and not always in the reader's time zone, so it can be the next one.
+ */
+const endMoment = (iso: string) =>
+  new Date(iso).toLocaleString('en-US', {
+    year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  });
 
 const EXPORT_FORMATS = 'PDF, DOCX, EPUB and Markdown';
 
@@ -185,8 +190,8 @@ export default function BillingSettingsForm({
             <p className="font-medium">Your Pro plan is cancelled</p>
             <p className="text-sm text-muted-foreground">
               {paymentOverdue
-                ? `It ends on ${longDate(proEndsAt)}. Your last payment didn't go through, and Stripe may try it again.`
-                : `You can use Pro until ${longDate(proEndsAt)}, and you won't be charged again.`}
+                ? `It ends on ${endMoment(proEndsAt)}. Your last payment didn't go through, and Stripe may try it again.`
+                : `You can use Pro until ${endMoment(proEndsAt)}, and you won't be charged again.`}
             </p>
             <p className="text-sm text-muted-foreground">
               If you change your mind before then, you can reactivate it under Manage billing.
