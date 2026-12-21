@@ -98,6 +98,8 @@ describe('fitting a rewrite into the rest of its paragraph (#1458)', () => {
     ['ends in a space', { from: 3, to: 13 }, 'great', '<p>A great result.</p>'],
     ['starts with a space', { from: 2, to: 12 }, 'great', '<p>A great result.</p>'],
     ['has a space at both ends', { from: 2, to: 13 }, '<strong>great</strong>', '<p>A <strong>great</strong> result.</p>'],
+    ['ends in a space, when the reply is a paragraph', { from: 3, to: 13 }, '<p>great.</p>', '<p>A great result.</p>'],
+    ['ends in a space, when that paragraph has bold', { from: 3, to: 13 }, '<p>&quot;<strong>great</strong>&quot;</p>', '<p>A "<strong>great</strong>" result.</p>'],
     ['the reply brings its own spaces', { from: 3, to: 13 }, ' great ', '<p>A great result.</p>'],
   ])('keeps the spaces of a selection that %s', async (_name, range, reply, html) => {
     expect((await enhance('<p>A very good result.</p>', range, reply)).html).toBe(html);

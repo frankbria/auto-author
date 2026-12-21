@@ -26,10 +26,13 @@ Notes on *real* (sometimes surprising) behavior that these tests pin down:
   count, so it raises and the global handler returns 500.
 """
 
+import time
+
 import pytest
 from bson import ObjectId
 
 from app.db import base
+from app.schemas.book import MAX_CHAPTER_CONTENT_BYTES
 from app.services.ai.transport import word_count
 
 API = "/api/v1/books"
@@ -661,6 +664,22 @@ async def test_saved_word_count_is_the_one_the_draft_preview_shows(auth_client_f
 ])
 def test_only_blocks_and_line_breaks_separate_words(content, words):
     assert word_count(content) == words
+
+
+@pytest.mark.parametrize(
+    "piece", ["<", "<b ", "</", "<a href='", "<p", "<b", "<!--", "&", "&#", "&#9", "&#x", "&a", "a", "a ", '<p title="<']
+)
+def test_counting_the_largest_chapter_is_quick_whatever_is_in_it(piece):
+    """A save counts words on the server's one event loop, so a chapter of unclosed
+    tags must not hold it up. Quadratic matching takes minutes at this size."""
+    content = (piece * MAX_CHAPTER_CONTENT_BYTES)[:MAX_CHAPTER_CONTENT_BYTES]
+    started = time.perf_counter()
+    word_count(content)
+    assert time.perf_counter() - started < 2
+
+
+def test_a_character_code_of_thousands_of_digits_is_counted_not_an_error():
+    assert word_count(f"<p>one &#{'9' * 5000}; two &#8212; caf&#233;</p>") == 3
 
 
 @pytest.mark.asyncio

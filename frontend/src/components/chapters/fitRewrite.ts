@@ -16,12 +16,15 @@ const ENDS_ABBREVIATED =
  * unless it belongs to an abbreviation. `next` is the character after the selection.
  */
 export function fitRewrite(selected: string, rewrite: string, next: string): Content {
-  if (BLOCK.test(rewrite)) return rewrite;
+  const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html').body;
+  const only = parse(rewrite.trim()).childNodes;
+  // One paragraph is its contents: the selection's own paragraph is already there.
+  let html = only.length === 1 && only[0] instanceof HTMLParagraphElement ? only[0].innerHTML : rewrite;
+  if (BLOCK.test(html)) return html;
   const words = selected.trim();
   const before = selected.slice(0, selected.length - selected.trimStart().length);
   const after = selected.slice(selected.trimEnd().length);
-  const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html').body;
-  let html = rewrite.trim();
+  html = html.trim();
   const abbreviated = ENDS_ABBREVIATED.test(parse(html).textContent ?? '');
   if (!ENDS_PUNCTUATED.test(words) && (next === '.' || !abbreviated)) {
     html = html.replace(LAST_FULL_STOP, '$1');
