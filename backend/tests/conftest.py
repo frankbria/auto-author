@@ -41,7 +41,7 @@ def unset_ai_settings(monkeypatch):
         monkeypatch.setattr(_settings, name, Settings.model_fields[name].default)
 
 
-_AI_SERVICE_ATTRS = ("client", "model", "long_output_model", "max_retries")
+_AI_SERVICE_ATTRS = ("client", "model", "long_output_model", "draft_model", "max_retries")
 
 
 @pytest.fixture(autouse=True)

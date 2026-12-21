@@ -24,6 +24,7 @@ def ask(monkeypatch, unset_ai_settings):
     monkeypatch.setenv("ENVIRONMENT", "staging")
     monkeypatch.setattr(settings, "AI_MODEL_DEFAULT", "small")
     monkeypatch.setattr(settings, "AI_MODEL_LONG_OUTPUT", "large")
+    monkeypatch.setattr(settings, "AI_MODEL_DRAFT", "large")
 
     def client(answers):
         def retrieve(model, **_):
@@ -62,6 +63,13 @@ async def test_names_the_model_and_the_date(ask, reports):
 
 
 @pytest.mark.asyncio
+async def test_the_draft_model_is_checked_too(ask, reports, monkeypatch):
+    monkeypatch.setattr(settings, "AI_MODEL_DRAFT", "writer")
+    await model_dates.warn_about_model_shutdowns(ask({"small": None, "large": None, "writer": "2099-01-01"}))
+    assert [kind for kind, _ in reports] == ["ai-model-shutdown-writer"]
+
+
+@pytest.mark.asyncio
 async def test_the_last_month_is_a_second_alert(ask, reports):
     """Sentry tells people about a new kind of report, not a repeated one."""
     day = (date.today() + timedelta(days=30)).isoformat()
@@ -70,8 +78,9 @@ async def test_the_last_month_is_a_second_alert(ask, reports):
 
 
 @pytest.mark.asyncio
-async def test_one_model_for_both_is_asked_about_once(ask, reports, monkeypatch):
+async def test_one_model_for_everything_is_asked_about_once(ask, reports, monkeypatch):
     monkeypatch.setattr(settings, "AI_MODEL_LONG_OUTPUT", "small")
+    monkeypatch.setattr(settings, "AI_MODEL_DRAFT", "small")
     client = ask({"small": "2099-01-01"})
     await model_dates.warn_about_model_shutdowns(client)
     assert len(reports) == client.models.retrieve.call_count == 1

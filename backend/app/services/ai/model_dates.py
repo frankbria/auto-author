@@ -20,7 +20,7 @@ async def warn_about_model_shutdowns(client: openai.OpenAI) -> None:
     """
     if not is_deployed_env() or settings.AI_BASE_URL:
         return
-    for model in sorted({settings.AI_MODEL_DEFAULT, settings.AI_MODEL_LONG_OUTPUT}):
+    for model in sorted({settings.AI_MODEL_DEFAULT, settings.AI_MODEL_LONG_OUTPUT, settings.AI_MODEL_DRAFT}):
         try:
             found = await asyncio.to_thread(client.models.retrieve, model, timeout=10)
             shutdown = getattr(found, "shutdown_date", None)

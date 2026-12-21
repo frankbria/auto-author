@@ -31,9 +31,10 @@ LIST_MARKER = re.compile(r"^(?:\d+[.)](?!\d)\s*|[-•*]\s+)")
 # a title or "e.g." (#850).
 SENTENCE_END = re.compile(r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bSt)(?<!\bvs)(?<!\be\.g)(?<!\bi\.e)\.(?:\s+|$)")
 
-# Drafts and TOCs run on the long-output model class (settings.AI_MODEL_LONG_OUTPUT,
-# default gpt-6-luna: 1M context / 128k output) so the UI's top length options stay
-# serviceable (#232). Every other flow uses settings.AI_MODEL_DEFAULT (#917).
+# TOCs and rewrites run on the long-output model class (settings.AI_MODEL_LONG_OUTPUT,
+# default gpt-6-luna), drafts on settings.AI_MODEL_DRAFT with the same cap, so the
+# UI's top length options stay serviceable (#232). Every other flow uses
+# settings.AI_MODEL_DEFAULT (#917).
 # Draft-generation token budget (#181): ~1.6 tokens per English word, clamped by
 # AI_MAX_OUTPUT_TOKENS_LONG (default 8000 covers 5,000 words).
 DRAFT_WORDS_TO_TOKENS_FACTOR = 1.6
@@ -349,6 +350,7 @@ class TransportMixin:
         max_tokens: int = 1000,
         correlation_id: Optional[str] = None,
         long_output: bool = False,
+        model: Optional[str] = None,
     ):
         """
         Make an OpenAI API request with retry logic.
@@ -372,18 +374,20 @@ class TransportMixin:
         """
 
         if long_output:
-            model, cap = self.long_output_model, settings.AI_MAX_OUTPUT_TOKENS_LONG
+            default_model, cap = self.long_output_model, settings.AI_MAX_OUTPUT_TOKENS_LONG
         else:
-            model, cap = self.model, settings.AI_MAX_OUTPUT_TOKENS_DEFAULT
+            default_model, cap = self.model, settings.AI_MAX_OUTPUT_TOKENS_DEFAULT
+        model = model or default_model
 
         # OpenAI's newer models refuse max_tokens; other providers may know only
         # that name (#1484).
         budget_name = "max_tokens" if settings.AI_BASE_URL else "max_completion_tokens"
         # Headroom for hidden reasoning, still under the class cap (#925).
         options = {budget_name: min(max_tokens + settings.AI_REASONING_HEADROOM_TOKENS, cap)}
-        if settings.AI_REASONING_EFFORT:
-            options["reasoning_effort"] = settings.AI_REASONING_EFFORT
-        if settings.AI_REASONING_EFFORT in ("", "none"):
+        effort = "" if model.startswith("gpt-4") else settings.AI_REASONING_EFFORT
+        if effort:
+            options["reasoning_effort"] = effort
+        if effort in ("", "none"):
             options["temperature"] = temperature
 
         def _sync_request():

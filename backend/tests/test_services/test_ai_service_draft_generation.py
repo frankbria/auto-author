@@ -80,7 +80,7 @@ class TestAIServiceDraftGeneration:
         call_args = ai_service.client.chat.completions.create.call_args
         # Drafts use the larger-output model so the UI's top length options are
         # serviceable (#232); other AI flows use the default class.
-        assert call_args[1]["model"] == "gpt-6-luna"
+        assert call_args[1]["model"] == "gpt-6.1-terra"
         assert call_args[1]["temperature"] == 0.5  # 0.8 dressed the answers up (#1451)
 
     @pytest.mark.asyncio
@@ -227,7 +227,7 @@ class TestAIServiceDraftGeneration:
         )
         call_args = ai_service.client.chat.completions.create.call_args
         assert call_args[1]["max_completion_tokens"] == 8000  # 5000 words * 1.6
-        assert call_args[1]["model"] == "gpt-6-luna"
+        assert call_args[1]["model"] == "gpt-6.1-terra"
 
     @pytest.mark.asyncio
     async def test_draft_model_reported_in_metadata(self, ai_service):
@@ -238,7 +238,7 @@ class TestAIServiceDraftGeneration:
             question_responses=[],
             book_metadata={},
         )
-        assert result["metadata"]["model_used"] == "gpt-6-luna"
+        assert result["metadata"]["model_used"] == "gpt-6.1-terra"
 
     @pytest.mark.asyncio
     async def test_non_draft_flow_still_uses_default_model(self, ai_service):

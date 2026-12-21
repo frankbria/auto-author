@@ -72,6 +72,7 @@ def stub_service(stub, unset_ai_settings, monkeypatch):
     monkeypatch.setattr(settings, "AI_API_KEY", "stub-key")
     monkeypatch.setattr(settings, "AI_MODEL_DEFAULT", "cheap-default")
     monkeypatch.setattr(settings, "AI_MODEL_LONG_OUTPUT", "cheap-long")
+    monkeypatch.setattr(settings, "AI_MODEL_DRAFT", "good-draft")
     return AIService()
 
 
@@ -105,8 +106,8 @@ class TestDefaultRequests:
 
         svc.client = autospec_openai_client(content="Draft body.")
         result = await svc.generate_chapter_draft("Ch", "Desc", RESPONSES, target_length=5000)
-        assert _sent(svc) == ("gpt-6-luna", 8000)
-        assert result["metadata"]["model_used"] == "gpt-6-luna"
+        assert _sent(svc) == ("gpt-6.1-terra", 8000)
+        assert result["metadata"]["model_used"] == "gpt-6.1-terra"
 
         # A rewrite is as long as its source, so it is long output too (#801).
         svc.client = autospec_openai_client(content="Enhanced text.")
@@ -139,12 +140,20 @@ class TestReasoningEffort:
         assert "temperature" not in sent
 
     @pytest.mark.asyncio
-    async def test_empty_leaves_it_out_for_models_that_refuse_it(self, unset_ai_settings, monkeypatch):
+    @pytest.mark.parametrize("effort", ["none", "low"])
+    async def test_going_back_to_gpt_4o_takes_only_the_model_name(self, unset_ai_settings, monkeypatch, effort):
         monkeypatch.setattr(settings, "AI_MODEL_DEFAULT", "gpt-4o")
-        monkeypatch.setattr(settings, "AI_REASONING_EFFORT", "")
+        monkeypatch.setattr(settings, "AI_REASONING_EFFORT", effort)
         sent = await self._request()
         assert "reasoning_effort" not in sent
         assert (sent["model"], sent["temperature"]) == ("gpt-4o", 0.3)
+
+    @pytest.mark.asyncio
+    async def test_empty_leaves_it_out_for_any_other_model_that_refuses_it(self, unset_ai_settings, monkeypatch):
+        monkeypatch.setattr(settings, "AI_REASONING_EFFORT", "")
+        sent = await self._request()
+        assert "reasoning_effort" not in sent
+        assert sent["temperature"] == 0.3
 
     def test_a_misspelt_effort_stops_the_start(self, monkeypatch):
         monkeypatch.setenv("AI_REASONING_EFFORT", "non")
@@ -166,11 +175,11 @@ class TestAlternateProviderOnTheWire:
 
         assert "error" not in analysis
         assert toc["chapters_count"] == 3
-        assert draft["metadata"]["model_used"] == "cheap-long"
+        assert draft["metadata"]["model_used"] == "good-draft"
         assert [r["body"]["model"] for r in stub.requests] == [
             "cheap-default",
             "cheap-long",
-            "cheap-long",
+            "good-draft",
         ]
         assert {r["path"] for r in stub.requests} == {"/v1/chat/completions"}
         assert {r["auth"] for r in stub.requests} == {"Bearer stub-key"}

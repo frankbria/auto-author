@@ -27,6 +27,16 @@ def test_the_prompt_forbids_inventing_and_asks_for_marked_gaps():
     assert "says they don't have something yet, mark the gap" in prompt
 
 
+def test_the_prompt_keeps_the_authors_details_and_introduces_people():
+    """Drafts lost "in my first year at a print shop", opened on a Ray nobody had
+    introduced, told his story twice and asked for an example they had (#1484)."""
+    prompt = _prompt()
+    assert "Keep the particulars too: names, numbers" in prompt
+    assert "say who they are, and where and when it happened" in prompt
+    assert "Tell each story once" in prompt
+    assert "don't ask for another" in prompt
+
+
 def test_the_length_is_a_limit_that_shrinks_with_the_answers():
     prompt = _prompt()
     assert "at most 60 words" in prompt
