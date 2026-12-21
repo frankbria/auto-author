@@ -22,7 +22,7 @@ jobs:
   probe:
     name: Probe production health
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     # One job: the probe runs only this repo's stdlib script, so there is no
     # third-party code to keep away from `issues: write`.
     # `actions: read` lets the strike check read this workflow's earlier runs.

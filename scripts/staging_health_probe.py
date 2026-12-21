@@ -63,7 +63,9 @@ def browser_api_problem():
         # Only the site's own files: the page must not choose what this fetches.
         if not script.startswith(urllib.parse.urljoin(PRICING, "/")):
             continue
-        _, code = fetch(script, limit=-1)
+        status, code = fetch(script, limit=-1)
+        if status != 200:  # stop at the first: a page of timeouts would outlast the job
+            return f"{script} -> {status} {code[:200]!r}"
         # Next inlines the address, so the call for the plans is one literal URL.
         baked = re.search(r"https?://[^\"'`\s]+/billing/plans", code)
         if not baked:
@@ -74,7 +76,7 @@ def browser_api_problem():
         status, body = fetch(PLANS, limit=5000)
         try:
             plans = json.loads(body)["plans"]
-            served = bool(plans["free"] and plans["pro"])
+            served = all(plans[name] and isinstance(plans[name], dict) for name in ("free", "pro"))
         except (ValueError, KeyError, TypeError):
             served = False
         if status == 200 and served:

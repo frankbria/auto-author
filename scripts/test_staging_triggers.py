@@ -243,14 +243,35 @@ def test_probe_fails_when_the_browser_code_calls_another_environments_api(stagin
         (404, json.dumps({"detail": "Not Found"})),
         (200, json.dumps({"plans": None})),
         (200, json.dumps({"plans": {"free": {"total": 30}}})),
+        (200, json.dumps({"plans": {"free": "invalid", "pro": "invalid"}})),
         (200, "<html>not json</html>"),
     ],
-    ids=["404", "null plans", "no pro plan", "not json"],
+    ids=["404", "null plans", "no pro plan", "plans are not objects", "not json"],
 )
 def test_probe_fails_when_the_plans_are_not_served(staging, answer):
     result = probe(staging, [HEALTHY], [PAGE], plans=answer)
     assert result.returncode == 1
     assert "call for the plans fails" in result.stdout
+
+
+def test_probe_stops_at_the_first_script_that_does_not_load():
+    sys.path.insert(0, str(REPO / "scripts"))
+    import staging_health_probe as module
+
+    fetched = []
+
+    def fake(url, limit=500):
+        fetched.append(url)
+        if url == module.PRICING:
+            return 200, '<script src="/a.js"></script><script src="/b.js"></script>'
+        return None, "timed out"
+
+    original, module.fetch = module.fetch, fake
+    try:
+        assert "/a.js -> None" in module.browser_api_problem()
+    finally:
+        module.fetch = original
+    assert len(fetched) == 2
 
 
 def test_probe_only_fetches_the_sites_own_scripts():
