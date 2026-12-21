@@ -113,7 +113,7 @@ describe('DraftGenerator', () => {
 
   it('successfully generates a draft', async () => {
     const user = userEvent.setup();
-    const mockDraft = 'This is a generated draft content...';
+    const mockDraft = 'This is a generated draft content...<ol start="4"><li>Lock up</li></ol>';
     const mockMetadata = {
       word_count: 150,
       estimated_reading_time: 1,
@@ -210,7 +210,7 @@ describe('DraftGenerator', () => {
 
   it('applies generated draft to editor', async () => {
     const user = userEvent.setup();
-    const mockDraft = 'This is the generated content';
+    const mockDraft = 'This is the generated content<ol start="4"><li>Lock up</li></ol>';
     const onDraftGenerated = jest.fn();
 
     (bookClient.generateChapterDraftWithErrorHandling as any).mockResolvedValueOnce({

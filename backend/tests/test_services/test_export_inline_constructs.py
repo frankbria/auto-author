@@ -132,18 +132,18 @@ class TestHashAtTheStartOfABlockIsText:
     async def test_docx(self):
         doc = Document(BytesIO(await _export(HASHED_BLOCKS, "docx")))
         styles = {p.text: p.style.name for p in doc.paragraphs}
-        for text in EXPECTED + ["* # in a list"]:
+        for text in EXPECTED + ["• # in a list"]:
             assert styles[text] == "Normal", styles
 
     async def test_epub(self):
         chapter = await _epub_chapter(HASHED_BLOCKS)
-        for text in EXPECTED + ["* # in a list"]:
+        for text in EXPECTED + ["• # in a list"]:
             assert f"<p>{text}</p>" in chapter
 
     async def test_pdf(self):
         runs = await _pdf_runs(HASHED_BLOCKS + "<p>plain body</p>")
         font_of = {text: font for font, text in runs}
-        for text in EXPECTED + ["* # in a list"]:
+        for text in EXPECTED + ["\\177 # in a list"]:  # how a PDF string writes the bullet
             assert font_of[text] == font_of["plain body"], runs
 
 

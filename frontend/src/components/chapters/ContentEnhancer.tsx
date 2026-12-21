@@ -25,7 +25,7 @@ const ENHANCEMENT_TYPES = [
 
 const SANITIZE_OPTS = {
   ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'u', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote'],
-  ALLOWED_ATTR: ['class'],
+  ALLOWED_ATTR: ['class', 'start'],
 };
 
 interface ContentEnhancerProps {

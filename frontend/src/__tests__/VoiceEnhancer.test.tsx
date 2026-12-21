@@ -47,7 +47,7 @@ it('cleans up, previews raw vs cleaned, and applies to the editor', async () => 
   const user = userEvent.setup();
   mockCleanup.mockResolvedValueOnce({
     success: true,
-    enhanced: '<p>The cat sat on the mat.</p>',
+    enhanced: '<p>The cat sat on the mat.</p><ol start="4"><li>Lock up</li></ol>',
     metadata: { enhancement_label: 'Dictation Cleanup' },
   });
   const { onApply } = setup();
@@ -65,7 +65,7 @@ it('cleans up, previews raw vs cleaned, and applies to the editor', async () => 
   });
 
   await user.click(screen.getByRole('button', { name: /apply to chapter/i }));
-  expect(onApply).toHaveBeenCalledWith('<p>The cat sat on the mat.</p>');
+  expect(onApply).toHaveBeenCalledWith('<p>The cat sat on the mat.</p><ol start="4"><li>Lock up</li></ol>');
 });
 
 it('blocks cleanup of empty content without calling the API', async () => {
@@ -96,7 +96,7 @@ it('shows the word counts before and after, so a shortened cleanup is visible be
   const user = userEvent.setup();
   mockCleanup.mockResolvedValueOnce({
     success: true,
-    enhanced: '<p>The cat sat on the mat.</p>',
+    enhanced: '<p>The cat sat on the mat.</p><ol start="4"><li>Lock up</li></ol>',
     metadata: { enhancement_label: 'Dictation Cleanup', original_word_count: 1359, enhanced_word_count: 876 },
   });
   setup();

@@ -47,7 +47,7 @@ it('enhances, previews before/after, and applies to the editor', async () => {
   const user = userEvent.setup();
   mockEnhance.mockResolvedValueOnce({
     success: true,
-    enhanced: '<p>The cat sat upon the mat.</p>',
+    enhanced: '<p>The cat sat upon the mat.</p><ol start="4"><li>Lock up</li></ol>',
     metadata: { enhancement_label: 'Grammar' },
   });
   const { onApply } = setup();
@@ -68,7 +68,7 @@ it('enhances, previews before/after, and applies to the editor', async () => {
   });
 
   await user.click(screen.getByRole('button', { name: /apply to chapter/i }));
-  expect(onApply).toHaveBeenCalledWith('<p>The cat sat upon the mat.</p>');
+  expect(onApply).toHaveBeenCalledWith('<p>The cat sat upon the mat.</p><ol start="4"><li>Lock up</li></ol>');
 });
 
 it('blocks enhancing empty content without calling the API', async () => {
@@ -102,7 +102,7 @@ it('shows the word counts before and after, so a shortened rewrite is visible be
   const user = userEvent.setup();
   mockEnhance.mockResolvedValueOnce({
     success: true,
-    enhanced: '<p>The cat sat upon the mat.</p>',
+    enhanced: '<p>The cat sat upon the mat.</p><ol start="4"><li>Lock up</li></ol>',
     metadata: { enhancement_label: 'Clarity', original_word_count: 1000, enhanced_word_count: 1100 },
   });
   setup();

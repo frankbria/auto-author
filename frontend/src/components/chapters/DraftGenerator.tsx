@@ -17,7 +17,7 @@ import { LoadingStateManager } from '@/components/loading';
 import { createProgressTracker } from '@/lib/loading';
 import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { recheckTrialChapter } from '@/hooks/useChapterNeedsPro';
-import { DraftText } from './DraftText';
+import { DraftCheckNotice, DraftLengthHint, DraftText } from './DraftText';
 import { TrialChapterUsed } from './TrialChapterUsed';
 import { WRITING_STYLES, isWritingStyle } from '@/lib/constants/writing-styles';
 
@@ -145,7 +145,7 @@ export function DraftGenerator({
     if (!generatedDraft) return null;
     return DOMPurify.sanitize(generatedDraft, {
       ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'u', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote'],
-      ALLOWED_ATTR: ['class']
+      ALLOWED_ATTR: ['class', 'start']
     });
   }, [generatedDraft]);
 
@@ -222,8 +222,8 @@ export function DraftGenerator({
   };
 
   const handleUseDraft = () => {
-    if (generatedDraft && onDraftGenerated) {
-      onDraftGenerated(generatedDraft);
+    if (sanitizedDraft && onDraftGenerated) {
+      onDraftGenerated(sanitizedDraft);
       setIsOpen(false);
       toast({
         title: 'Draft Applied',
@@ -295,9 +295,9 @@ export function DraftGenerator({
 
               {/* Target Length */}
               <div className="space-y-2">
-                <Label htmlFor="draft-target-length">Target Word Count</Label>
+                <Label htmlFor="draft-target-length">Maximum Length</Label>
                 <Select value={targetLength.toString()} onValueChange={(v) => setTargetLength(parseInt(v))}>
-                  <SelectTrigger id="draft-target-length">
+                  <SelectTrigger id="draft-target-length" aria-describedby="draft-target-length-hint">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -308,6 +308,7 @@ export function DraftGenerator({
                     <SelectItem value="5000">5,000 words (Extended)</SelectItem>
                   </SelectContent>
                 </Select>
+                <DraftLengthHint id="draft-target-length-hint" />
               </div>
 
               {/* Question/Answer Pairs */}
@@ -398,9 +399,10 @@ export function DraftGenerator({
                     {' '}{draftMetadata?.estimated_reading_time || 0} min read
                   </div>
                 </div>
+                <DraftCheckNotice />
                 <div className="border rounded-lg p-4 max-h-96 overflow-y-auto bg-muted/30">
                   <DraftText
-                    className="text-sm leading-relaxed whitespace-pre-wrap"
+                    className="prose prose-sm max-w-none dark:prose-invert"
                     html={sanitizedDraft || ''}
                   />
                 </div>
@@ -422,7 +424,7 @@ export function DraftGenerator({
               )}
 
               {/* Action Buttons */}
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-3">
                 <Button
                   variant="outline"
                   onClick={() => {

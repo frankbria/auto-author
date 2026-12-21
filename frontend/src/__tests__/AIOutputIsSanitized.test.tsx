@@ -126,3 +126,11 @@ describe.each(RENDERERS)('%s, sent hostile HTML', (_name, mount) => {
     expect((window as unknown as { __owned?: boolean }).__owned).toBeUndefined();
   });
 });
+
+describe.each(RENDERERS.filter(([name]) => name.startsWith('Draft')))('%s, showing a draft', (_name, mount) => {
+  it('asks the author to check it before using it (#1451)', async () => {
+    const dialog = await mount().show();
+
+    expect(await within(dialog).findByText(/read this before you use it.*add things you didn't say/i)).toBeInTheDocument();
+  });
+});
