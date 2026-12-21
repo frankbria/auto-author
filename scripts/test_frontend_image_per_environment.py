@@ -16,7 +16,9 @@ Run: uvx --with pytest --with pyyaml pytest scripts/test_frontend_image_per_envi
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -95,6 +97,29 @@ def test_a_publishing_run_fails_closed_on_a_missing_var(job: dict) -> None:
     assert "exit 1" in guard[0]["run"]
     for name in ("NEXT_PUBLIC_API_URL", "NEXT_PUBLIC_BETTER_AUTH_URL"):
         assert name in guard[0]["run"]
+
+
+@pytest.mark.parametrize(
+    ("api_url", "accepted"),
+    [
+        ("https://api.example.test/api/v1", True),
+        ("https://api.example.test", False),
+        ("https://api.example.test/", False),
+        ("https://api.example.test/api/v1/", False),
+        ("", False),
+    ],
+)
+def test_a_publishing_run_refuses_an_api_url_the_app_cannot_call(job: dict, api_url: str, accepted: bool) -> None:
+    """The browser code appends "/books/" and the like to this value, so without /api/v1 every call is a 404."""
+    guard = next(s for s in job["steps"] if "Require" in s.get("name", ""))
+    script = guard["run"].replace("${{ matrix.environment }}", "production")
+    env = {
+        "PATH": os.environ["PATH"],
+        "NEXT_PUBLIC_API_URL": api_url,
+        "NEXT_PUBLIC_BETTER_AUTH_URL": "https://example.test",
+    }
+    run = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, check=False)
+    assert (run.returncode == 0) is accepted, run.stdout + run.stderr
 
 
 def test_the_smoke_test_greps_the_bundle_for_its_own_api_host(job: dict) -> None:

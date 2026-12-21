@@ -136,7 +136,7 @@ below are orientation only.
 
 | Variable | Required | Notes |
 |----------|----------|-------|
-| `NEXT_PUBLIC_API_URL` | ✅ | Backend API base URL |
+| `NEXT_PUBLIC_API_URL` | ✅ | Backend API base URL, including `/api/v1` |
 | `NEXT_PUBLIC_BETTER_AUTH_URL` | ✅ | Base URL for better-auth endpoints |
 | `BETTER_AUTH_SECRET` | ✅ | Server-side only. Must equal the backend value. |
 | `DATABASE_URL`, `DATABASE_NAME` | ✅ | better-auth writes its session/user collections directly |
