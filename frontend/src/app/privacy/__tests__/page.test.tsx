@@ -137,7 +137,7 @@ describe('Privacy Policy page', () => {
     expect(section(/data retention and deletion/i)).toHaveTextContent(
       'Progress milestones are deleted 180 days after you sign up, or at once if you delete your account.'
     );
-    expect(screen.getByText('Last updated: December 19, 2026')).toBeInTheDocument();
+    expect(screen.getByText('Last updated: December 21, 2026')).toBeInTheDocument();
   });
 
   it('says which plan records we keep ourselves (#1449)', () => {
