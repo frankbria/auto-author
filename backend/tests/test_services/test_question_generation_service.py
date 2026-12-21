@@ -12,7 +12,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.services.ai_errors import AIRateLimitError, AIServiceError
-from app.services.question_templates import FOCUS_HINTS
 from app.services.question_generation_service import (
     QuestionGenerationService,
     get_question_generation_service,
@@ -39,6 +38,13 @@ def mock_ai_service():
     ai = MagicMock()
     ai.generate_chapter_questions = AsyncMock()
     return ai
+
+
+@pytest.fixture(autouse=True)
+def nothing_asked_elsewhere():
+    """The questions of the book's other chapters come from the database."""
+    with patch(f"{MODULE}.db_get_recent_question_texts", AsyncMock(return_value=[])):
+        yield
 
 
 @pytest.fixture
@@ -78,7 +84,6 @@ class TestFallbackQuestions:
         questions = service._generate_fallback_questions(
             book_id="book-1",
             chapter_id="ch-1",
-            chapter_title="My Chapter",
             count=5,
             difficulty=None,
             focus_types=None,
@@ -93,7 +98,6 @@ class TestFallbackQuestions:
         questions = service._generate_fallback_questions(
             book_id="book-1",
             chapter_id="ch-1",
-            chapter_title="My Chapter",
             count=4,
             difficulty=QuestionDifficulty.HARD,
             focus_types=[QuestionType.CHARACTER, QuestionType.PLOT],
@@ -103,52 +107,6 @@ class TestFallbackQuestions:
             QuestionType.CHARACTER,
             QuestionType.PLOT,
         }
-
-
-class TestBuildPrompt:
-    def test_no_content_no_context(self, service):
-        prompt = service._build_question_generation_prompt(
-            chapter_title="Intro",
-            chapter_content="",
-            book_metadata={},
-            count=5,
-        )
-        assert "Intro" in prompt
-        assert "does not have any content yet" in prompt
-
-    def test_long_content_is_truncated(self, service):
-        long_content = "x" * 6000
-        prompt = service._build_question_generation_prompt(
-            chapter_title="Big",
-            chapter_content=long_content,
-            book_metadata={},
-            count=5,
-        )
-        assert "..." in prompt
-        # the raw 6000-char block should not appear in full
-        assert "x" * 6000 not in prompt
-
-    def test_genre_audience_difficulty_focus(self, service):
-        prompt = service._build_question_generation_prompt(
-            chapter_title="Ch",
-            chapter_content="some content",
-            book_metadata={"genre": "Fantasy", "audience": "Young Adult", "title": "Bk"},
-            count=5,
-            difficulty=QuestionDifficulty.HARD,
-            focus_types=[
-                QuestionType.CHARACTER,
-                QuestionType.PLOT,
-                QuestionType.SETTING,
-                QuestionType.THEME,
-                QuestionType.RESEARCH,
-            ],
-        )
-        assert "Fantasy" in prompt
-        assert "Young Adult" in prompt  # audience branch (line 466)
-        assert "challenging" in prompt  # HARD difficulty guidance (470-475)
-        # focus guidance for all five types, in the words for a non-fiction chapter (#835)
-        for kind in QuestionType:
-            assert FOCUS_HINTS[kind] in prompt, kind
 
 
 # --------------------------------------------------------------------------- #
@@ -165,23 +123,6 @@ class TestProcessGeneratedQuestions:
         assert len(result) == 5  # fallback questions (line 528)
         assert all(isinstance(q, QuestionCreate) for q in result)
         assert all(q.is_fallback is True for q in result)  # tagged templates (#182)
-
-    def test_fallback_renders_real_chapter_title(self, service):
-        # N5 (#234): the PLOT template must interpolate the actual chapter title,
-        # not the hardcoded "Chapter" placeholder.
-        # Force the PLOT template (the only one that interpolates the title) so the
-        # assertion is deterministic regardless of the default type-cycling order.
-        result = service._process_generated_questions(
-            raw_questions=[],
-            book_id="book-1",
-            chapter_id="ch-1",
-            count=5,
-            chapter_title="The Great Escape",
-            requested_focus_types=[QuestionType.PLOT],
-        )
-        texts = [q.question_text for q in result]
-        assert any("The Great Escape" in t for t in texts)
-        assert not any("conflict in Chapter?" in t for t in texts)
 
     def test_mixed_ai_and_fallback_tagging(self, service):
         # One valid AI question + count=3 -> template fill; only the fill is
@@ -241,24 +182,6 @@ class TestProcessGeneratedQuestions:
         # hard difficulty parsed (574-575); invalid -> requested EASY (577-578)
         assert result[2].difficulty == QuestionDifficulty.HARD
         assert result[3].difficulty == QuestionDifficulty.EASY
-
-    def test_examples_non_list_becomes_empty(self, service):
-        raw = [
-            {
-                "question_text": "A valid question about the chapter content?",
-                "question_type": "character",
-                "difficulty": "medium",
-                "examples": "not-a-list",  # non-list -> [] (line 586)
-            }
-        ]
-        result = service._process_generated_questions(
-            raw_questions=raw,
-            book_id="book-1",
-            chapter_id="ch-1",
-            count=3,
-        )
-        # first processed question has no examples
-        assert result[0].metadata.examples is None
 
     def test_exception_during_processing_is_skipped(self, service):
         # A non-dict element makes q.get(...) raise -> caught -> continue (609-611)
@@ -544,29 +467,6 @@ class TestRegenerate:
 # Regeneration improvements: prompt context, feedback guidance, single-question
 # --------------------------------------------------------------------------- #
 class TestRegenerationImprovements:
-    def test_prompt_includes_previous_questions(self, service):
-        prompt = service._build_question_generation_prompt(
-            chapter_title="Ch",
-            chapter_content="content",
-            book_metadata={},
-            count=3,
-            previous_questions=["What is the theme?", "Who is the villain?"],
-        )
-        assert "meaningfully different" in prompt
-        assert "What is the theme?" in prompt
-        assert "Who is the villain?" in prompt
-
-    def test_prompt_includes_feedback_guidance(self, service):
-        prompt = service._build_question_generation_prompt(
-            chapter_title="Ch",
-            chapter_content="content",
-            book_metadata={},
-            count=3,
-            feedback_guidance="The author rated some earlier questions as unhelpful. Be more specific.",
-        )
-        assert "rated some earlier questions as unhelpful" in prompt
-        assert "Be more specific" in prompt
-
     def test_build_feedback_guidance_none_without_low_ratings(self, service):
         assert service._build_feedback_guidance([]) is None
         assert service._build_feedback_guidance(

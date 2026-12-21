@@ -2,23 +2,14 @@
 
 import { logger } from '@/lib/logger';
 
-import { Question, QuestionType, QuestionDifficulty, ResponseStatus, MAX_REGENERATION_COUNT } from '@/types/chapter-questions';
+import { Question, ResponseStatus, MAX_REGENERATION_COUNT } from '@/types/chapter-questions';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   ThumbsUpIcon,
   ThumbsDownIcon,
   RefreshIcon,
-  HelpCircleIcon,
-  BookOpen01Icon,
-  ViewIcon,
-  Message01Icon,
-  SearchIcon,
-  StarIcon,
-  StarHalfIcon,
-  StarOffIcon,
   WifiOff01Icon,
   CheckmarkCircle01Icon,
   AlertCircleIcon,
@@ -36,6 +27,9 @@ interface QuestionDisplayProps {
   bookId: string;
   chapterId: string;
   question: Question;
+  /** Its place in the chapter's interview, from 1. */
+  questionNumber: number;
+  totalQuestions: number;
   onResponseSaved: () => void;
   /** Left out where the plan doesn't cover new questions (#1418). */
   onRegenerateQuestion?: (questionId: string) => void;
@@ -50,6 +44,8 @@ export default function QuestionDisplay({
   bookId,
   chapterId,
   question,
+  questionNumber,
+  totalQuestions,
   onResponseSaved,
   onRegenerateQuestion,
   isRegenerating = false
@@ -125,55 +121,6 @@ export default function QuestionDisplay({
     };
   }, [bookId, chapterId, question.id]);
 
-
-  // Get question type icon
-  const getQuestionTypeIcon = (type: QuestionType) => {
-    switch (type) {
-      case QuestionType.CHARACTER:
-        return <HugeiconsIcon icon={Message01Icon} size={20} className="text-purple-500" />;
-      case QuestionType.PLOT:
-        return <HugeiconsIcon icon={BookOpen01Icon} size={20} className="text-blue-500" />;
-      case QuestionType.SETTING:
-        return <HugeiconsIcon icon={ViewIcon} size={20} className="text-green-500" />;
-      case QuestionType.THEME:
-        return <HugeiconsIcon icon={StarIcon} size={20} className="text-amber-500" />;
-      case QuestionType.RESEARCH:
-        return <HugeiconsIcon icon={SearchIcon} size={20} className="text-red-500" />;
-      default:
-        return <HugeiconsIcon icon={HelpCircleIcon} size={20} className="text-gray-500" />;
-    }
-  };
-
-  // Get difficulty icon and text
-  const getDifficultyInfo = (difficulty: QuestionDifficulty) => {
-    switch (difficulty) {
-      case QuestionDifficulty.EASY:
-        return {
-          icon: <HugeiconsIcon icon={StarOffIcon} size={20} className="text-green-500" />,
-          text: 'Easy'
-        };
-      case QuestionDifficulty.MEDIUM:
-        return {
-          icon: <HugeiconsIcon icon={StarHalfIcon} size={20} className="text-amber-500" />,
-          text: 'Medium'
-        };
-      case QuestionDifficulty.HARD:
-        return {
-          icon: <HugeiconsIcon icon={StarIcon} size={20} className="text-red-500" />,
-          text: 'Hard'
-        };
-      default:
-        return {
-          icon: <HugeiconsIcon icon={StarHalfIcon} size={20} className="text-gray-500" />,
-          text: 'Medium'
-        };
-    }
-  };
-
-  // Get suggested response length
-  const getSuggestedLength = () => {
-    return question.metadata?.suggested_response_length || 'No specific length requirement';
-  };
 
   // Save operation with retry logic and verification
   const saveOperation = useCallback(async (status: ResponseStatus) => {
@@ -479,45 +426,17 @@ export default function QuestionDisplay({
     }
   };
 
-  const difficultyInfo = getDifficultyInfo(question.difficulty);
-
   return (
     <Card className="w-full" data-testid="question-scroll-container" style={{ overflowY: 'auto', scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch' } as React.CSSProperties}>
       <CardHeader>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            {getQuestionTypeIcon(question.question_type)}
-            <h2 className="text-xl capitalize" id="question-heading">{question.question_type} Question</h2>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <span className="text-sm text-muted-foreground flex items-center">
-              {difficultyInfo.icon}
-              <span className="ml-1">{difficultyInfo.text}</span>
-            </span>
-          </div>
-        </div>
+        <h2 className="text-sm font-medium text-muted-foreground" id="question-heading">Question {questionNumber} of {totalQuestions}</h2>
 
         <CardDescription>
           {/* Question text */}
-          <p className="text-lg font-medium mt-4 mb-2 wrap-break-word" id="question-text" style={{ wordWrap: 'break-word' }}>{question.question_text}</p>
-          {/* Help text and examples if available */}
-          {question.metadata?.help_text && (
-            <div className="mt-2 text-sm text-muted-foreground" id="question-help-text">
-              <p>{question.metadata.help_text}</p>
-            </div>
-          )}
-
-          {question.metadata?.examples && question.metadata.examples.length > 0 && (
-            <div className="mt-2 text-sm bg-muted/50 p-2 rounded-md">
-              <p className="font-medium mb-1">Examples:</p>
-              <ul className="list-disc list-inside space-y-1">
-                {question.metadata.examples.map((example, i) => (
-                  <li key={i}>{example}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <p className="text-lg font-medium text-foreground mb-2 wrap-break-word" id="question-text" style={{ wordWrap: 'break-word' }}>{question.question_text}</p>
+          <p className="mt-2 text-sm text-muted-foreground" id="question-help-text">
+            A few sentences is enough. Names, numbers and what people actually said help most. If a question doesn&apos;t fit, skip it.
+          </p>
         </CardDescription>
       </CardHeader>
 
@@ -529,15 +448,9 @@ export default function QuestionDisplay({
               Your Response
             </label>
 
-            <div className="flex items-center space-x-4">
-              <span className="text-xs text-muted-foreground">
-                Suggested length: {getSuggestedLength()}
-              </span>
-
-              <span className="text-xs text-muted-foreground">
-                {wordCount} words
-              </span>
-            </div>
+            <span className="text-xs text-muted-foreground">
+              {wordCount} words
+            </span>
           </div>
 
           <VoiceTextInput
@@ -548,6 +461,7 @@ export default function QuestionDisplay({
             className="min-h-[200px] min-w-[44px]"
             disabled={isSaving || isCompleted || completionQueued}
             aria-label="Your response to the question"
+            aria-describedby="question-help-text"
           />
 
           {/*
@@ -639,8 +553,8 @@ export default function QuestionDisplay({
 
       <CardFooter className="flex flex-col space-y-4">
         {/* Action buttons */}
-        <div className="flex items-center justify-between w-full">
-          <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+          <div className="flex flex-wrap items-center gap-2">
             {!isCompleted ? (
               <>
                 <Button
@@ -677,7 +591,7 @@ export default function QuestionDisplay({
             )}
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="ghost"
               size="sm"

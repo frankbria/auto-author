@@ -98,6 +98,8 @@ describe('QuestionDisplay - Response Save Verification', () => {
 
     render(
       <QuestionDisplay
+        questionNumber={1}
+        totalQuestions={1}
         bookId="book-456"
         chapterId="chapter-789"
         question={sampleQuestion}
@@ -173,6 +175,8 @@ describe('QuestionDisplay - Response Save Verification', () => {
 
     render(
       <QuestionDisplay
+        questionNumber={1}
+        totalQuestions={1}
         bookId="book-456"
         chapterId="chapter-789"
         question={sampleQuestion}
@@ -232,6 +236,8 @@ describe('QuestionDisplay - Response Save Verification', () => {
 
     render(
       <QuestionDisplay
+        questionNumber={1}
+        totalQuestions={1}
         bookId="book-456"
         chapterId="chapter-789"
         question={sampleQuestion}
@@ -283,6 +289,8 @@ describe('QuestionDisplay - Response Save Verification', () => {
 
     render(
       <QuestionDisplay
+        questionNumber={1}
+        totalQuestions={1}
         bookId="book-456"
         chapterId="chapter-789"
         question={sampleQuestion}
@@ -343,6 +351,8 @@ describe('QuestionDisplay - Response Save Verification', () => {
 
     render(
       <QuestionDisplay
+        questionNumber={1}
+        totalQuestions={1}
         bookId="book-456"
         chapterId="chapter-789"
         question={sampleQuestion}
@@ -401,6 +411,8 @@ describe('QuestionDisplay - Response Save Verification', () => {
 
     render(
       <QuestionDisplay
+        questionNumber={1}
+        totalQuestions={1}
         bookId="book-456"
         chapterId="chapter-789"
         question={sampleQuestion}

@@ -295,7 +295,7 @@ describe('QuestionContainer - handleGenerateQuestions', () => {
       expect(mockedBookClient.generateChapterQuestions).toHaveBeenCalledWith(
         'book-1',
         'ch-1',
-        { count: 5, difficulty: undefined, focus: undefined }
+        { count: 5, focus: undefined }
       );
     });
   });

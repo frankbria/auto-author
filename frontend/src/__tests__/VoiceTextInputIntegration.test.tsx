@@ -51,6 +51,8 @@ describe('VoiceTextInput Integration in QuestionDisplay', () => {
   test('renders VoiceTextInput component with correct placeholder', async () => {
     render(
       <QuestionDisplay
+        questionNumber={1}
+        totalQuestions={1}
         bookId="book1"
         chapterId="ch1"
         question={mockQuestion}
@@ -72,6 +74,8 @@ describe('VoiceTextInput Integration in QuestionDisplay', () => {
   test('shows voice input toggle button', async () => {
     render(
       <QuestionDisplay
+        questionNumber={1}
+        totalQuestions={1}
         bookId="book1"
         chapterId="ch1"
         question={mockQuestion}
@@ -95,6 +99,8 @@ describe('VoiceTextInput Integration in QuestionDisplay', () => {
 
     render(
       <QuestionDisplay
+        questionNumber={1}
+        totalQuestions={1}
         bookId="book1"
         chapterId="ch1"
         question={mockQuestion}
@@ -122,6 +128,8 @@ describe('VoiceTextInput Integration in QuestionDisplay', () => {
 
     render(
       <QuestionDisplay
+        questionNumber={1}
+        totalQuestions={1}
         bookId="book1"
         chapterId="ch1"
         question={mockQuestion}
@@ -156,6 +164,8 @@ describe('VoiceTextInput Integration in QuestionDisplay', () => {
   test('can toggle between text and voice modes', async () => {
     render(
       <QuestionDisplay
+        questionNumber={1}
+        totalQuestions={1}
         bookId="book1"
         chapterId="ch1"
         question={mockQuestion}

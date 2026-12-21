@@ -39,6 +39,8 @@ const mockProps = {
   bookId: 'book-1',
   chapterId: 'chapter-1',
   question: mockQuestion,
+  questionNumber: 1,
+  totalQuestions: 1,
   onResponseSaved: jest.fn(),
   onRegenerateQuestion: jest.fn(),
 };

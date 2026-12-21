@@ -26,6 +26,7 @@ interface VoiceTextInputProps {
   placeholder?: string;
   className?: string;
   disabled?: boolean;
+  'aria-describedby'?: string;
 }
 
 interface SpeechRecognitionResult {
@@ -62,7 +63,8 @@ export function VoiceTextInput({
   mode = 'text',
   placeholder = 'Start writing...',
   className,
-  disabled = false
+  disabled = false,
+  'aria-describedby': describedBy,
 }: VoiceTextInputProps) {
   const [currentMode, setCurrentMode] = useState<InputMode>(mode);
   // A `mode` prop change resets the shown mode; a toggle holds until then.
@@ -464,6 +466,7 @@ export function VoiceTextInput({
           disabled={disabled}
           className={cn("min-h-[200px] resize-none min-w-[44px]", className)}
           aria-label="Chapter content text input"
+          aria-describedby={describedBy}
         />
       ) : (
         <div className="min-h-[200px] border rounded-md p-4 bg-background">

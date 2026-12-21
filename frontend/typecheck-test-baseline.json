@@ -22,7 +22,7 @@
       "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2345 ×14 — argument type mismatch — usually a partial fixture passed where the full shape is required."
     },
     "src/__tests__/QuestionResponseVerification.test.tsx": {
-      "errors": 8,
+      "errors": 2,
       "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2741 ×6 — object literal missing required properties (partial fixture)."
     },
     "src/__tests__/TabOverflowScroll.test.tsx": {
@@ -38,7 +38,7 @@
       "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2339 ×5 — property does not exist on the type — a fixture or mock narrower than the real object."
     },
     "src/__tests__/ChapterQuestionsIntegration.test.tsx": {
-      "errors": 4,
+      "errors": 3,
       "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2322 ×4 — type not assignable — commonly a widened string where a union is required."
     },
     "src/__tests__/bookClient.test.tsx": {
@@ -96,10 +96,6 @@
     "src/components/chapters/questions/__tests__/QuestionDisplay.enhanced.test.tsx": {
       "errors": 1,
       "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2353 ×1 — object literal specifies a property the type does not declare."
-    },
-    "src/components/chapters/questions/__tests__/QuestionGenerator.test.tsx": {
-      "errors": 1,
-      "reason": "Pre-existing at the time #625 turned this gate on. Dominant: TS2347 ×1 — untyped function call with type arguments."
     },
     "src/lib/__tests__/auth-ip.test.ts": {
       "errors": 1,

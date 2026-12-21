@@ -265,6 +265,11 @@ export function DraftGenerationButton({
           <HugeiconsIcon icon={SparklesIcon} size={16} />
           Generate Draft from Answers
         </Button>
+        {canGenerate && (
+          <p className="text-sm text-muted-foreground">
+            You can create a draft now. Each extra answer gives it more to work with.
+          </p>
+        )}
       </div>
 
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
