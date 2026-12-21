@@ -3,6 +3,7 @@ import re
 import uuid
 from typing import Dict, List, Optional, Any
 from app.schemas.ai_input import MAX_QUESTION_CHARS
+from app.services.question_prompt import INTERVIEWER
 from app.services.ai_errors import (
     AIProviderAuthError,
     AIProviderModelError,
@@ -289,7 +290,7 @@ Make questions specific, actionable, and focused on content structure rather tha
         return questions[:5]  # Limit to 5 questions max
 
     async def generate_chapter_questions(
-        self, prompt: str, count: int = 10
+        self, prompt: str, count: int = 6
     ) -> List[Dict[str, Any]]:
         """
         Generate interview-style questions for a chapter using AI.
@@ -305,7 +306,7 @@ Make questions specific, actionable, and focused on content structure rather tha
             messages = [
                 {
                     "role": "system",
-                    "content": "You are an expert writing coach and interviewer. Generate thoughtful, engaging questions that help authors develop compelling chapter content. Focus on questions that unlock creativity, depth, and reader engagement."
+                    "content": INTERVIEWER
                 },
                 {"role": "user", "content": prompt}
             ]
@@ -383,10 +384,6 @@ Make questions specific, actionable, and focused on content structure rather tha
                 match = re.search(r'"difficulty"\s*:\s*"([^"]+)"', line)
                 if match:
                     current_question['difficulty'] = match.group(1)
-            elif line.startswith('"help_text"') or 'help_text' in line:
-                match = re.search(r'"help_text"\s*:\s*"([^"]+)"', line)
-                if match:
-                    current_question['help_text'] = match.group(1)
             elif line.startswith('}') and current_question.get('question_text'):
                 questions.append(current_question.copy())
                 current_question = {}
@@ -406,7 +403,6 @@ Make questions specific, actionable, and focused on content structure rather tha
                             'question_text': question_text,
                             'question_type': 'plot',  # Default type
                             'difficulty': 'medium',   # Default difficulty
-                            'help_text': 'Consider the key elements that would engage readers in this chapter.'
                         })
 
         return questions[:20]  # Limit to reasonable number

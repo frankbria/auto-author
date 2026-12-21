@@ -124,7 +124,10 @@ def events(monkeypatch):
 
 
 @pytest.fixture
-def api():
+def api(monkeypatch):
+    # Sentry hooks into the handlers as they are built, which is at the app's first
+    # request. In a full run that was in another file, before this one started it.
+    monkeypatch.setattr(app, "middleware_stack", None)
     app.add_api_route(PROBE, _fail, methods=["POST"])
     app.add_api_route(PROBE + "/rejected", _reject, methods=["GET"])
     app.add_api_route(PROBE + "/work", _work_then_fail, methods=["POST"])

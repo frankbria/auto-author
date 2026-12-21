@@ -258,7 +258,7 @@ class TestStoredTextIsBoundedOnItsWayIntoAPrompt:
 
         await api.post(f"{book}/chapters/ch1/generate-questions", json={"count": 3})
 
-        assert 'the chapter titled "Chapter"' in _prompt(model_call)
+        assert 'for the chapter "Chapter" of' in _prompt(model_call)
 
     async def test_a_chapter_whose_stored_content_is_not_text_can_still_be_asked_questions(
         self, author

@@ -3,7 +3,7 @@
 import { Question } from '@/types/chapter-questions';
 import { Button } from '@/components/ui/button';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { ArrowLeft01Icon, ArrowRight01Icon, Tick02Icon, Forward01Icon, Menu01Icon, ArrowRightDoubleIcon } from '@hugeicons/core-free-icons';
+import { ArrowLeft01Icon, ArrowRight01Icon, Forward01Icon, Menu01Icon, ArrowRightDoubleIcon } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
 
 interface QuestionNavigationProps {
@@ -79,7 +79,7 @@ export default function QuestionNavigation({
   return (
     <div className="flex flex-col space-y-2 transition-all" data-slot="question-navigation">
       {/* Main navigation controls */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Button
           variant="outline"
           size="sm"
@@ -91,7 +91,8 @@ export default function QuestionNavigation({
           <span>Previous</span>
         </Button>
 
-        <div className="relative">
+        {/* On a phone the three do not fit in one row, so this one takes the next. */}
+        <div className="relative max-sm:order-last max-sm:flex max-sm:basis-full max-sm:justify-center">
           <Button
             variant="outline"
             size="sm"
@@ -171,8 +172,8 @@ export default function QuestionNavigation({
         >
           {isLastQuestion ? (
             <>
-              <HugeiconsIcon icon={Tick02Icon} size={12} className="mr-1" />
-              <span>Finish and restart</span>
+              <HugeiconsIcon icon={ArrowLeft01Icon} size={12} className="mr-1" />
+              <span>Back to question 1</span>
             </>
           ) : (
             <>

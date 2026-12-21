@@ -83,6 +83,7 @@ describe('DraftGenerationButton', () => {
 
       const button = screen.getByRole('button', { name: /generate draft from answers/i });
       expect(button).toBeDisabled();
+      expect(screen.queryByText(/You can create a draft now/)).not.toBeInTheDocument();
     });
 
     it('shows button as enabled when minimum responses are completed', () => {
@@ -98,6 +99,9 @@ describe('DraftGenerationButton', () => {
 
       const button = screen.getByRole('button', { name: /generate draft from answers/i });
       expect(button).not.toBeDisabled();
+      expect(
+        screen.getByText('You can create a draft now. Each extra answer gives it more to work with.')
+      ).toBeInTheDocument();
     });
 
     it('shows correct progress text', () => {

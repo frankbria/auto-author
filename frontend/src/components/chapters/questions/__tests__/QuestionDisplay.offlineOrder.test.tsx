@@ -54,6 +54,8 @@ beforeEach(() => {
 function renderQuestion() {
   render(
     <QuestionDisplay
+      questionNumber={1}
+      totalQuestions={1}
       bookId="book-1"
       chapterId="chapter-1"
       question={question}
@@ -97,7 +99,7 @@ it('editing after a queued Complete Response does not turn it back into a draft'
 }, 15000);
 
 it('a queued completion still locks the answer after switching question and back', async () => {
-  const props = { bookId: 'book-1', chapterId: 'chapter-1', onResponseSaved: jest.fn(), onRegenerateQuestion: jest.fn() };
+  const props = { questionNumber: 1, totalQuestions: 1, bookId: 'book-1', chapterId: 'chapter-1', onResponseSaved: jest.fn(), onRegenerateQuestion: jest.fn() };
   const { rerender } = render(<QuestionDisplay {...props} question={question} />);
   fireEvent.change(screen.getByLabelText(/your response/i), { target: { value: 'Busy founders' } });
   fireEvent.click(screen.getByRole('button', { name: /complete response/i }));

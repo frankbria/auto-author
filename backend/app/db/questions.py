@@ -186,6 +186,15 @@ async def create_questions_batch(
         raise Exception(f"Failed to create questions batch: {str(e)}") from e
 
 
+async def get_recent_question_texts(book_id: str, other_than_chapter: str, limit: int) -> List[str]:
+    """The newest questions asked in the book's other chapters, newest first (#1453)."""
+    questions = await get_collection("questions")
+    found = questions.find(
+        {"book_id": book_id, "chapter_id": {"$ne": other_than_chapter}}, {"question_text": 1}
+    ).sort([("created_at", -1), ("order", 1)]).limit(limit)
+    return [question["question_text"] async for question in found if question.get("question_text")]
+
+
 async def get_questions_for_chapter(
     book_id: str,
     chapter_id: str,

@@ -189,6 +189,8 @@ describe('Chapter Questions Mobile and Accessibility Tests', () => {
       const { unmount } = render(
         <TestWrapper>
           <QuestionDisplay
+            questionNumber={1}
+            totalQuestions={1}
             bookId="test-book"
             chapterId="test-chapter"
             question={mockQuestions[0]}
@@ -316,6 +318,8 @@ describe('Chapter Questions Mobile and Accessibility Tests', () => {
       render(
         <TestWrapper>
           <QuestionDisplay
+            questionNumber={1}
+            totalQuestions={1}
             bookId="test-book"
             chapterId="test-chapter"
             question={mockQuestions[0]}

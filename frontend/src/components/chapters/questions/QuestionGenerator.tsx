@@ -5,10 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { AlertCircleIcon } from '@hugeicons/core-free-icons';
-import { QuestionDifficulty, QuestionType } from '@/types/chapter-questions';
+import { QuestionType } from '@/types/chapter-questions';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Slider } from '@/components/ui/slider';
 import { FOCUS_OPTIONS } from '@/lib/questionFocus';
 
@@ -17,7 +16,6 @@ interface QuestionGeneratorProps {
   chapterId: string;
   onGenerate: (
     count?: number,
-    difficulty?: QuestionDifficulty,
     focus?: QuestionType[]
   ) => Promise<void>;
   isGenerating: boolean;
@@ -38,8 +36,7 @@ export default function QuestionGenerator({
   canRetry = true
 }: QuestionGeneratorProps) {
   // State for generation options
-  const [questionCount, setQuestionCount] = useState<number>(10);
-  const [difficulty, setDifficulty] = useState<QuestionDifficulty | undefined>(undefined);
+  const [questionCount, setQuestionCount] = useState<number>(6);
   const [focusTypes, setFocusTypes] = useState<QuestionType[]>([]);
   const [showAdvancedOptions, setShowAdvancedOptions] = useState<boolean>(false);
 
@@ -57,7 +54,7 @@ export default function QuestionGenerator({
     // Use focus types only if some are selected
     const focus = focusTypes.length > 0 ? focusTypes : undefined;
 
-    await onGenerate(questionCount, difficulty, focus);
+    await onGenerate(questionCount, focus);
   };
 
   return (
@@ -80,17 +77,16 @@ export default function QuestionGenerator({
             <Slider
               id="question-count"
               aria-label="Number of questions"
-              min={5}
-              max={20}
+              min={3}
+              max={12}
               step={1}
               value={[questionCount]}
               onValueChange={(values) => setQuestionCount(values[0])}
               className="w-full"
             />
             <div className="flex justify-between text-xs text-muted-foreground mt-1">
-              <span>5 (Brief)</span>
-              <span>10</span>
-              <span>20 (Comprehensive)</span>
+              <span>3 (Brief)</span>
+              <span>12 (Detailed)</span>
             </div>
           </div>
 
@@ -109,33 +105,6 @@ export default function QuestionGenerator({
         {/* Advanced options */}
         {showAdvancedOptions && (
           <div className="space-y-6 border rounded-md p-4 bg-muted/20">
-            {/* Difficulty selection */}
-            <div className="space-y-2">
-              <Label>Question Difficulty</Label>
-              <RadioGroup
-                value={difficulty}
-                onValueChange={(value) => setDifficulty(value as QuestionDifficulty || undefined)}
-                className="flex space-x-4"
-              >
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="" id="difficulty-any" />
-                  <Label htmlFor="difficulty-any" className="font-normal">Any</Label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value={QuestionDifficulty.EASY} id="difficulty-easy" />
-                  <Label htmlFor="difficulty-easy" className="font-normal">Easy</Label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value={QuestionDifficulty.MEDIUM} id="difficulty-medium" />
-                  <Label htmlFor="difficulty-medium" className="font-normal">Medium</Label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value={QuestionDifficulty.HARD} id="difficulty-hard" />
-                  <Label htmlFor="difficulty-hard" className="font-normal">Hard</Label>
-                </div>
-              </RadioGroup>
-            </div>
-
             {/* Question types focus */}
             <div className="space-y-2">
               <Label>Question Focus (optional)</Label>
