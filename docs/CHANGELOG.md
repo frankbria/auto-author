@@ -7,6 +7,7 @@ Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep 
   - **Where the date comes from:** `cancel_at` in the subscription webhook. A portal cancellation sets it in both of Stripe's billing modes; `cancel_at_period_end` stays false in flexible mode, the default for new subscriptions.
   - **Stored** as `stripe_cancellation` (subscription, event time, end date) by its own conditional write, because the plan's out-of-order mark doesn't advance on `past_due` events. It is read only for the current subscription while the plan is Pro, as `pro_ends_at` on `GET /users/me` and in "Download my data". Deleting the account erases it.
   - **Not covered:** a plan cancelled before this version has no stored date until Stripe sends another event for it.
+- **Escape closes "Export Complete!" (#1449)**: the export dialog blocked Escape once the export had finished or failed, which is when nothing is left to interrupt.
 
 ### 2026-12-19
 - **Staging's lost-connection test no longer needs working AI (#1312)**: since #1407 the contents wizard stops at "AI Service Unavailable" when summary analysis hits an outage, so the readiness check this test interrupts was never reached. The test now loses the analysis request too. `completeTocWizard` recognises the outage page, so the live-AI journey fails at once and names it, instead of waiting out its timeout.

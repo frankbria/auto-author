@@ -151,7 +151,6 @@ export function ExportProgressModal({
       <DialogContent
         className="sm:max-w-[450px] bg-background border-input"
         onPointerDownOutside={(e) => canCancel ? undefined : e.preventDefault()}
-        onEscapeKeyDown={(e) => canCancel ? undefined : e.preventDefault()}
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-3">
