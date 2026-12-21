@@ -50,18 +50,25 @@ def _comparable(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.casefold()))
 
 
+def _is_set_apart(block: list[Token]) -> bool:
+    """Whether it is a heading, or a paragraph all in bold."""
+    return block[0].type == "heading_open" or bool(re.fullmatch(r"\*\*.+\*\*|__.+__", block[1].content.strip()))
+
+
 def _is_title(block: list[Token], chapter_title: str) -> bool:
-    """Whether a heading or paragraph (its three tokens) is the chapter's title."""
+    """Whether a heading or paragraph (its three tokens) is the chapter's title.
+
+    Set apart, any punctuation may differ. A plain paragraph must match it exactly:
+    for "Why I Quit", the sentence "Why I quit?" may be how the chapter opens."""
     text = "".join(c.content for c in block[1].children or [] if c.type == "text")
-    title = _comparable(_CHAPTER_NUMBER.sub("", chapter_title))
-    return bool(title) and title in (_comparable(text), _comparable(_CHAPTER_NUMBER.sub("", text.strip())))
+    same = _comparable if _is_set_apart(block) else str.casefold
+    title = same(_CHAPTER_NUMBER.sub("", chapter_title.strip()))
+    return bool(title) and title in (same(text.strip()), same(_CHAPTER_NUMBER.sub("", text.strip())))
 
 
 def _is_label(block: list[Token]) -> bool:
     """Whether it is set apart, as a heading or in bold, and says "Chapter 3"."""
-    text = block[1].content.strip()
-    set_apart = block[0].type == "heading_open" or re.fullmatch(r"\*\*.+\*\*|__.+__", text)
-    return bool(set_apart and _CHAPTER_LABEL.match(text.strip("*_ ")))
+    return _is_set_apart(block) and bool(_CHAPTER_LABEL.match(block[1].content.strip().strip("*_ ")))
 
 
 def _without_title(tokens: list[Token], chapter_title: str) -> list[Token]:
@@ -83,7 +90,9 @@ def draft_to_html(text: str, chapter_title: str) -> str:
     text = _unwrapped(text)
     if _BLOCK_TAG.search(text):
         return text
-    return _html(_without_title(_tokens(text), chapter_title))
+    tokens = _tokens(text)
+    # A draft that is nothing but its title is still what the model wrote.
+    return _html(_without_title(tokens, chapter_title) or tokens)
 
 
 def rewrite_to_html(text: str) -> str:

@@ -44,6 +44,33 @@ def test_an_opening_that_is_not_the_title_stays(opening, html):
     assert draft_to_html(f"{opening}\n\nText.", "Naming the Decision") == html + "<p>Text.</p>"
 
 
+@pytest.mark.parametrize("opening, html", [
+    ("Why I quit?", "<p>Why I quit?</p>"),
+    ("Why I quit...", "<p>Why I quit...</p>"),
+    ("**Why I Quit!**", ""),
+    ("# Why I quit?", ""),
+])
+def test_a_first_sentence_like_the_title_stays_unless_it_is_set_apart(opening, html):
+    assert draft_to_html(f"{opening}\n\nRay.", "Why I Quit") == html + "<p>Ray.</p>"
+
+
+@pytest.mark.parametrize("text", ["Why I Quit", "# Why I Quit", "**Chapter 3: Why I Quit**\n\n## Why I Quit"])
+def test_a_draft_that_is_only_its_title_is_not_emptied(text):
+    assert "Why I Quit" in draft_to_html(text, "Why I Quit")
+
+
+@pytest.mark.parametrize("text", ["", " \n", "---", "**Chapter 3**\n\n..."])
+async def test_a_reply_with_no_words_is_a_failure_not_an_empty_draft(text):
+    service = AIService()
+    service._make_openai_request = AsyncMock(return_value=_reply(text))
+    result = await service.generate_chapter_draft("T", "", [{"question": "Q", "answer": "A"}])
+    assert (result["success"], result["draft"]) == (False, "")
+
+
+def test_a_numbered_list_keeps_the_number_it_starts_at():
+    assert draft_to_html("4. four\n5. five", "T") == '<ol start="4"><li>four</li><li>five</li></ol>'
+
+
 def test_a_subheading_that_repeats_the_title_is_dropped():
     html = draft_to_html("Ray.\n\n## Naming the Decision\n\nText.\n\n## Chapter 2 in brief", "Naming the Decision")
     assert html == "<p>Ray.</p><p>Text.</p><h2>Chapter 2 in brief</h2>"

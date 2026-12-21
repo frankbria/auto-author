@@ -25,11 +25,6 @@ jest.mock('@/lib/loading', () => ({
   createProgressTracker: () => () => ({ progress: 50, estimatedTimeRemaining: 10 })
 }));
 
-// Mock DOMPurify
-jest.mock('dompurify', () => ({
-  sanitize: (content: string) => content
-}));
-
 describe('DraftGenerationButton', () => {
   const mockBookId = 'book123';
   const mockChapterId = 'chapter456';
@@ -50,7 +45,7 @@ describe('DraftGenerationButton', () => {
     success: true,
     book_id: mockBookId,
     chapter_id: mockChapterId,
-    draft: '<p>This is the generated draft content based on your answers.</p>',
+    draft: '<p>This is the generated draft content based on your answers.</p><ol start="4"><li>Lock up</li></ol>',
     metadata: {
       word_count: 150,
       estimated_reading_time: 1,

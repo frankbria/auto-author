@@ -145,7 +145,7 @@ export function DraftGenerator({
     if (!generatedDraft) return null;
     return DOMPurify.sanitize(generatedDraft, {
       ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'u', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote'],
-      ALLOWED_ATTR: ['class']
+      ALLOWED_ATTR: ['class', 'start']
     });
   }, [generatedDraft]);
 

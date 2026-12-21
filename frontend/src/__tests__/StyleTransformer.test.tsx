@@ -47,7 +47,7 @@ it('transforms, previews before/after, and applies to the editor', async () => {
   const user = userEvent.setup();
   mockTransform.mockResolvedValueOnce({
     success: true,
-    transformed: '<p>The feline reposed upon the rug.</p>',
+    transformed: '<p>The feline reposed upon the rug.</p><ol start="4"><li>Lock up</li></ol>',
     metadata: { style_label: 'Academic' },
   });
   const { onApply } = setup();
@@ -67,7 +67,7 @@ it('transforms, previews before/after, and applies to the editor', async () => {
   });
 
   await user.click(screen.getByRole('button', { name: /apply to chapter/i }));
-  expect(onApply).toHaveBeenCalledWith('<p>The feline reposed upon the rug.</p>');
+  expect(onApply).toHaveBeenCalledWith('<p>The feline reposed upon the rug.</p><ol start="4"><li>Lock up</li></ol>');
 });
 
 it('blocks transforming empty content without calling the API', async () => {
@@ -98,7 +98,7 @@ it('shows the word counts before and after, so a shortened rewrite is visible be
   const user = userEvent.setup();
   mockTransform.mockResolvedValueOnce({
     success: true,
-    transformed: '<p>The feline reposed upon the rug.</p>',
+    transformed: '<p>The feline reposed upon the rug.</p><ol start="4"><li>Lock up</li></ol>',
     metadata: { style_label: 'Academic', original_word_count: 4945, transformed_word_count: 3956 },
   });
   setup();
@@ -115,7 +115,7 @@ it('shows no word counts when the response carries none', async () => {
   const user = userEvent.setup();
   mockTransform.mockResolvedValueOnce({
     success: true,
-    transformed: '<p>The feline reposed upon the rug.</p>',
+    transformed: '<p>The feline reposed upon the rug.</p><ol start="4"><li>Lock up</li></ol>',
     metadata: { style_label: 'Academic' },
   });
   setup();

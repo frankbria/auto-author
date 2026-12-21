@@ -109,6 +109,13 @@ class DraftFlowsMixin:
             # Calculate metadata
             draft_html = draft_to_html(draft_content, chapter_title)
             word_count = sum(any(c.isalnum() for c in word) for word in visible_text(draft_html).split())
+            if not word_count:
+                return {
+                    "success": False,
+                    "error": "The AI returned no text. Please try again.",
+                    "draft": "",
+                    "metadata": {},
+                }
             estimated_reading_time = max(1, word_count // 200)  # ~200 words per minute
 
             return {
