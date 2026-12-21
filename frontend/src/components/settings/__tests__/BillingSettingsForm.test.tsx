@@ -306,14 +306,23 @@ describe('BillingSettingsForm for a cancelled Pro plan (#1449)', () => {
     mockGetRenewalDisclosure.mockResolvedValue(DISCLOSURE);
   });
 
-  it("gives the end date Stripe shows, in UTC, not the reader's own day (#1457)", async () => {
-    // A reader in Phoenix: there, this moment is still January 20.
-    const original = Date.prototype.toLocaleDateString;
-    const spy = jest.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, locale, options) {
-      return original.call(this, locale, { timeZone: 'America/Phoenix', ...options });
+  it.each([
+    ['America/Phoenix', 'January 20, 2027 at 9:55 PM MST'],
+    ['Asia/Tokyo', 'January 21, 2027 at 1:55 PM GMT+9'],
+  ])("gives the moment it ends on the reader's own clock, in %s (#1457)", async (timeZone, moment) => {
+    const original = Date.prototype.toLocaleString;
+    const spy = jest.spyOn(Date.prototype, 'toLocaleString').mockImplementation(function (this: Date, locale, options) {
+      return original.call(this, locale, { timeZone, ...options });
     });
-    render(<BillingSettingsForm plan="pro" hasBillingAccount proEndsAt="2027-01-21T04:45:00Z" />);
-    expect(await screen.findByText(/You can use Pro until January 21, 2027/)).toBeInTheDocument();
+    const plan = { plan: 'pro', hasBillingAccount: true, proEndsAt: '2027-01-21T04:55:00Z' };
+    const { rerender } = render(<BillingSettingsForm {...plan} />);
+    expect(
+      await screen.findByText(`You can use Pro until ${moment}, and you won't be charged again.`)
+    ).toBeInTheDocument();
+    rerender(<BillingSettingsForm {...plan} paymentOverdue />);
+    expect(
+      screen.getByText(`It ends on ${moment}. Your last payment didn't go through, and Stripe may try it again.`)
+    ).toBeInTheDocument();
     spy.mockRestore();
   });
 
@@ -321,7 +330,7 @@ describe('BillingSettingsForm for a cancelled Pro plan (#1449)', () => {
     render(<BillingSettingsForm plan="pro" hasBillingAccount proEndsAt={ENDS} />);
     expect(await screen.findByText('Your Pro plan is cancelled')).toBeInTheDocument();
     expect(
-      screen.getByText(/You can use Pro until January 21, 2027, and you won't be charged again\./)
+      screen.getByText(/You can use Pro until January 21, 2027 at .+, and you won't be charged again\./)
     ).toBeInTheDocument();
     expect(screen.queryByText(/you're on the pro plan|thanks for supporting/i)).not.toBeInTheDocument();
     // Where it can be reactivated.

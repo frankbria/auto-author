@@ -91,7 +91,13 @@ test('billing says when a cancelled plan ends, until it is reactivated or over',
   const ends = new Date();
   ends.setDate(ends.getDate() + 30);
   const cancelAt = Math.floor(ends.getTime() / 1000);
-  const date = ends.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const moment = await page.evaluate(
+    (seconds) =>
+      new Date(seconds * 1000).toLocaleString('en-US', {
+        year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+      }),
+    cancelAt
+  );
   const billing = () => page.goto('/dashboard/settings?tab=billing');
   const cancelled = page.getByText('Your Pro plan is cancelled');
 
@@ -99,7 +105,7 @@ test('billing says when a cancelled plan ends, until it is reactivated or over',
   await deliverSubscription(page, id, { cancelAt });
   await billing();
   await expect(cancelled).toBeVisible();
-  await expect(page.getByText(`You can use Pro until ${date}, and you won't be charged again.`)).toBeVisible();
+  await expect(page.getByText(`You can use Pro until ${moment}, and you won't be charged again.`)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Manage billing' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 
