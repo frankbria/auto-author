@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,6 +77,14 @@ const LINK = "font-semibold text-cta-deep underline underline-offset-4";
 const FIELD = "focus-visible:ring-ring";
 const INVALID_FIELD = "border-destructive focus-visible:ring-destructive";
 
+// Marks "Check your email" in the URL, so a reload returns to it. It says nothing
+// about who signed up: the address is never put in the URL or stored.
+const CHECK_EMAIL = "#check-email";
+function onHashChange(callback: () => void) {
+  window.addEventListener("hashchange", callback);
+  return () => window.removeEventListener("hashchange", callback);
+}
+
 /** Centres both views of this page under the header. */
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -98,6 +106,12 @@ export default function SignUpPage() {
   const [loading, setLoading] = useState(false);
   // Set once the account exists: there is no session until the link is opened (#792).
   const [sentTo, setSentTo] = useState("");
+  // After a reload the address is gone, but the next step is still the email (#1409).
+  const awaitingEmail = useSyncExternalStore(
+    onHashChange,
+    () => window.location.hash === CHECK_EMAIL,
+    () => false
+  );
 
   // Email validation
   const isEmailValid = email === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -145,6 +159,7 @@ export default function SignUpPage() {
       }
 
       setSentTo(email);
+      window.history.replaceState(window.history.state, "", CHECK_EMAIL);
     } catch (err) {
       if (err instanceof Error) {
         if (err.message.includes("network") || err.message.includes("fetch")) {
@@ -160,7 +175,12 @@ export default function SignUpPage() {
     }
   }
 
-  if (sentTo) {
+  function startAgain() {
+    setSentTo("");
+    window.location.hash = "";
+  }
+
+  if (sentTo || awaitingEmail) {
     return (
       <Shell>
         <Card className="w-full max-w-md rounded-3xl">
@@ -169,18 +189,34 @@ export default function SignUpPage() {
               <h1>Check your email</h1>
             </CardTitle>
             <CardDescription>
-              We sent a verification link to <strong>{sentTo}</strong>. Open it to
+              We sent a verification link to{" "}
+              {sentTo ? <strong>{sentTo}</strong> : "the address you signed up with"}. Open it to
               finish creating your account. The link expires in one hour.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              No email? Check your spam folder, or send a new link.
-            </p>
-            <ResendVerificationButton
-              email={sentTo}
-              callbackURL={verificationCallbackURL("/dashboard")}
-            />
+            {sentTo ? (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  No email? Check your spam folder, or send a new link.
+                </p>
+                <ResendVerificationButton
+                  email={sentTo}
+                  callbackURL={verificationCallbackURL("/dashboard")}
+                />
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No email? Check your spam folder, or{" "}
+                <Link href="/auth/sign-in" className={LINK}>
+                  sign in
+                </Link>{" "}
+                and we&apos;ll send a new link.
+              </p>
+            )}
+            <button type="button" onClick={startAgain} className={`text-sm ${LINK} max-md:min-h-11`}>
+              Use a different address
+            </button>
           </CardContent>
         </Card>
       </Shell>

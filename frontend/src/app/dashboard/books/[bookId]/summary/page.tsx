@@ -143,8 +143,12 @@ export default function BookSummaryPage() {
   // this page mounted across `[bookId]`, so the previous book's text is cleared
   // during render rather than shown, or saved, under the next book.
   const userEditedRef = useRef(false);
+  // The same fact for the render, which can't read a ref: an empty field is only
+  // an error once the writer has been in it (#1420).
+  const [edited, setEdited] = useState(false);
   const editSummary = (next: string | ((prev: string) => string)) => {
     userEditedRef.current = true;
+    setEdited(true);
     setSummary(next);
   };
   const [summaryFor, setSummaryFor] = useState(bookId);
@@ -152,6 +156,7 @@ export default function BookSummaryPage() {
     setSummaryFor(bookId);
     setVisit(visit + 1);
     setSummary('');
+    setEdited(false);
     setSummaryHistory([]);
     setSaveFailure(null);
     setUnsavedDraft(null);
@@ -284,6 +289,7 @@ export default function BookSummaryPage() {
   // wait for, and the effect never has to say so.
   const isLoadingSummary = Boolean(bookId) && !summaryLoaded;
   const inputError = getSummaryReadinessError(summary);
+  const shownError = summary || edited ? inputError : '';
 
   // Speech recognition setup
   const recognitionRef = useRef<SpeechRecognition | null>(null);
@@ -482,8 +488,8 @@ export default function BookSummaryPage() {
               className="w-full bg-background border border-border rounded-md py-2 px-3 text-foreground"
               placeholder="Describe your book's main concepts, structure, and key points that should be organized into chapters..."
               required
-              aria-invalid={Boolean(inputError)}
-              aria-describedby={inputError ? 'summary-input-error summary-help' : 'summary-help'}
+              aria-invalid={Boolean(shownError)}
+              aria-describedby={shownError ? 'summary-input-error summary-help' : 'summary-help'}
             ></textarea>
 
             {/* Dictation status, announced politely. A voice-only affordance with
@@ -514,7 +520,7 @@ export default function BookSummaryPage() {
               <span>{countSummaryWords(summary)} / {SUMMARY_MIN_WORDS} words</span>
               <span>{countSummaryCharacters(summary)} / {SUMMARY_MIN_CHARACTERS} characters</span>
             </div>
-            {inputError && (
+            {shownError && (
               // Polite, not alert: this fires on every keystroke while the
               // summary is below the minimum, and an assertive region would
               // interrupt the user continuously as they type.
@@ -524,13 +530,13 @@ export default function BookSummaryPage() {
                 aria-live="polite"
                 className="text-red-700 dark:text-red-400 text-xs mt-1"
               >
-                {inputError}
+                {shownError}
               </div>
             )}
             <div id="summary-help" className="text-xs text-muted-foreground mt-2">
-              <div>Guidelines: Aim for 1-3 paragraphs. Include the main idea, genre, and any key themes or characters. At least {SUMMARY_MIN_WORDS} words and {SUMMARY_MIN_CHARACTERS} characters are required to generate a table of contents — the more detail you give, the better the result.</div>
-              <div className="italic text-muted-foreground mt-1">
-                &quot;A young orphan discovers a hidden world of magic and must stop a dark sorcerer from conquering both realms. The story explores friendship, courage, and the power of believing in oneself.&quot;
+              <div>Guidelines: Aim for 1-3 paragraphs. Include the main idea, who it&apos;s for and the key themes. At least {SUMMARY_MIN_WORDS} words and {SUMMARY_MIN_CHARACTERS} characters are required to generate a table of contents — the more detail you give, the better the result.</div>
+              <div className="italic text-muted-foreground mt-1" data-testid="summary-example">
+                Example: &quot;A practical guide for first-time managers in small companies. It covers running useful one-to-one meetings, giving honest feedback and delegating without micromanaging, with real examples and short exercises in every chapter, so readers can lead with confidence in their first 90 days.&quot;
               </div>
             </div>
           </div>

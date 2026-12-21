@@ -82,7 +82,7 @@ const renderComponent = (
   onChapterSelect = jest.fn()
 ) =>
   render(
-    <MobileChapterTabs
+    <MobileChapterTabs bookId="book-1"
       chapters={chapters}
       activeChapterId={activeChapterId}
       onChapterSelect={onChapterSelect}
@@ -237,7 +237,7 @@ describe('MobileChapterTabs', () => {
 
     it('renders a dot for draft chapters', () => {
       render(
-        <MobileChapterTabs
+        <MobileChapterTabs bookId="book-1"
           chapters={[makeChapter('d', { status: ChapterStatus.DRAFT })]}
           activeChapterId="d"
           onChapterSelect={jest.fn()}
@@ -250,7 +250,7 @@ describe('MobileChapterTabs', () => {
 
     it('renders a blue dot for a chapter whose API status is in-progress (#861)', () => {
       render(
-        <MobileChapterTabs
+        <MobileChapterTabs bookId="book-1"
           chapters={[makeChapter('p', { status: 'in-progress' as ChapterStatus })]}
           activeChapterId="p"
           onChapterSelect={jest.fn()}
@@ -262,7 +262,7 @@ describe('MobileChapterTabs', () => {
 
     it('renders a green dot for completed chapters', () => {
       render(
-        <MobileChapterTabs
+        <MobileChapterTabs bookId="book-1"
           chapters={[makeChapter('c', { status: ChapterStatus.COMPLETED })]}
           activeChapterId="c"
           onChapterSelect={jest.fn()}
@@ -274,7 +274,7 @@ describe('MobileChapterTabs', () => {
 
     it('renders a purple dot for published chapters', () => {
       render(
-        <MobileChapterTabs
+        <MobileChapterTabs bookId="book-1"
           chapters={[makeChapter('pub', { status: ChapterStatus.PUBLISHED })]}
           activeChapterId="pub"
           onChapterSelect={jest.fn()}
@@ -286,7 +286,7 @@ describe('MobileChapterTabs', () => {
 
     it('renders bg-muted-foreground dot for unknown status', () => {
       render(
-        <MobileChapterTabs
+        <MobileChapterTabs bookId="book-1"
           chapters={[makeChapter('u', { status: 'unknown' as ChapterStatus })]}
           activeChapterId="u"
           onChapterSelect={jest.fn()}
@@ -305,7 +305,7 @@ describe('MobileChapterTabs', () => {
   describe('edge cases', () => {
     it('renders without crashing when chapters array is empty', () => {
       const { container } = render(
-        <MobileChapterTabs
+        <MobileChapterTabs bookId="book-1"
           chapters={[]}
           activeChapterId={null}
           onChapterSelect={jest.fn()}
@@ -322,7 +322,7 @@ describe('MobileChapterTabs', () => {
     it('chapter without last_modified does not crash', () => {
       const noDate = makeChapter('nd', { last_modified: '' });
       render(
-        <MobileChapterTabs
+        <MobileChapterTabs bookId="book-1"
           chapters={[noDate]}
           activeChapterId="nd"
           onChapterSelect={jest.fn()}

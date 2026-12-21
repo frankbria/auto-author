@@ -57,6 +57,10 @@ export interface TocGenerationResult {
   base_version?: number;
   /** Stored chapters with written content that accepting this proposal replaces (#753). */
   replaces_drafts?: number;
+  /** Every stored chapter and subchapter, written or not (#1430). */
+  replaces_chapters?: number;
+  /** Interview answers deleted with them; null when they could not be counted (#1430). */
+  replaces_answers?: number | null;
 }
 
 export enum WizardStep {

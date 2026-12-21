@@ -11,7 +11,6 @@ import { ChapterTabMetadata, ChapterStatus } from '@/types/chapter-tabs';
 interface ChapterTabProps {
   chapter: ChapterTabMetadata;
   isActive: boolean;
-  isDragging?: boolean;
   onSelect: () => void;
   onClose: () => void;
   orientation?: 'horizontal' | 'vertical';
@@ -105,7 +104,7 @@ const ACTIVE_ACCENT_VERTICAL = 'border-r-2 border-r-primary dark:border-r-indigo
 const ACTIVE_ACCENT_HORIZONTAL = 'border-b-2 border-b-primary dark:border-b-indigo-400';
 
 export const ChapterTab = forwardRef<HTMLDivElement, ChapterTabProps>(
-  ({ chapter, isActive, isDragging, onSelect, onClose, orientation = 'vertical', ...props }, ref) => {
+  ({ chapter, isActive, onSelect, onClose, orientation = 'vertical', ...props }, ref) => {
     const config = statusConfig[chapter.status];
     const statusIcon = config.icon;
     const truncatedTitle = orientation === 'horizontal' && chapter.title.length > 20
@@ -124,14 +123,13 @@ export const ChapterTab = forwardRef<HTMLDivElement, ChapterTabProps>(
             aria-label={`Open chapter ${chapter.title}`}
             aria-selected={isActive}
             className={cn(
-              "group relative flex items-center gap-2 cursor-pointer transition-colors focus:outline-hidden focus:ring-2 focus:ring-primary focus:ring-offset-2",
+              "group relative flex select-none items-center gap-2 cursor-pointer transition-colors focus:outline-hidden focus:ring-2 focus:ring-primary focus:ring-offset-2",
               orientation === 'horizontal'
                 ? "px-3 py-2 border-r min-w-0 max-w-[200px]"
                 : "px-3 py-3 w-full min-h-[48px]",
               isActive
                 ? "bg-background text-foreground"
                 : "bg-muted hover:bg-background text-muted-foreground hover:text-foreground",
-              isDragging && "opacity-50",
               chapter.error && ERROR_TAB,
               chapter.has_unsaved_changes && UNSAVED_TAB,
               // After the state classes, deliberately — see ACTIVE_ACCENT_* (#640).
@@ -152,7 +150,9 @@ export const ChapterTab = forwardRef<HTMLDivElement, ChapterTabProps>(
             <div className={cn("w-2 h-2 rounded-full shrink-0 border border-border", config.color)} />
             {/* Chapter Title */}
             <span className={cn(
-              "text-sm font-semibold truncate flex-1",
+              "text-sm font-semibold flex-1 min-w-0",
+              // The list has room to wrap a long title; a one-row tab has none (#1409).
+              orientation === 'horizontal' ? "truncate" : "break-words",
               isActive ? "text-primary" : "text-foreground hover:text-primary"
             )}>
               {truncatedTitle}

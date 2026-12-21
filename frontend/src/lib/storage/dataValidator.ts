@@ -13,6 +13,8 @@ export interface ChapterBackup {
   content: string;
   timestamp: number;
   error?: string;
+  /** It holds an AI draft that no save has recorded yet (#1385). */
+  hasNewDraft?: boolean;
 }
 
 export interface BookData {

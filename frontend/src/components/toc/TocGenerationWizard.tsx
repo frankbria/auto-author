@@ -328,6 +328,7 @@ export default function TocGenerationWizard({ bookId }: TocGenerationWizardProps
       case WizardStep.ERROR:
         return (
           <ErrorDisplay
+            bookId={bookId}
             error={wizardState.error!}
             onRetry={handleRetry}
             statusCode={wizardState.errorStatusCode}

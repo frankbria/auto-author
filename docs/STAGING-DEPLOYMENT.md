@@ -467,6 +467,33 @@ docker compose exec backend python -m app.scripts.sweep_orphaned_uploads --apply
 - Exit codes: `0` done, `1` at least one delete failed (logged), `2` connection
   or configuration error, or the empty-database guard.
 
+### Sign-up to payment report (#1385)
+
+Counts how many accounts made in a week reached each step within 30 days:
+verified, first book, first draft seen, first draft used, first trial limit (and
+which), first checkout, and paid. It changes nothing and prints totals only.
+
+```bash
+docker compose exec backend python -m app.scripts.signup_funnel --from 2027-01-04             # one week
+docker compose exec backend python -m app.scripts.signup_funnel --from 2027-01-04 --weeks 4   # four, added up
+```
+
+- Weeks start on a Monday, in UTC. A count from 0 to 4 prints as `<5`, and fewer
+  than five sign-ups prints no steps. Share one report per period: comparing
+  overlapping ones can give a small number away.
+- "INCOMPLETE until" is the day the last account has had its 30 days.
+- "hidden" is a number that would give away the small one beside it.
+- Steps aren't a strict order, so don't subtract one from another.
+- Admins, `E2E_EXEMPT_EMAILS`, deleted accounts and anyone who objected
+  ([`PRIVACY-REQUESTS.md`](PRIVACY-REQUESTS.md)) are left out. Production has no
+  `E2E_EXEMPT_EMAILS`, so name our own sign-ups with `--leave-out EMAIL` (repeatable).
+- "Paid" reads Stripe's live invoices. With a test key it says so instead.
+- Only accounts made after this was first deployed have the dates, and they're
+  deleted 180 days after sign-up, so run the report before then.
+- What is recorded, and for how long, is fixed by the privacy policy and the
+  owner's decision on #1385 (`app/db/milestones.py`). Database backups keep a
+  deleted date for up to 35 days, like everything else ([`BACKUP-RESTORE.md`](BACKUP-RESTORE.md)).
+
 ---
 
 **Related**: `.github/DEPLOYMENT.md` (which workflow reads which secret),

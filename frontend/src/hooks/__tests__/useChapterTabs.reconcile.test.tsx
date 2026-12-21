@@ -74,9 +74,9 @@ describe('reconcileTabState', () => {
     });
   });
 
-  it('keeps the order the reader gave the tabs and puts new chapters after it', () => {
+  it('lists the chapters in the outline order, whatever order was saved', () => {
     expect(reconcileTabState(['c1', 'c2', 'c3', 'c4'], saved('c3', ['c3', 'c1'], ['c3', 'c1'])).tab_order).toEqual([
-      'c3', 'c1', 'c2', 'c4',
+      'c1', 'c2', 'c3', 'c4',
     ]);
   });
 
@@ -106,7 +106,7 @@ describe('reconcileTabState', () => {
     expect(reconcileTabState(['c1', 'c2'], saved('c1', ['c1', 'c1'], ['c2', 'c1', 'c2']))).toEqual({
       active_chapter_id: 'c1',
       open_tab_ids: ['c1'],
-      tab_order: ['c2', 'c1'],
+      tab_order: ['c1', 'c2'],
       closed_tab_ids: [],
     });
   });

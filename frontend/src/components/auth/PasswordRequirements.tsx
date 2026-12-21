@@ -1,7 +1,7 @@
 "use client";
 
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Tick02Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Tick02Icon, Cancel01Icon, CircleIcon } from "@hugeicons/core-free-icons";
 
 import { isPasswordValid, validatePassword } from "@/lib/password-policy";
 
@@ -43,14 +43,18 @@ export function getPasswordStrength(password: string): {
 
 interface RequirementItemProps {
   met: boolean;
+  /** Nothing typed yet: the rule is neither met nor broken (#1409). */
+  untouched: boolean;
   text: string;
 }
 
-function RequirementItem({ met, text }: RequirementItemProps) {
+function RequirementItem({ met, untouched, text }: RequirementItemProps) {
   return (
     <li className={`flex items-center gap-2 text-sm ${met ? "text-green-700 dark:text-green-400" : "text-muted-foreground"}`}>
       {met ? (
         <HugeiconsIcon icon={Tick02Icon} size={16} aria-hidden="true" />
+      ) : untouched ? (
+        <HugeiconsIcon icon={CircleIcon} size={16} aria-hidden="true" />
       ) : (
         <HugeiconsIcon icon={Cancel01Icon} size={16} className="text-red-500" aria-hidden="true" />
       )}
@@ -109,18 +113,22 @@ export function PasswordRequirements({
       )}
       <ul className="space-y-1" aria-label="Password requirements">
         <RequirementItem
+          untouched={password.length === 0}
           met={validation.minLength}
           text="At least 8 characters"
         />
         <RequirementItem
+          untouched={password.length === 0}
           met={validation.hasUppercase}
           text="At least one uppercase letter"
         />
         <RequirementItem
+          untouched={password.length === 0}
           met={validation.hasLowercase}
           text="At least one lowercase letter"
         />
         <RequirementItem
+          untouched={password.length === 0}
           met={validation.hasNumber}
           text="At least one number"
         />

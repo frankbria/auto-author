@@ -23,7 +23,6 @@ jest.mock('@/hooks/useChapterTabs', () => ({
       unsaved_changes: {}
     },    actions: {
       setActiveChapter: jest.fn(),
-      reorderTabs: jest.fn(),
       closeTab: jest.fn(),
       updateChapterStatus: jest.fn(),
       saveTabState: jest.fn(),
@@ -71,7 +70,6 @@ describe('ChapterTabs', () => {
       state: { chapters: [], active_chapter_id: null, tab_order: [], unsaved_changes: {} },
       actions: {
         setActiveChapter: jest.fn(),
-        reorderTabs: jest.fn(),
         closeTab: jest.fn(),
         updateChapterStatus: jest.fn(),
         saveTabState: jest.fn(),

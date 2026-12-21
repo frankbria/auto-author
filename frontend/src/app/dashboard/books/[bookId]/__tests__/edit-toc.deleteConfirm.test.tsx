@@ -47,6 +47,10 @@ function renderPage(chapters: unknown[]) {
   );
 }
 
+/** A chapter added on the page has no title yet. */
+const added = () => screen.getAllByRole('textbox', { name: 'Chapter title' }).find((t) => !(t as HTMLInputElement).value);
+const deleteAdded = () =>
+  fireEvent.click(added()!.closest('[data-chapter-row]')!.querySelector('button[title="Delete Chapter"]')!);
 const deleteButtonOf = (title: string) =>
   screen.getByDisplayValue(title).closest('[data-chapter-row]')!.querySelector('button[title="Delete Chapter"]')!;
 
@@ -110,11 +114,11 @@ it('lists the saved chapters the save will remove, but not a chapter added and r
   await screen.findByDisplayValue('Gone');
   fireEvent.click(deleteButtonOf('Gone'));
   fireEvent.click(screen.getByRole('button', { name: /add chapter/i }));
-  fireEvent.click(deleteButtonOf('New Chapter'));
+  deleteAdded();
 
   const summary = await screen.findByText(/saving will remove/i);
   expect(summary).toHaveTextContent('Gone');
-  expect(summary).not.toHaveTextContent('New Chapter');
+  expect(summary).toHaveTextContent(/remove: Gone\. Their/);
   expect(summary).not.toHaveTextContent('Keep');
 });
 
@@ -130,15 +134,15 @@ it('an edit made while the answers are being counted survives the delete (found 
   release();
 
   await waitFor(() => expect(screen.queryByDisplayValue('Empty')).not.toBeInTheDocument());
-  expect(screen.getByDisplayValue('New Chapter')).toBeInTheDocument();
+  expect(added()).toBeInTheDocument();
 });
 
 it('a chapter added on this page is deleted without asking the server about answers', async () => {
   renderPage([chapter('c1', 'Keep', 10)]);
   await screen.findByDisplayValue('Keep');
   fireEvent.click(screen.getByRole('button', { name: /add chapter/i }));
-  fireEvent.click(deleteButtonOf('New Chapter'));
+  deleteAdded();
 
-  await waitFor(() => expect(screen.queryByDisplayValue('New Chapter')).not.toBeInTheDocument());
+  await waitFor(() => expect(added()).toBeUndefined());
   expect(mockBookClient.getChapterQuestionProgress).not.toHaveBeenCalled();
 });

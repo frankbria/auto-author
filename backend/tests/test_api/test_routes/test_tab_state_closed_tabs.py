@@ -53,3 +53,17 @@ async def test_invalid_closed_tab_ids_are_rejected(auth_client_factory, closed):
 
     r = await api.post(f"{API}/{book_id}/chapters/tab-state", json={**BASE, "closed_tab_ids": closed})
     assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_an_order_of_the_lists_own_is_no_longer_kept(auth_client_factory):
+    """A page opened before #1435 still sends `custom_order`: its state is saved without it."""
+    api = await auth_client_factory()
+    book_id = await _book(api)
+
+    r = await api.post(f"{API}/{book_id}/chapters/tab-state", json={**BASE, "custom_order": True})
+    assert r.status_code == 200
+
+    state = (await api.get(f"{API}/{book_id}/chapters/tab-state")).json()["tab_state"]
+    assert state["tab_order"] == BASE["tab_order"]
+    assert "custom_order" not in state

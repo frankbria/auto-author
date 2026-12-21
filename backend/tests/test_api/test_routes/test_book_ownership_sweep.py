@@ -132,6 +132,8 @@ REQUESTS: dict[tuple[str, str], list[dict]] = {
     ],
     ("POST", CHAPTER + "/enhance-text"): [{"json": {"content": "<p>A sentence to improve, and another after it.</p>", "enhancement_type": "grammar"}}],
     ("POST", CHAPTER + "/enhance-transcription"): [{"json": {"content": "um so a sentence to tidy up, you know"}}],
+    ("GET", CHAPTER + "/trial"): [{}],
+    ("POST", CHAPTER + "/trial/seen"): [{}],
     ("POST", CHAPTER + "/generate-draft"): [{
         "json": {"question_responses": [{"question": "Who is it for?", "answer": "Managers."}]}
     }],

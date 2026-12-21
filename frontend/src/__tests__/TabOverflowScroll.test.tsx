@@ -37,12 +37,11 @@ describe('Tab Overflow and Scrolling', () => {
     const { chapters, tabOrder } = generateChaptersFixture(20);
 
     render(
-      <TabBar
+      <TabBar bookId="book-1"
         chapters={chapters}
         activeChapterId="ch-1"
         tabOrder={tabOrder}
         onTabSelect={jest.fn()}
-        onTabReorder={jest.fn()}
         onTabClose={jest.fn()}
       />
     );
@@ -81,12 +80,11 @@ describe('Tab Overflow and Scrolling', () => {
     }) as any;
 
     render(
-      <TabBar
+      <TabBar bookId="book-1"
         chapters={chapters}
         activeChapterId="ch-1"
         tabOrder={tabOrder}
         onTabSelect={jest.fn()}
-        onTabReorder={jest.fn()}
         onTabClose={jest.fn()}
         data-testid="tab-bar"
       />
@@ -171,8 +169,8 @@ describe('Tab Overflow and Scrolling', () => {
     // Mock querySelector to return elements with scrollIntoView
     const originalQuerySelector = HTMLElement.prototype.querySelector;
     HTMLElement.prototype.querySelector = jest.fn(function(this: HTMLElement, selector: string) {
-      if (selector.includes('data-rfd-draggable-id')) {
-        // Return a mock element for draggable items
+      if (selector.includes('data-chapter-id')) {
+        // Return a mock element for the active tab
         return {
           scrollIntoView: scrollIntoViewMock,
           getAttribute: jest.fn(),
@@ -194,12 +192,11 @@ describe('Tab Overflow and Scrolling', () => {
     }) as any;
 
     render(
-      <TabBar
+      <TabBar bookId="book-1"
         chapters={chapters}
         activeChapterId="ch-15" // Tab that would be offscreen
         tabOrder={tabOrder}
         onTabSelect={jest.fn()}
-        onTabReorder={jest.fn()}
         onTabClose={jest.fn()}
         data-testid="tab-bar"
       />
@@ -226,12 +223,11 @@ describe('Tab Overflow and Scrolling', () => {
     const { chapters, tabOrder } = generateChaptersFixture(20);
 
     render(
-      <TabBar
+      <TabBar bookId="book-1"
         chapters={chapters}
         activeChapterId="ch-1"
         tabOrder={tabOrder}
         onTabSelect={jest.fn()}
-        onTabReorder={jest.fn()}
         onTabClose={jest.fn()}
       />
     );

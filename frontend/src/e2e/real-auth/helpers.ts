@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
-import { expect, type Page } from '@playwright/test';
-import { FRONTEND_LOG, WEB } from '../../../playwright.real-auth.config';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { API, FRONTEND_LOG, WEB } from '../../../playwright.real-auth.config';
 
 // Built by concatenation so the pre-commit secrets pattern cannot false-positive.
 export const STRONG = ['Real', 'Auth', '-e2e-', '1'].join('');
@@ -45,4 +45,38 @@ export async function signUpAndVerify(page: Page, email: string) {
   await signUp(page, email);
   await page.goto(await verificationLink(email));
   await expect(page).toHaveURL(/\/dashboard/);
+}
+
+/** 105 characters. */
+export const LONG_TITLE = 'Why the Work That Informs a Decision Is Worth More Than the Work That Only Fills the Report Nobody Reads!';
+export const TITLES = ['One-to-ones', 'What Your Team Needs From Its Newest Manager Now', LONG_TITLE, 'Delegating', 'Giving feedback', 'Saying no'];
+
+/** A book with these chapters, in this order, through the API. `subs` are a chapter's subchapters, by its place. */
+export async function bookWith(page: Page, titles: string[], subs: Record<number, string[]> = {}) {
+  const created = await page.request.post(`${API}/books/`, { headers: SAME_ORIGIN, data: { title: 'The Decision Brief' } });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  const chapters = titles.map((title, i) => ({
+    id: `c${i}`, title, description: '', level: 1, order: i + 1,
+    subchapters: (subs[i] ?? []).map((sub, j) => ({ id: `c${i}s${j}`, title: sub, description: '', level: 2, order: j + 1 })),
+  }));
+  const saved = await page.request.put(`${API}/books/${id}/toc`, { headers: SAME_ORIGIN, data: { toc: { chapters, total_chapters: titles.length } } });
+  expect(saved.status()).toBe(200);
+  const ids: string[] = (await saved.json()).toc.chapters.map((c: { id: string }) => c.id);
+  return { id: id as string, ids };
+}
+
+/** Waits for an opening animation, or the box is measured mid-way. */
+export async function settled(dialog: Locator) {
+  await expect(dialog).toBeVisible();
+  await dialog.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
+}
+
+export async function fitsTheScreen(page: Page, box: Locator, what: string) {
+  const { x, y, width, height } = (await box.boundingBox())!;
+  const screen = page.viewportSize()!;
+  expect.soft(x, `${what}: left`).toBeGreaterThanOrEqual(0);
+  expect.soft(x + width, `${what}: right`).toBeLessThanOrEqual(screen.width);
+  expect.soft(y, `${what}: top`).toBeGreaterThanOrEqual(0);
+  expect.soft(y + height, `${what}: bottom`).toBeLessThanOrEqual(screen.height);
 }

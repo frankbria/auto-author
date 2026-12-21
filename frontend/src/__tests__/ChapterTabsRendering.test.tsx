@@ -37,7 +37,6 @@ describe('ChapterTabs Rendering Tests', () => {
       actions: {
         setActiveChapter: jest.fn(),
         openTab: jest.fn(),
-        reorderTabs: jest.fn(),
         closeTab: jest.fn(),
         updateChapterStatus: jest.fn(),
         saveTabState: jest.fn(),
@@ -91,7 +90,6 @@ describe('ChapterTabs Rendering Tests', () => {
       actions: {
         setActiveChapter: jest.fn(),
         openTab: jest.fn(),
-        reorderTabs: jest.fn(),
         closeTab: jest.fn(),
         updateChapterStatus: jest.fn(),
         saveTabState: jest.fn(),

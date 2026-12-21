@@ -102,7 +102,7 @@ In this interface, you can:
 
 - Add/delete chapters and subchapters
 - Edit chapter titles and descriptions
-- Reorder chapters by dragging and dropping
+- Reorder chapters with the arrow buttons, or by dragging them with a mouse
 - Adjust the hierarchy of your content
 
 ### Editing Features
@@ -110,7 +110,8 @@ In this interface, you can:
 - **Add chapter**: Click "Add Chapter" button to add a top-level chapter
 - **Add subchapter**: Click the "+" icon on a chapter to add a subchapter
 - **Edit details**: Click on chapter titles or descriptions to edit them
-- **Reorder**: Use drag handles to change the order of chapters
+- **Reorder with the buttons**: Click "Move up" or "Move down" (the arrows) on a chapter. Its subchapters go with it. A subchapter moves within its own chapter. The page moves with the chapter, so the same arrow stays under your finger or mouse and you can press it again. This works on a phone and from the keyboard.
+- **Reorder by dragging**: With a mouse, drag a chapter by its handle (the dots on the left). Clicking or dragging in a title or description selects its text as usual. A line shows where it will land. Drop it among another chapter's subchapters to make it a subchapter, or level with the chapters to make it a chapter.
 - **Delete**: Click the trash icon to remove a chapter or subchapter
 
 ### Saving Your Changes

@@ -52,6 +52,10 @@ TRIAL_DENIAL_MESSAGES: dict[str, str] = {
         "The free trial includes an AI draft of one chapter, and you've used it "
         "on another chapter. Upgrade to Pro to draft the rest of your book."
     ),
+    "chapter_questions": (
+        "The free trial covers the interview and AI draft for one chapter, and "
+        "you've used it on another chapter. Upgrade to Pro to do both for every chapter."
+    ),
 }
 
 

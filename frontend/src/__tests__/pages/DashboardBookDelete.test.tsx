@@ -429,7 +429,7 @@ describe('Dashboard - Book Deletion', () => {
 
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith({
-        title: 'Your book has been created! Click "Open Project" to start writing.',
+        title: 'Your book has been created. Next, describe it in a short summary.',
       });
     });
   });

@@ -284,23 +284,6 @@ describe('useChapterTabs Hook', () => {
       expect(result.current.state.active_chapter_id).toBeTruthy();
     });
 
-    test('8. Reorders tabs correctly', async () => {
-      const { result } = renderHook(() => useChapterTabs(mockBookId));
-
-      await waitFor(() => {
-        expect(result.current.state.is_loading).toBe(false);
-      });
-
-      const initialOrder = [...result.current.state.tab_order];
-
-      await act(async () => {
-        await result.current.actions.reorderTabs(0, 2);
-      });
-
-      expect(result.current.state.tab_order).not.toEqual(initialOrder);
-      expect(result.current.state.tab_order).toHaveLength(initialOrder.length);
-    });
-
     test('9. Updates chapter metadata', async () => {
       const { result } = renderHook(() => useChapterTabs(mockBookId));
 

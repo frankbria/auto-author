@@ -14,6 +14,9 @@ import { createProgressTracker } from '@/lib/loading';
 import DOMPurify from 'dompurify';
 import { cn } from '@/lib/utils';
 import { useUserPreferences } from '@/hooks/useUserPreferences';
+import { recheckTrialChapter } from '@/hooks/useChapterNeedsPro';
+import { DraftText } from '../DraftText';
+import { UpgradeToProLink, useTrialNotice } from '../TrialChapterUsed';
 import { WRITING_STYLES, isWritingStyle } from '@/lib/constants/writing-styles';
 
 interface DraftGenerationButtonProps {
@@ -26,6 +29,8 @@ interface DraftGenerationButtonProps {
   onSwitchToEditor?: () => void;
   className?: string;
   minimumResponses?: number;
+  /** The free trial was used on another chapter (#1418). */
+  needsPro?: boolean;
 }
 
 const TARGET_LENGTHS = [
@@ -58,8 +63,11 @@ export function DraftGenerationButton({
   onDraftGenerated,
   onSwitchToEditor,
   className,
-  minimumResponses = 3
+  minimumResponses = 3,
+  needsPro = false
 }: DraftGenerationButtonProps) {
+  const trialNoticeRef = useTrialNotice(bookId, chapterId);
+
   // Dialog state
   const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState<'options' | 'generating' | 'preview'>('options');
@@ -184,6 +192,7 @@ export function DraftGenerationButton({
       setStep('options');
     } finally {
       setIsGenerating(false);
+      recheckTrialChapter();
     }
   };
 
@@ -211,6 +220,19 @@ export function DraftGenerationButton({
     setSuggestions([]);
     setError(null);
   };
+
+  if (needsPro) {
+    return (
+      <div
+        ref={trialNoticeRef}
+        className={cn("flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4", className)}
+        data-slot="draft-generation"
+      >
+        <p className="text-sm text-foreground">Your answers are saved. Drafting this chapter needs Pro.</p>
+        <UpgradeToProLink />
+      </div>
+    );
+  }
 
   return (
     <>
@@ -246,7 +268,7 @@ export function DraftGenerationButton({
       </div>
 
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto transition-all">
+        <DialogContent className="max-w-4xl transition-all">
           <DialogHeader>
             <DialogTitle className="transition-all">Generate AI Draft for &quot;{chapterTitle}&quot;</DialogTitle>
             <DialogDescription className="transition-all">
@@ -359,9 +381,9 @@ export function DraftGenerationButton({
 
               {/* Draft content */}
               <div className="border rounded-lg p-4 max-h-96 overflow-y-auto bg-muted/30">
-                <div
+                <DraftText
                   className="prose prose-sm max-w-none dark:prose-invert"
-                  dangerouslySetInnerHTML={{ __html: sanitizedDraft || '' }}
+                  html={sanitizedDraft || ''}
                 />
               </div>
 

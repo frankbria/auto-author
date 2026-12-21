@@ -108,7 +108,7 @@ function chapterTooLargeDetail(body: string): string | null {
  * ```
  */
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 export class BookClient {
   private baseUrl: string;
@@ -815,6 +815,8 @@ export class BookClient {
     has_subchapters: boolean;
     base_version?: number;
     replaces_drafts?: number;
+    replaces_chapters?: number;
+    replaces_answers?: number | null;
   }> {
     const response = await apiFetch(`${this.baseUrl}/books/${bookId}/generate-toc`, {
       method: 'POST',
@@ -1091,7 +1093,8 @@ export class BookClient {
     // expectedLastModified (#760) makes the save conditional: echo the token
     // verbatim from GET content, a save result, or a conflict. Left undefined,
     // the key is dropped and the save is unconditional; null is sent.
-    options: { keepalive?: boolean; expectedLastModified?: string | null } = {}
+    // hasNewDraft: an AI draft was put in since the last save (#1385).
+    options: { keepalive?: boolean; expectedLastModified?: string | null; hasNewDraft?: boolean } = {}
   ): Promise<{
     book_id: string;
     chapter_id: string;
@@ -1099,11 +1102,16 @@ export class BookClient {
     message: string;
     metadata_updated: boolean;
     last_modified: string;
+    // Present when the save recounted the chapter; status only when it changed.
+    word_count?: number;
+    estimated_reading_time?: number;
+    status?: ChapterStatus;
   }> {
     const body = JSON.stringify({
       content,
       auto_update_metadata: autoUpdateMetadata,
       expected_last_modified: options.expectedLastModified,
+      has_new_draft: options.hasNewDraft,
     });
     const response = await apiFetch(`${this.baseUrl}/books/${bookId}/chapters/${chapterId}/content`, {
       method: 'PATCH',
@@ -1488,6 +1496,18 @@ export class BookClient {
       throw await this.aiError(response, 'Failed to generate questions. Please try again.');
     }
     return response.json();
+  }
+
+  /** Whether the free trial was used on another chapter, so this one needs Pro (#1418). */
+  public async chapterNeedsPro(bookId: string, chapterId: string): Promise<boolean> {
+    const response = await apiFetch(`${this.baseUrl}/books/${bookId}/chapters/${chapterId}/trial`, {
+      headers: await this.getHeaders(),
+      credentials: 'include',
+    });
+    if (!response.ok) {
+      throw await failure(response, 'Failed to check the trial');
+    }
+    return (await response.json()).needs_pro;
   }
 
   /**

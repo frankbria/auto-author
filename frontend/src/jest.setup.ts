@@ -262,6 +262,16 @@ jest.mock('@/components/ui/select', () => {
   };
 });
 
+// The stand-in below has no document or undo history, so it is given the text
+// directly. A test on the real editor gets the real thing (#1441).
+jest.mock('@/components/chapters/loadChapterText', () => {
+  const { loadChapterText } = jest.requireActual('@/components/chapters/loadChapterText');
+  return {
+    loadChapterText: (editor: any, html: string, options?: object) =>
+      editor.state?.doc ? loadChapterText(editor, html, options) : editor.commands.setContent(html, options),
+  };
+});
+
 // Mock TipTap editor for ChapterEditor tests
 // TipTap is a complex React editor that doesn't work properly in jsdom
 jest.mock('@tiptap/react', () => {

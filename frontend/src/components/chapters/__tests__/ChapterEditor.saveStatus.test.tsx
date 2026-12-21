@@ -7,6 +7,7 @@ import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ChapterEditor } from '../ChapterEditor';
 import bookClient from '@/lib/api/bookClient';
+import { chapterBackupKey } from '../chapterContentSave';
 
 // Mock dependencies
 jest.mock('@/lib/api/bookClient');
@@ -36,23 +37,43 @@ describe('ChapterEditor save status indicators', () => {
   });
 
   describe('Initial state', () => {
-    it('shows "Not saved yet" when no save has occurred', async () => {
-      mockBookClient.getChapterContent.mockResolvedValue({ content: '<p>Initial content</p>' });
+    const ids = { book_id: defaultProps.bookId, chapter_id: defaultProps.chapterId };
+
+    it('says a reopened chapter is saved, until it is changed (#1427)', async () => {
+      const user = userEvent.setup({ delay: null });
+      mockBookClient.getChapterContent.mockResolvedValue({ ...ids, content: '<p>Initial content</p>' });
 
       render(<ChapterEditor {...defaultProps} />);
 
-      await waitFor(() => {
-        expect(screen.getByRole('textbox')).toBeInTheDocument();
-      });
-
-      // Initial state should show "Not saved yet"
-      expect(screen.getByText('Not saved yet')).toBeInTheDocument();
-
-      // Check mark should not be visible - use ^Saved to match only "Saved [timestamp]", not "Not saved yet"
-      expect(screen.queryByText(/^Saved/)).not.toBeInTheDocument();
-
-      // Spinner should not be visible
+      const editor = await screen.findByRole('textbox');
+      await screen.findByText('Saved');
+      expect(screen.queryByText('Not saved yet')).not.toBeInTheDocument();
       expect(screen.queryByText('Saving...')).not.toBeInTheDocument();
+      // A save made here is still told apart from text that was already saved.
+      expect(screen.getByTestId('save-status-indicator')).toHaveAttribute('data-save-status', 'idle');
+
+      await user.type(editor, 'more');
+      expect(screen.getByText('Not saved yet')).toBeInTheDocument();
+      expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+    });
+
+    it('says nothing about an empty chapter', async () => {
+      mockBookClient.getChapterContent.mockResolvedValue({ ...ids, content: '' });
+      render(<ChapterEditor {...defaultProps} initialContent="" />);
+      await screen.findByRole('textbox');
+      expect(screen.getByTestId('save-status-indicator')).toBeEmptyDOMElement();
+    });
+
+    it('does not call the chapter saved while unsaved text is on offer', async () => {
+      localStorage.setItem(
+        chapterBackupKey(defaultProps.bookId, defaultProps.chapterId),
+        JSON.stringify({ content: '<p>Never sent</p>', timestamp: Date.now(), error: 'offline' })
+      );
+      mockBookClient.getChapterContent.mockResolvedValue({ ...ids, content: '<p>Initial content</p>' });
+      render(<ChapterEditor {...defaultProps} />);
+      await screen.findByText(/local backup of your content is available/);
+      expect(screen.getByTestId('save-status-indicator')).toBeEmptyDOMElement();
+      localStorage.clear();
     });
   });
 
@@ -353,7 +374,7 @@ describe('ChapterEditor save status indicators', () => {
       expect(screen.getByText(/characters$/)).toBeInTheDocument();
 
       // Save status should also be visible in the document
-      expect(screen.getByText('Not saved yet')).toBeInTheDocument();
+      expect(screen.getByText('Saved')).toBeInTheDocument();
     });
 
     it('updates character count as user types', async () => {
@@ -389,7 +410,7 @@ describe('ChapterEditor save status indicators', () => {
       });
 
       // Save status should be visible
-      expect(screen.getByText('Not saved yet')).toBeInTheDocument();
+      expect(screen.getByText('Saved')).toBeInTheDocument();
 
       // Save button should also be visible
       expect(screen.getByRole('button', { name: /save/i })).toBeInTheDocument();
@@ -409,10 +430,10 @@ describe('ChapterEditor save status indicators', () => {
         expect(screen.getByRole('textbox')).toBeInTheDocument();
       });
 
-      // Initially: "Not saved yet"
-      expect(screen.getByText('Not saved yet')).toBeInTheDocument();
+      // Initially: "Saved", as loaded
+      expect(screen.getByText('Saved')).toBeInTheDocument();
       expect(screen.queryByText('Saving...')).not.toBeInTheDocument();
-      expect(screen.queryByText(/^Saved/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Not saved yet')).not.toBeInTheDocument();
 
       // Trigger save
       const editor = screen.getByRole('textbox');

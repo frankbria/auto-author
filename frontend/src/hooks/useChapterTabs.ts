@@ -4,6 +4,7 @@ import { ChapterTabsState, ChapterStatus, ChapterTabMetadata } from '../types/ch
 import bookClient from '../lib/api/bookClient';
 import { convertTocToChapterTabs } from '../lib/utils/toc-to-tabs-converter';
 import { reconcileTabState } from '../lib/utils/reconcileTabState';
+import { useChapterSaved, type SavedChapterStats } from './useChapterSaved';
 
 export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
   const [state, setState] = useState<ChapterTabsState>({
@@ -121,7 +122,6 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
             {
               active_chapter_id: tabState?.active_chapter_id || lastActiveChapter,
               open_tab_ids: tabState?.open_tab_ids,
-              tab_order: tabState?.tab_order,
               closed_tab_ids: tabState?.closed_tab_ids,
             },
             initialActiveChapter,
@@ -142,6 +142,14 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
     }
   }, [bookId, initialActiveChapter]);
 
+  // A save changes the chapter's word count, and perhaps its status (#1409).
+  useChapterSaved(bookId, useCallback((chapterId: string, stats: SavedChapterStats) => {
+    setState(prev => ({
+      ...prev,
+      chapters: prev.chapters.map(ch => (ch.id === chapterId ? { ...ch, ...stats } : ch)),
+    }));
+  }, []));
+
   const setActiveChapter = useCallback((chapterId: string) => {
     setState(prevState => {
       // Opening a chapter reopens it if it was closed (#1043).
@@ -154,20 +162,16 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
       // Add to open tabs if not already open
       if (!newState.open_tab_ids.includes(chapterId)) {
         newState.open_tab_ids = [...newState.open_tab_ids, chapterId];
-        newState.tab_order = [...newState.tab_order.filter(id => id !== chapterId), chapterId];
+      }
+      // Opening a chapter never moves its tab (#1425). One that was closed has
+      // none: it returns to its place in the outline.
+      if (!prevState.tab_order.includes(chapterId)) {
+        const outline = prevState.chapters.map(ch => ch.id);
+        const shown = [...prevState.tab_order, chapterId];
+        newState.tab_order = outline.includes(chapterId) ? outline.filter(id => shown.includes(id)) : shown;
       }
 
       return newState;
-    });
-  }, []);
-
-  const reorderTabs = useCallback(async (sourceIndex: number, destinationIndex: number) => {
-    setState(prevState => {
-      const updatedOrder = Array.from(prevState.tab_order);
-      const [movedTab] = updatedOrder.splice(sourceIndex, 1);
-      updatedOrder.splice(destinationIndex, 0, movedTab);
-
-      return { ...prevState, tab_order: updatedOrder };
     });
   }, []);
 
@@ -329,7 +333,6 @@ export function useChapterTabs(bookId: string, initialActiveChapter?: string) {
     actions: {
       setActiveChapter,
       openTab,
-      reorderTabs,
       closeTab,
       updateChapterStatus,
       saveTabState,

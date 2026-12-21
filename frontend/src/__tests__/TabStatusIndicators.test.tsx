@@ -23,7 +23,6 @@ describe('Tab Status Indicators', () => {
         isActive={false}
         onSelect={jest.fn()}
         onClose={jest.fn()}
-        isDragging={false}
       />
     );
 
@@ -45,7 +44,6 @@ describe('Tab Status Indicators', () => {
         isActive={true}
         onSelect={jest.fn()}
         onClose={jest.fn()}
-        isDragging={false}
       />
     );
 
@@ -62,7 +60,6 @@ describe('Tab Status Indicators', () => {
         isActive={true}
         onSelect={jest.fn()}
         onClose={jest.fn()}
-        isDragging={false}
       />
     );
 
@@ -80,7 +77,6 @@ describe('Tab Status Indicators', () => {
         isActive={true}
         onSelect={jest.fn()}
         onClose={jest.fn()}
-        isDragging={false}
       />
     );
 

@@ -48,7 +48,6 @@ export const mockChapterTabsState = (overrides = {}) => ({
   },
   actions: {
     setActiveChapter: jest.fn(),
-    reorderTabs: jest.fn(),
     closeTab: jest.fn(),
     updateChapterStatus: jest.fn(),
     saveTabState: jest.fn(),
@@ -102,6 +101,10 @@ export const setupTestEnvironment = () => {
   // itself has already decided what this returns.
   if (!jest.isMockFunction(bookClient.getChapterContent) && typeof bookClient.getChapterContent === 'function') {
     jest.spyOn(bookClient, 'getChapterContent').mockResolvedValue({ content: '<p>Chapter text.</p>' } as never);
+  }
+  // The editor also asks whether the trial covers the chapter (#1418).
+  if (!jest.isMockFunction(bookClient.chapterNeedsPro) && typeof bookClient.chapterNeedsPro === 'function') {
+    jest.spyOn(bookClient, 'chapterNeedsPro').mockResolvedValue(false);
   }
 };
 

@@ -7,13 +7,14 @@ from fastapi import (
     Request,
     Query,
 )
-from typing import List, Dict
+from typing import Dict, List, Optional
 from datetime import datetime, timezone
 
 # Error handling utilities
 
 from app.core.security import get_current_user_from_session
 from app.schemas.book import (
+    ChapterStatus,
     BookCreate,
     BookUpdate,
     BookResponse,
@@ -24,6 +25,7 @@ from app.db.database import (
     get_books_by_user,
     update_book, delete_book
 )
+from app.db.milestones import note_milestone
 from app.api.dependencies import (
     audit_after_commit, get_rate_limiter
 )
@@ -58,6 +60,8 @@ async def create_new_book(
             user_auth_id=current_user.get("auth_id")
         )
 
+        note_milestone(current_user["auth_id"], "book")
+
         # Log the book creation
         await audit_after_commit(
             request=request,
@@ -86,6 +90,36 @@ async def create_new_book(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to create book",
         )
+
+
+def _chapter_items(toc: Optional[Dict]) -> List[Dict]:
+    """The book's chapters and subchapters, as ``toc_items`` (#1409).
+
+    Chapters are stored in ``table_of_contents``; nothing writes ``toc_items``
+    itself, so returned as stored it told the dashboard every book was empty.
+    Damaged values get defaults: one bad chapter must not hide the library.
+    """
+    statuses = {s.value for s in ChapterStatus}
+    items = []
+
+    def add(chapters, level):
+        for chapter in chapters if isinstance(chapters, list) else []:
+            if not isinstance(chapter, dict):
+                continue
+            status_ = chapter.get("status")
+            words = chapter.get("word_count")
+            items.append({
+                "id": str(chapter.get("id") or ""),
+                "title": str(chapter.get("title") or ""),
+                "level": level,
+                "order": len(items) + 1,
+                "status": status_ if isinstance(status_, str) and status_ in statuses else ChapterStatus.DRAFT.value,
+                "word_count": words if isinstance(words, int) else 0,
+            })
+            add(chapter.get("subchapters"), level + 1)
+
+    add(toc.get("chapters") if isinstance(toc, dict) else None, 1)
+    return items
 
 
 @router.get("/", response_model=List[BookResponse])
@@ -117,6 +151,7 @@ async def get_user_books(
 
         # Convert ObjectId to str for all books
         for book in books:
+            book["toc_items"] = _chapter_items(book.get("table_of_contents"))
             if "_id" in book:
                 book["id"] = str(book["_id"])
 

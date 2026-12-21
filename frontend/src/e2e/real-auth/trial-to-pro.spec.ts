@@ -8,6 +8,7 @@ import {
   STRIPE_TEST_PRICE_ID,
   STRIPE_TEST_WEBHOOK_SECRET,
 } from '../../../playwright.real-auth.config';
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '../../lib/constants/contact';
 import { SAME_ORIGIN, signUpAndVerify } from './helpers';
 
 /**
@@ -72,6 +73,32 @@ test('the page back from checkout becomes Pro by itself when the webhook arrives
   await expect(page.getByRole('button', { name: 'Manage billing' })).toBeVisible();
 });
 
+test('a payment that never confirms leaves a way to reach support, on a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await signUpAndVerify(page, `never-confirmed-${Date.now()}@example.com`);
+
+  await page.clock.install();
+  await page.goto('/dashboard/settings?checkout=success');
+  const support = page.getByRole('link', { name: SUPPORT_EMAIL });
+  await expect(page.getByRole('status').filter({ hasText: 'Confirming your subscription' })).toBeVisible();
+  await expect(support).toHaveCount(0);
+
+  await page.clock.fastForward(61_000);
+  const status = page.getByRole('status').filter({ hasText: "We haven't received confirmation yet" });
+  await expect(status).toContainText(SUPPORT_EMAIL);
+  await expect(support).toHaveAttribute('href', SUPPORT_MAILTO);
+  await support.scrollIntoViewIfNeeded();
+  const box = await support.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  // By keyboard: one Tab on from the link is "Check again".
+  await page.getByRole('button', { name: 'Check again' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(support).toBeFocused();
+});
+
 test('running out of the trial in a chapter offers the way to billing', async ({ page }) => {
   const email = `trial-used-up-${Date.now()}@example.com`;
   await signUpAndVerify(page, email);
@@ -108,4 +135,40 @@ test('running out of the trial in a chapter offers the way to billing', async ({
   await notice.getByRole('button', { name: 'Upgrade' }).click();
   await expect(page).toHaveURL(/\/dashboard\/settings\?tab=billing/);
   await expect(page.getByRole('tab', { name: 'Billing' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a second chapter says it needs Pro before its questions, until they upgrade', async ({ page }) => {
+  const email = `second-chapter-${Date.now()}@example.com`;
+  await signUpAndVerify(page, email);
+  const created = await page.request.post(`${API}/books/`, {
+    headers: SAME_ORIGIN,
+    data: { title: 'Two chapters' },
+  });
+  const { id: book } = await created.json();
+  const chapter = (id: string, order: number) => ({ id, title: id, description: '', level: 1, order, subchapters: [] });
+  const saved = await page.request.put(`${API}/books/${book}/toc`, {
+    headers: SAME_ORIGIN,
+    data: { toc: { chapters: [chapter('ch-1', 1), chapter('ch-2', 2)] } },
+  });
+  const [first, second] = (await saved.json()).toc.chapters.map((c: { id: string }) => c.id);
+  // What a draft of the first chapter records; no model is called here.
+  await db()
+    .collection('users')
+    .updateOne({ email }, { $set: { trial_draft_chapters: [`${book}:${first}`] } });
+
+  await page.goto(`/dashboard/books/${book}?chapter=${second}`);
+  await page.getByRole('tab', { name: 'Interview Questions' }).click();
+  await expect(page.getByRole('heading', { name: "You've used your trial chapter" })).toBeVisible();
+  const generate = page.getByRole('button', { name: 'Generate Interview Questions' });
+  await expect(generate).toHaveCount(0);
+  const refused = await page.request.post(`${API}/books/${book}/chapters/${second}/generate-questions`, {
+    headers: SAME_ORIGIN,
+    data: { count: 5 },
+  });
+  expect(refused.status()).toBe(402);
+
+  // They upgrade in another tab and come back to this one.
+  await deliverActiveSubscription(page, await userId(email));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(generate).toBeVisible();
 });

@@ -16,6 +16,9 @@ import DOMPurify from 'dompurify';
 import { LoadingStateManager } from '@/components/loading';
 import { createProgressTracker } from '@/lib/loading';
 import { useUserPreferences } from '@/hooks/useUserPreferences';
+import { recheckTrialChapter } from '@/hooks/useChapterNeedsPro';
+import { DraftText } from './DraftText';
+import { TrialChapterUsed } from './TrialChapterUsed';
 import { WRITING_STYLES, isWritingStyle } from '@/lib/constants/writing-styles';
 
 interface DraftGeneratorProps {
@@ -23,6 +26,8 @@ interface DraftGeneratorProps {
   chapterId: string;
   chapterTitle: string;
   onDraftGenerated?: (draft: string) => void;
+  /** The free trial was used on another chapter (#1418). */
+  needsPro?: boolean;
   className?: string;
 }
 
@@ -45,6 +50,7 @@ export function DraftGenerator({
   chapterId,
   chapterTitle,
   onDraftGenerated,
+  needsPro = false,
   className
 }: DraftGeneratorProps) {
   const { trackOperation } = usePerformanceTracking();
@@ -211,6 +217,7 @@ export function DraftGenerator({
       });
     } finally {
       setIsGenerating(false);
+      recheckTrialChapter();
     }
   };
 
@@ -238,11 +245,13 @@ export function DraftGenerator({
       </Button>
 
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>Generate AI Draft for &quot;{chapterTitle}&quot;</DialogTitle>
             <DialogDescription>
-              Answer questions about your chapter to generate a personalized draft.
+              {needsPro
+                ? 'Drafting this chapter needs Pro.'
+                : 'Answer questions about your chapter to generate a personalized draft.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -257,6 +266,8 @@ export function DraftGenerator({
                 inline
               />
             </div>
+          ) : needsPro ? (
+            <TrialChapterUsed bookId={bookId} chapterId={chapterId} onWriteMyself={() => setIsOpen(false)} />
           ) : !generatedDraft ? (
             <div className="space-y-6">
               {/* Writing Style Selection */}
@@ -388,9 +399,9 @@ export function DraftGenerator({
                   </div>
                 </div>
                 <div className="border rounded-lg p-4 max-h-96 overflow-y-auto bg-muted/30">
-                  <div
+                  <DraftText
                     className="text-sm leading-relaxed whitespace-pre-wrap"
-                    dangerouslySetInnerHTML={{ __html: sanitizedDraft || '' }}
+                    html={sanitizedDraft || ''}
                   />
                 </div>
               </div>

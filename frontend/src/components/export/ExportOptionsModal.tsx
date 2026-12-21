@@ -200,7 +200,7 @@ export function ExportOptionsModal({
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       {/* Taller than most windows: without its own scroll the Export button was
           off-screen (#1381). dvh, so a phone's address bar is not counted. */}
-      <DialogContent className="sm:max-w-[500px] max-h-[90dvh] overflow-y-auto bg-background border-input">
+      <DialogContent className="sm:max-w-[500px] bg-background border-input">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <HugeiconsIcon icon={Download01Icon} size={20} />

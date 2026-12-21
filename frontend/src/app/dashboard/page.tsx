@@ -25,6 +25,9 @@ import bookClient from '@/lib/api/bookClient';
  */
 const PAGE_SIZE = 24;
 
+/** How long the first load waits before its one retry after a dropped connection. */
+const RETRY_DELAY_MS = 1000;
+
 export default function Dashboard() {
   const router = useRouter();
   const { data: session, isPending: isSessionPending } = useSession();
@@ -92,10 +95,20 @@ export default function Dashboard() {
           // Over-fetch a single row past the page: the endpoint returns a bare array with
           // no total, so the presence of that extra row is how we learn a next page exists
           // without paying a second count query.
-          const fetched = await bookClient.getUserBooks({
-            skip: page * PAGE_SIZE,
-            limit: PAGE_SIZE + 1,
-          });
+          const request = () =>
+            bookClient.getUserBooks({ skip: page * PAGE_SIZE, limit: PAGE_SIZE + 1 });
+          let fetched: BookProject[];
+          try {
+            fetched = await request();
+          } catch (err) {
+            // The first load is tried once more if the connection dropped (#1408):
+            // it has no books on screen to fall back on. A dropped connection is a
+            // TypeError from fetch; an answer from the server, a 401 say, is not.
+            if (hasLoadedOnce.current || !(err instanceof TypeError)) throw err;
+            await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+            if (ignore) return;
+            fetched = await request();
+          }
           if (ignore) return;
           const pageBooks = fetched.slice(0, PAGE_SIZE);
           const moreExist = fetched.length > PAGE_SIZE;
@@ -182,7 +195,7 @@ export default function Dashboard() {
   }, []);
 
   const handleBookCreated = (bookId: string) => {
-    toast.success({ title: 'Your book has been created! Click "Open Project" to start writing.' });
+    toast.success({ title: 'Your book has been created. Next, describe it in a short summary.' });
     // The list is newest-first, so a new book lands on page 1. Jumping there lets the
     // page-change effect do the refetch; on page 1 already, refetch directly.
     if (page === 0) {

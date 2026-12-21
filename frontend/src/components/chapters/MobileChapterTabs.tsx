@@ -7,16 +7,19 @@ import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Menu01Icon } from '@hugeicons/core-free-icons';
+import { ChangeOrderLink } from './ChangeOrderLink';
 import { ChapterTabMetadata, ChapterStatus } from '@/types/chapter-tabs';
 import { cn } from '@/lib/utils';
 
 interface MobileChapterTabsProps {
+  bookId: string;
   chapters: ChapterTabMetadata[];
   activeChapterId: string | null;
   onChapterSelect: (chapterId: string) => void;
 }
 
 export function MobileChapterTabs({
+  bookId,
   chapters,
   activeChapterId,
   onChapterSelect
@@ -32,20 +35,21 @@ export function MobileChapterTabs({
         <SelectTrigger className="w-full">
           <SelectValue placeholder="Select a chapter">
             {activeChapter && (
-              <div className="flex items-center gap-2">
-                <div className={cn("w-2 h-2 rounded-full", getStatusColor(activeChapter.status))} />
+              <div className="flex min-w-0 items-center gap-2">
+                <div className={cn("w-2 h-2 shrink-0 rounded-full", getStatusColor(activeChapter.status))} />
                 <span className="truncate">{activeChapter.title}</span>
               </div>
             )}
           </SelectValue>
         </SelectTrigger>
-        <SelectContent>
+        {/* popper: as wide as the button, where the default grows with the longest title (#1426). */}
+        <SelectContent position="popper" className="w-(--radix-select-trigger-width)">
           {chapters.map((chapter) => (
-            <SelectItem key={chapter.id} value={chapter.id}>
-              <div className="flex items-center gap-2 w-full">
-                <div className={cn("w-2 h-2 rounded-full", getStatusColor(chapter.status))} />
-                <span className="truncate">{chapter.title}</span>
-                <span className="text-xs text-muted-foreground ml-auto">
+            <SelectItem key={chapter.id} value={chapter.id} className="min-h-11 *:[span]:last:min-w-0 *:[span]:last:flex-1">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <div className={cn("w-2 h-2 shrink-0 rounded-full", getStatusColor(chapter.status))} />
+                <span className="min-w-0 break-words">{chapter.title}</span>
+                <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                   {chapter.word_count}w
                 </span>
               </div>
@@ -64,7 +68,10 @@ export function MobileChapterTabs({
         </SheetTrigger>
         <SheetContent side="bottom" className="h-[50vh]">
           <div className="space-y-4">
-            <h3 className="text-lg font-medium">Chapters</h3>
+            <div className="flex items-center gap-4">
+              <h3 className="text-lg font-medium">Chapters</h3>
+              <ChangeOrderLink bookId={bookId} />
+            </div>
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {chapters.map((chapter) => (
                 <div
