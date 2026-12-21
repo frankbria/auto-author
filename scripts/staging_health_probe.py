@@ -55,7 +55,7 @@ def fetch(url, limit=500):
 
 def browser_api_problem():
     """What is wrong with the API address baked into the browser code, or None."""
-    status, page = fetch(PRICING, limit=-1)
+    status, page = fetch(PRICING, limit=None)
     if status != 200:
         return f"{PRICING} -> {status} {page[:200]!r}"
     for src in dict.fromkeys(re.findall(r'<script[^>]+src="([^"]+)"', page)):
@@ -63,7 +63,7 @@ def browser_api_problem():
         # Only the site's own files: the page must not choose what this fetches.
         if not script.startswith(urllib.parse.urljoin(PRICING, "/")):
             continue
-        status, code = fetch(script, limit=-1)
+        status, code = fetch(script, limit=None)
         if status != 200:  # stop at the first: a page of timeouts would outlast the job
             return f"{script} -> {status} {code[:200]!r}"
         # Next inlines the address, so the call for the plans is one literal URL.
