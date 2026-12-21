@@ -30,6 +30,7 @@ import pytest
 from bson import ObjectId
 
 from app.db import base
+from app.services.ai.transport import word_count
 
 API = "/api/v1/books"
 MISSING_BOOK_ID = str(ObjectId())  # valid ObjectId, but never created
@@ -627,3 +628,39 @@ async def test_batch_content_wrong_owner(auth_client_factory):
     )
     assert r.status_code == 403
     assert "Not authorized" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_saved_word_count_is_the_one_the_draft_preview_shows(auth_client_factory):
+    """#1464: the editor stores blocks side by side, so counting words in the saved
+    HTML lost one at each paragraph, heading and list item. A dash alone is no word."""
+    api = await auth_client_factory()
+    book_id = await _create_book(api)
+    await _seed_toc(api, book_id, [_chapter("ch1", content="", word_count=0, status="draft")])
+    content = (
+        "<h2>The first call</h2><p>We missed <strong>38</strong> calls.</p><p>Then&nbsp;we — all of us — stopped.</p>"
+        '<ol start="2"><li><p>Ask their name</p></li><li><p>Book them</p></li></ol>'
+    )
+
+    r = await api.patch(
+        f"{API}/{book_id}/chapters/ch1/content",
+        json={"content": content, "auto_update_metadata": True},
+    )
+    assert r.status_code == 200, r.text
+
+    stored = (await api.get(f"{API}/{book_id}/chapters/ch1/content")).json()["metadata"]["word_count"]
+    assert stored == word_count(content) == 18
+
+
+@pytest.mark.asyncio
+async def test_reading_time_without_a_stored_count_ignores_the_markup(auth_client_factory):
+    api = await auth_client_factory()
+    book_id = await _create_book(api)
+    # 400 one-word paragraphs, two minutes; the raw HTML has no spaces at all.
+    await _seed_toc(api, book_id, [_chapter("ch1", content="<p>word</p>" * 400, word_count=0)])
+
+    one = (await api.get(f"{API}/{book_id}/chapters/ch1/content")).json()
+    assert one["metadata"]["estimated_reading_time"] == 2
+    r = await api.post(f"{API}/{book_id}/chapters/batch-content", json={"chapter_ids": ["ch1"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["chapters"]["ch1"]["metadata"]["estimated_reading_time"] == 2

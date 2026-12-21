@@ -20,6 +20,7 @@ from app.db.database import (
 )
 from app.db.milestones import note_milestone
 from app.schemas.book import ChapterContentUpdate, MAX_CHAPTER_CONTENT_BYTES
+from app.services.ai.transport import word_count as count_words
 from app.services.chapter_status_service import chapter_status_service
 
 logger = logging.getLogger(__name__)
@@ -96,7 +97,7 @@ async def get_chapter_content(
         # If word_count is not available, calculate it from content
         if word_count == 0:
             content = chapter.get("content", "")
-            word_count = len(content.split()) if content else 0
+            word_count = count_words(content or "")
 
         reading_time = chapter_status_service.calculate_reading_time(word_count)
 
@@ -164,7 +165,7 @@ async def update_chapter_content(
                     "last_modified": datetime.now(timezone.utc).isoformat(),
                 }
                 if auto_update_metadata:
-                    word_count = len(content.split()) if content else 0
+                    word_count = count_words(content or "")
                     fields["word_count"] = word_count
                     # ~200 words per minute
                     fields["estimated_reading_time"] = max(1, word_count // 200)
@@ -292,7 +293,7 @@ async def batch_get_chapter_content(
                 word_count = chapter.get("word_count", 0)
                 if not word_count:
                     content = chapter.get("content", "")
-                    word_count = len(content.split()) if content else 0
+                    word_count = count_words(content or "")
                 reading_time = chapter_status_service.calculate_reading_time(
                     word_count
                 )

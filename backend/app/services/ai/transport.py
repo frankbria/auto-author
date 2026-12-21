@@ -91,8 +91,9 @@ def text_length(text: str) -> int:
 
 
 def word_count(text: str) -> int:
-    """Words of visible text, for the counts the preview shows."""
-    return len(visible_text(text).split())
+    """Words of visible text, the same for a draft's or a rewrite's preview and
+    for the saved chapter in Book Stats (#1464). A dash alone is no word."""
+    return sum(any(c.isalnum() for c in word) for word in visible_text(text).split())
 
 
 def shortened_rewrite_error(source: str, rewrite: str, min_percent: int) -> Optional[str]:
