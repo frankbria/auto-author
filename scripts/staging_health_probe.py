@@ -7,8 +7,8 @@ E2E suite only runs after a deploy. The API must answer 200 with
 {"status": "healthy"}; the frontend root must answer 200; and the frontend's
 own health route must say an email provider is configured (#968), because
 without one nobody can finish signing up and nothing else shows it. Last, it
-reads the API address out of the pricing page's own scripts and calls it, as a
-browser does: production once shipped an address without /api/v1, so every call
+reads the API address out of the pricing page's own scripts, compares it with
+the right one and calls it, as a browser does: production once shipped an address without /api/v1, so every call
 was a 404 while the first three checks stayed green (#1481). Each
 attempt checks all four; it exits 0 on the first fully healthy attempt and 1
 after the last.
@@ -37,6 +37,7 @@ API = os.environ.get("API_HEALTH_URL", "https://api.dev.autoauthor.app/api/v1/he
 FRONTEND = os.environ.get("FRONTEND_URL", "https://dev.autoauthor.app/")
 FRONTEND_HEALTH = FRONTEND.rstrip("/") + "/api/health"
 PRICING = FRONTEND.rstrip("/") + "/pricing"
+PLANS = API.removesuffix("/health") + "/billing/plans"
 ATTEMPTS = int(os.environ.get("PROBE_ATTEMPTS", "3"))
 DELAY = float(os.environ.get("PROBE_DELAY", "20"))
 CONTROL = os.environ.get("CONTROL_URL", "https://www.cloudflare.com/cdn-cgi/trace")
@@ -58,19 +59,27 @@ def browser_api_problem():
     if status != 200:
         return f"{PRICING} -> {status} {page[:200]!r}"
     for src in dict.fromkeys(re.findall(r'<script[^>]+src="([^"]+)"', page)):
-        _, code = fetch(urllib.parse.urljoin(PRICING, src), limit=-1)
+        script = urllib.parse.urljoin(PRICING, src)
+        # Only the site's own files: the page must not choose what this fetches.
+        if not script.startswith(urllib.parse.urljoin(PRICING, "/")):
+            continue
+        _, code = fetch(script, limit=-1)
         # Next inlines the address, so the call for the plans is one literal URL.
         baked = re.search(r"https?://[^\"'`\s]+/billing/plans", code)
-        if baked:
-            url = baked.group()
-            status, body = fetch(url, limit=5000)
-            try:
-                served = "plans" in json.loads(body)
-            except (ValueError, TypeError):
-                served = False
-            if status == 200 and served:
-                return None
-            return f"{url} -> {status} {body[:200]!r}: the browser code calls an API address that does not work"
+        if not baked:
+            continue
+        # Compared, not just called: another environment's API would answer too.
+        if baked.group() != PLANS:
+            return f"{PRICING}: the browser code calls {baked.group()[:200]!r}, not {PLANS}"
+        status, body = fetch(PLANS, limit=5000)
+        try:
+            plans = json.loads(body)["plans"]
+            served = bool(plans["free"] and plans["pro"])
+        except (ValueError, KeyError, TypeError):
+            served = False
+        if status == 200 and served:
+            return None
+        return f"{PLANS} -> {status} {body[:200]!r}: the browser code's call for the plans fails"
     return f"{PRICING}: no API address found in its scripts, so what browsers call is unknown"
 
 
