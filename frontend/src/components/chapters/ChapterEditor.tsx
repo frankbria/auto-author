@@ -194,7 +194,9 @@ export function ChapterEditor({
     setPreEnhanceContent(editor.getHTML());
     const range = enhanceRangeRef.current;
     if (range) {
-      editor.chain().focus().insertContentAt(range, fitRewrite(range.text, enhanced)).run();
+      const { doc } = editor.state;
+      const next = doc.textBetween(range.to, Math.min(range.to + 1, doc.resolve(range.to).end()));
+      editor.chain().focus().insertContentAt(range, fitRewrite(range.text, enhanced, next)).run();
     } else {
       editor.commands.setContent(enhanced);
     }

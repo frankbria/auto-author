@@ -652,6 +652,17 @@ async def test_saved_word_count_is_the_one_the_draft_preview_shows(auth_client_f
     assert stored == word_count(content) == 18
 
 
+@pytest.mark.parametrize("content, words", [
+    ("<p>un<strong>believ</strong>able</p>", 1),
+    ('<p>two<em> <a href="https://a.example/b c">words</a></em></p>', 2),
+    ("<p>one<br>two<br/>three</p>", 3),
+    ("<p>one</p><pre><code>two</code></pre><hr><blockquote><p>three</p></blockquote>", 3),
+    ("<p>5 &lt; 6</p>", 2),
+])
+def test_only_blocks_and_line_breaks_separate_words(content, words):
+    assert word_count(content) == words
+
+
 @pytest.mark.asyncio
 async def test_reading_time_without_a_stored_count_ignores_the_markup(auth_client_factory):
     api = await auth_client_factory()

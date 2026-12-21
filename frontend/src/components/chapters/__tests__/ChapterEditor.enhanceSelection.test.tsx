@@ -111,6 +111,25 @@ describe('fitting a rewrite into the rest of its paragraph (#1458)', () => {
     expect((await enhance('<p>I kept count. Eleven.</p>', { from: 1, to: 13 }, reply)).html).toBe(html);
   });
 
+  // "The team met in place today." with "in place" from 14 to 22.
+  it.each([
+    ['in the U.S.', 'in the U.S. today'],
+    ['at 9 <strong>p.m.</strong>', 'at 9 <strong>p.m.</strong> today'],
+    ['with a Ph.D.', 'with a Ph.D. today'],
+    ['at Larkfield Inc.', 'at Larkfield Inc. today'],
+    ['on example.com.', 'on example.com today'],
+    ['at version 3.5.', 'at version 3.5 today'],
+    ['with the co.', 'with the co today'],
+  ])('keeps an abbreviation its full stop, and only that: %s', async (reply, words) => {
+    const result = await enhance('<p>The team met in place today.</p>', { from: 14, to: 22 }, reply);
+    expect(result.html).toBe(`<p>The team met ${words}.</p>`);
+  });
+
+  it('leaves one full stop when an abbreviation meets the one after the selection', async () => {
+    const result = await enhance('<p>We met at night. Then.</p>', { from: 8, to: 16 }, 'at 9 p.m.');
+    expect(result.html).toBe('<p>We met at 9 p.m. Then.</p>');
+  });
+
   it('keeps the full stop of a selection that had one', async () => {
     const result = await enhance('<p>I kept count. Eleven.</p>', { from: 1, to: 14 }, 'I kept a count.');
     expect(result.html).toBe('<p>I kept a count. Eleven.</p>');
