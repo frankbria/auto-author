@@ -204,6 +204,8 @@ async def lifespan(app: FastAPI):
     logger.info("Running startup tasks...")
 
     # Import here to avoid circular dependencies
+    from app.services.ai.model_dates import warn_about_model_shutdowns
+    from app.services.ai_service import ai_service
     from app.db.audit_log import ensure_audit_log_indexes
     from app.db.base import get_database
     from app.db.indexing_strategy import ChapterTabIndexManager
@@ -330,6 +332,7 @@ async def lifespan(app: FastAPI):
                 # Milestones past their 180 days are still held (#1385).
                 logger.error("Deleting old progress milestones failed", exc_info=True)
                 report_failure("purge-milestones", error)
+            await warn_about_model_shutdowns(ai_service.client)
             await asyncio.sleep(24 * 60 * 60)
 
     purge_task = asyncio.create_task(purge_daily())

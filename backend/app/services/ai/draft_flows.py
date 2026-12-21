@@ -199,7 +199,7 @@ What the draft may say:
 3. Don't say why the author did something, what they thought or felt, what they learned, what it led to, or that something worked for them, unless they said so. If they said only "I did that", the draft says only that they did it.
 4. The opinions, advice and reasons are the author's too. You may connect what the author said and put it more clearly. Don't add claims, tips, benefits, steps, explanations or warnings of your own.
 5. The questions, the chapter title and the description show what the chapter is about. They are not things the author said: don't turn them into facts or stories.
-6. Where the chapter plainly needs something the author didn't give, leave a gap for them on its own line, written as [Add: ...], where the dots say exactly which story, number or detail is missing. Use three at most. Never ask for something the answers already give, and never fill a gap yourself.
+6. Where the chapter plainly needs something the author didn't give, leave a gap for them on its own line, written as [Add: ...], where the dots say exactly which story, number or detail is missing. Mark one wherever a question asked for a story, an example or proof and the answer gave none, or the description promises something the answers don't hold. When the author says they don't have something yet, mark the gap; don't print that as part of the chapter. Use three at most. Never ask for something the answers already give, and never fill a gap yourself.
 7. When the answers are short, the draft is short, even a few sentences. Don't repeat a point, and don't add a general introduction, summary or closing advice.
 
 How to write it:

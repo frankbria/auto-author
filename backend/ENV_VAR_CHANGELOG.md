@@ -1,5 +1,14 @@
 # Environment Variable Refactoring Summary
 
+## A new AI model (2026-12-21)
+
+Issue #1484: OpenAI ends `gpt-4o` on January 14, 2027.
+
+- **AI_MODEL_DEFAULT** / **AI_MODEL_LONG_OUTPUT**: the default is now `gpt-6-luna`. A box whose `.env` sets either to `gpt-4o` keeps using it until it ends: remove the line.
+- **AI_REASONING_EFFORT** (default `none`): how much the model reasons before it answers. Leave it empty for `gpt-4o`, which refuses the setting.
+
+Details: `docs/STAGING-DEPLOYMENT.md` → "AI provider settings (#917)".
+
 ## Free is a trial (2026-10-28)
 
 Owner pricing decision: Free tests one chapter and cannot produce a book.

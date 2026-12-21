@@ -170,8 +170,8 @@ password, rotation runbook): `docs/DATABASE_CONNECTION_STANDARD.md`.
 
 ### AI provider settings (#917)
 
-All optional. With none set, the backend calls api.openai.com with `gpt-4o`
-for both model classes (the default class used `gpt-4` until OpenAI retired it, #1205). They reach the backend through `env_file:`,
+All optional. With none set, the backend calls api.openai.com with `gpt-6-luna`
+for both model classes (`gpt-4o` until OpenAI announced its end on 2027-01-14, #1484). They reach the backend through `env_file:`,
 so adding a line to the box `.env` and recreating the containers is the whole
 change.
 
@@ -179,13 +179,35 @@ change.
 |---|---|---|
 | `AI_BASE_URL` | empty (api.openai.com) | Any OpenAI-compatible endpoint, such as z.ai, OpenRouter, vLLM or Ollama (`…/v1`). This is the only routing switch: the SDK's own `OPENAI_BASE_URL` is ignored |
 | `AI_API_KEY` | empty | That provider's key, which takes precedence over `OPENAI_API_KEY`. **Required whenever `AI_BASE_URL` is set**, because the OpenAI key is never sent to another endpoint and `/health` reports `AI_API_KEY` as missing. A keyless local server (Ollama) still needs a non-empty value, any string will do. Compose still requires `OPENAI_API_KEY`, so leave the existing value |
-| `AI_MODEL_DEFAULT` | `gpt-4o` | Summary analysis, clarifying and chapter questions, enhance, transform, transcription cleanup |
-| `AI_MODEL_LONG_OUTPUT` | `gpt-4o` | Chapter drafts and TOC generation (needs ≥ 6000 output tokens for TOC) |
-| `AI_MAX_OUTPUT_TOKENS_DEFAULT` | `4000` | Cap on every default-class request's `max_tokens` |
+| `AI_MODEL_DEFAULT` | `gpt-6-luna` | Summary analysis, clarifying and chapter questions, enhance, transform, transcription cleanup |
+| `AI_MODEL_LONG_OUTPUT` | `gpt-6-luna` | Chapter drafts and TOC generation (needs ≥ 6000 output tokens for TOC) |
+| `AI_REASONING_EFFORT` | `none` | How much the model reasons before it answers. Above `none` the request leaves out `temperature`, which reasoning models refuse. Empty sends nothing |
+| `AI_MAX_OUTPUT_TOKENS_DEFAULT` | `4000` | Cap on every default-class request's output budget |
 | `AI_MAX_OUTPUT_TOKENS_LONG` | `8000` | Cap on drafts and TOC. Lowering it below 6000 truncates large TOCs, which then fail cleanly as `AI_RESPONSE_TRUNCATED` |
-| `AI_REASONING_HEADROOM_TOKENS` | `0` | Added to every flow's `max_tokens` before the caps clamp it, for reasoning models (below). Must be ≥ 0 |
+| `AI_REASONING_HEADROOM_TOKENS` | `0` | Added to every flow's output budget before the caps clamp it, for reasoning models (below). Must be ≥ 0 |
+
+**Changing the model.** Set both `AI_MODEL_*` lines and check `AI_REASONING_EFFORT`,
+because OpenAI's models differ in what they accept (real calls, #1484):
+
+| Model | `AI_REASONING_EFFORT` |
+|---|---|
+| `gpt-6-luna`, `gpt-6.1-terra` | `none`. `low` also works, but wasn't better for our drafts |
+| `gpt-6.2-sol` | at least `low`, with `AI_REASONING_HEADROOM_TOKENS` (below). Not tried |
+| `gpt-4o` | empty: it refuses the setting |
+
+The wrong value makes every AI step fail with a 400 that names the parameter.
+
+**When OpenAI ends a model.** Once a day, and at every start, a deployed backend
+asks OpenAI for the `shutdown_date` of the models it is set to use. A date, or a
+model that is gone, goes to Sentry as `ai-model-shutdown-<model>` or
+`ai-model-gone-<model>`, with a second alert, `…-soon`, in the last 45 days. It is
+skipped when `AI_BASE_URL` is set.
 
 Things that differ by provider:
+
+- **The output budget** goes to OpenAI as `max_completion_tokens`, because its newer
+  models refuse `max_tokens`. With `AI_BASE_URL` set it stays `max_tokens`, the
+  older name. A provider that refuses `reasoning_effort` needs `AI_REASONING_EFFORT` empty.
 
 - **Out of credit, or over a spend limit.** These map to
   `AI_PROVIDER_QUOTA_EXHAUSTED` (503, not retried), with one CRITICAL log line,
@@ -212,7 +234,7 @@ Things that differ by provider:
   the model. A provider that answers 404 without that code surfaces as
   `AI_UNEXPECTED_ERROR`.
 - **Reasoning models** (Nemotron, Qwen3, GLM thinking modes) spend part of
-  `max_tokens` on hidden reasoning. Each flow's own budget is fixed in code
+  the output budget on hidden reasoning. Each flow's own budget is fixed in code
   (analysis 1000, clarifying questions 800, chapter questions 2000, rewrites
   4000 or more, TOC 6000, a draft 1.6 tokens a word). Measured live,
   `nemotron-3-nano:30b` spent all 1000 analysis tokens thinking and returned
