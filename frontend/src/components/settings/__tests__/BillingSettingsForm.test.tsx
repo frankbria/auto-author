@@ -300,7 +300,7 @@ describe('BillingSettingsForm', () => {
 });
 
 describe('BillingSettingsForm for a cancelled Pro plan (#1449)', () => {
-  const ENDS = '2027-01-21T12:00:00Z';
+  const ENDS = '2027-01-21T12:00:00Z'; // January 22 already in Auckland
   beforeEach(() => {
     mockGetPlanQuotas.mockResolvedValue(QUOTAS);
     mockGetRenewalDisclosure.mockResolvedValue(DISCLOSURE);
@@ -330,7 +330,7 @@ describe('BillingSettingsForm for a cancelled Pro plan (#1449)', () => {
     render(<BillingSettingsForm plan="pro" hasBillingAccount proEndsAt={ENDS} />);
     expect(await screen.findByText('Your Pro plan is cancelled')).toBeInTheDocument();
     expect(
-      screen.getByText(/You can use Pro until January 21, 2027 at .+, and you won't be charged again\./)
+      screen.getByText(/You can use Pro until January 2[12], 2027 at .+, and you won't be charged again\./)
     ).toBeInTheDocument();
     expect(screen.queryByText(/you're on the pro plan|thanks for supporting/i)).not.toBeInTheDocument();
     // Where it can be reactivated.
@@ -345,7 +345,7 @@ describe('BillingSettingsForm for a cancelled Pro plan (#1449)', () => {
       <BillingSettingsForm plan="pro" hasBillingAccount proEndsAt={ENDS} paymentOverdue />
     );
     expect(await screen.findByText('Your Pro plan is cancelled')).toBeInTheDocument();
-    expect(screen.getByText(/ends on January 21, 2027/)).toHaveTextContent(/may try it again/);
+    expect(screen.getByText(/ends on January 2[12], 2027 at /)).toHaveTextContent(/may try it again/);
     expect(document.body).not.toHaveTextContent(/won't be charged again/);
   });
 

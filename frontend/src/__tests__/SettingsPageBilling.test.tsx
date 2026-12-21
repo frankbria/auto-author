@@ -102,7 +102,7 @@ describe('SettingsPage billing tab', () => {
     render(<SettingsPage />);
 
     expect(await screen.findByText('Your Pro plan is cancelled')).toBeInTheDocument();
-    expect(screen.getByText(text)).toHaveTextContent('January 21, 2027');
+    expect(screen.getByText(text)).toHaveTextContent(/January 2[12], 2027 at /); // 22 in Auckland
   });
 
   it('hides the shared Save button on the Billing tab', async () => {
