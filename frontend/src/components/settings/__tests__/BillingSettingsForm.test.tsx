@@ -316,6 +316,8 @@ describe('BillingSettingsForm for a cancelled Pro plan (#1449)', () => {
     // Where it can be reactivated.
     expect(screen.getByText(/change your mind/i)).toHaveTextContent(/Manage billing/);
     expect(screen.getByRole('button', { name: 'Manage billing' })).toBeEnabled();
+    expect(screen.getByText(/view invoices, or reactivate in the Stripe billing portal/)).toBeInTheDocument();
+    expect(screen.queryByText(/or cancel in the Stripe/)).not.toBeInTheDocument();
   });
 
   it('does not promise no more charges while a failed payment is being retried', async () => {

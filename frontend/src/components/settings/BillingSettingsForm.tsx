@@ -313,7 +313,8 @@ export default function BillingSettingsForm({
               {isRedirecting ? 'Redirecting…' : 'Manage billing'}
             </Button>
             <p className="text-xs text-muted-foreground">
-              Update your payment method, view invoices, or cancel in the Stripe billing portal.
+              Update your payment method, view invoices, or{' '}
+              {isPro && proEndsAt ? 'reactivate' : 'cancel'} in the Stripe billing portal.
             </p>
           </>
         )}
