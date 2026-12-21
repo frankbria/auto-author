@@ -22,20 +22,29 @@ Range.prototype.getBoundingClientRect = () => new DOMRect();
 
 const api = bookClient as jest.Mocked<typeof bookClient>;
 
-async function enhance(html: string, range: { from: number; to: number }, enhanced: string) {
+type Target = { from: number; to: number } | null;
+const TOOLS = {
+  enhance: { open: /^enhance$/i, run: /^enhance$/i },
+  dictation: { open: /^clean up dictation$/i, run: /^clean up$/i },
+  style: { open: /^transform style$/i, run: /^transform$/i },
+};
+
+async function enhance(html: string, range: Target, enhanced: string, tool: keyof typeof TOOLS = 'enhance') {
   api.getChapterContent.mockResolvedValue({ content: html, chapter_id: 'A', book_id: 'bk' } as never);
   api.saveChapterContent.mockResolvedValue({} as never);
   api.enhanceChapterText.mockResolvedValue({ enhanced, metadata: {} } as never);
+  api.enhanceVoiceTranscription.mockResolvedValue({ enhanced, metadata: {} } as never);
+  api.transformChapterStyle.mockResolvedValue({ transformed: enhanced, metadata: {} } as never);
   const user = userEvent.setup();
   const { container } = render(<ChapterEditor bookId="bk" chapterId="A" />);
   const editor = () => (container.querySelector('.ProseMirror') as HTMLElement & { editor: Editor }).editor;
   await waitFor(() => expect(editor().getHTML()).toBe(html));
-  act(() => { editor().commands.setTextSelection(range); });
+  if (range) act(() => { editor().commands.setTextSelection(range); });
 
-  await user.click(screen.getByRole('button', { name: /^enhance$/i }));
-  await user.click(screen.getAllByRole('button', { name: /^enhance$/i }).at(-1)!);
+  await user.click(screen.getByRole('button', { name: TOOLS[tool].open }));
+  await user.click(screen.getAllByRole('button', { name: TOOLS[tool].run }).at(-1)!);
   await user.click(await screen.findByRole('button', { name: /apply/i }));
-  return { sent: api.enhanceChapterText.mock.calls[0][2].content, html: editor().getHTML() };
+  return { sent: api.enhanceChapterText.mock.calls[0]?.[2].content, html: editor().getHTML() };
 }
 
 beforeEach(() => {
@@ -55,4 +64,30 @@ it('replaces a phrase without splitting its paragraph', async () => {
 
   expect(result.sent).toBe('two');
   expect(result.html).toBe('<p>One and <strong>2</strong> three.</p>');
+});
+
+describe('quotes, signs and tags in a reply show as they are (#1465)', () => {
+  const REPLY = 'He said, &quot;R&amp;D &lt; 5, so use the &lt;p&gt; tag&quot;';
+  const SHOWN = 'He said, "R&amp;D &lt; 5, so use the &lt;p&gt; tag"';
+
+  it.each(['enhance', 'dictation'] as const)('in part of a paragraph: %s', async (tool) => {
+    const result = await enhance('<p>He said no. Then he left.</p>', { from: 1, to: 11 }, REPLY, tool);
+    expect(result.html).toBe(`<p>${SHOWN}. Then he left.</p>`);
+  });
+
+  it.each(['enhance', 'dictation', 'style'] as const)('in a whole chapter of one paragraph: %s', async (tool) => {
+    expect((await enhance('<p>He said no.</p>', null, REPLY, tool)).html).toBe(`<p>${SHOWN}</p>`);
+  });
+
+  it.each(['enhance', 'dictation', 'style'] as const)('in a chapter of several: %s', async (tool) => {
+    const html = `<p>${REPLY}</p><p>Then <em>&quot;no&quot;</em>.</p>`;
+    expect((await enhance('<p>He said no.</p><p>Then no.</p>', null, html, tool)).html).toBe(
+      `<p>${SHOWN}</p><p>Then <em>"no"</em>.</p>`
+    );
+  });
+
+  it('beside bold, in part of a paragraph', async () => {
+    const result = await enhance('<p>He said no. Then.</p>', { from: 1, to: 11 }, 'He <strong>said</strong>, &quot;&lt;b&gt; no&quot;');
+    expect(result.html).toBe('<p>He <strong>said</strong>, "&lt;b&gt; no". Then.</p>');
+  });
 });

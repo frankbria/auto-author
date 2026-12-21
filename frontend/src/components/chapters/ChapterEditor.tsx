@@ -30,6 +30,7 @@ import {
   Loading03Icon
 } from '@hugeicons/core-free-icons';
 import { EditorToolbar } from './EditorToolbar';
+import { fitRewrite } from './fitRewrite';
 import { DraftGenerator } from './DraftGenerator';
 import { InterviewPointer } from './InterviewPointer';
 import { useChapterNeedsPro } from '@/hooks/useChapterNeedsPro';
@@ -192,7 +193,7 @@ export function ChapterEditor({
     setPreEnhanceContent(editor.getHTML());
     const range = enhanceRangeRef.current;
     if (range) {
-      editor.chain().focus().insertContentAt(range, enhanced).run();
+      editor.chain().focus().insertContentAt(range, fitRewrite(enhanced)).run();
     } else {
       editor.commands.setContent(enhanced);
     }
