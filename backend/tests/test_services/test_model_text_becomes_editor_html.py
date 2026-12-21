@@ -121,3 +121,64 @@ async def test_every_rewrite_returns_editor_html(call, key):
     service = AIService()
     service._make_openai_request = AsyncMock(return_value=_reply("One **new**.\n\nTwo."))
     assert (await call(service))[key] == "<p>One <strong>new</strong>.</p><p>Two.</p>"
+
+
+@pytest.mark.parametrize("text, html", [
+    ("A <strong>better</strong> approach", "A <strong>better</strong> approach"),
+    ("<b>One</b> and <i>two</i>, <u>three</u><br>four", "<strong>One</strong> and <em>two</em>, <u>three</u><br />four"),
+    ("<STRONG class='x' onclick='y()'>Loud</STRONG>", "<strong>Loud</strong>"),
+    ("<em>One.</em>\n\nTwo.", "<p><em>One.</em></p><p>Two.</p>"),
+    ("<strong><em>Both</em></strong> **and** more", "<strong><em>Both</em></strong> <strong>and</strong> more"),
+    ('See <a href="https://x.org/?a=1&amp;b=2" target="_blank">this</a>', 'See <a href="https://x.org/?a=1&amp;b=2">this</a>'),
+    ('See <a href="javascript:alert(1)">this</a>', "See <a>this</a>"),
+    ("Tom &amp; Jerry, 5 &lt; 6", "Tom &amp; Jerry, 5 &lt; 6"),
+])
+def test_the_editors_own_inline_tags_are_kept(text, html):
+    assert rewrite_to_html(text) == html
+
+
+@pytest.mark.parametrize("text, html", [
+    ("Use the <p> tag.", "Use the &lt;p&gt; tag."),
+    ("Put <li> inside <ul>, then close with </ul>.", "Put &lt;li&gt; inside &lt;ul&gt;, then close with &lt;/ul&gt;."),
+    ("Use <strong> for weight.", "Use &lt;strong&gt; for weight."),
+    ("</em> alone, a<b and c>d", "&lt;/em&gt; alone, a&lt;b and c&gt;d"),
+    ("<strong>one *two</strong> three*", "&lt;strong&gt;one <em>two&lt;/strong&gt; three</em>"),
+    ("<script>x</script> <!-- note -->", "&lt;script&gt;x&lt;/script&gt; &lt;!-- note --&gt;"),
+])
+def test_tags_written_about_are_shown(text, html):
+    assert rewrite_to_html(text) == html
+
+
+def test_naming_a_tag_does_not_leave_the_rest_as_markdown():
+    assert draft_to_html("Use the <p> tag.\n\n<p> starts one.\n\n## Then\n\n**Close** it.", "T") == (
+        "<p>Use the &lt;p&gt; tag.</p><p>&lt;p&gt; starts one.</p><h2>Then</h2><p><strong>Close</strong> it.</p>"
+    )
+
+
+@pytest.mark.parametrize("html", [
+    "<p>One.</p>",
+    "\n  <h2 class='x'>Part</h2>\n<p>Two <em>words</em>.</p>",
+    "<ol start=\"4\"><li>four</li></ol>",
+    "Here it is:\n<p>One.</p>",
+])
+def test_block_html_is_left_alone(html):
+    assert rewrite_to_html(html) == html.strip() == draft_to_html(html, "T")
+
+
+@pytest.mark.parametrize("opening", [
+    "**Chapter 3** changed **everything**",
+    "**Chapter 3** changed everything.",
+    "__Chapter 3__ and __Chapter 4__",
+    "**Naming** the **decision**",
+])
+def test_an_opening_only_partly_in_bold_stays(opening):
+    html = draft_to_html(f"{opening}\n\nText.", "Naming the Decision!")
+    assert html.startswith("<p><strong>") and html.count("<p>") == 2
+
+
+@pytest.mark.parametrize("opening", [
+    "***Chapter 3***", "**Chapter 3: *Naming* the Decision**", "<strong>Chapter 3</strong>", "**Naming the\nDecision**",
+    "*Chapter 3*\n\n**Naming the Decision:**",
+])
+def test_a_title_set_apart_in_any_way_is_dropped(opening):
+    assert draft_to_html(f"{opening}\n\nText.", "Naming the Decision") == "<p>Text.</p>"
