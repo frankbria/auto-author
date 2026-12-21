@@ -127,6 +127,13 @@ describe('part of a sentence is widened to the whole of it', () => {
     expect(result.html).toBe('<p>One. I <strong>never</strong> did pay them. Two.</p>');
   });
 
+  it('keeps empty paragraphs and line breaks between formatted sentences', async () => {
+    const html = '<p><strong>First.</strong><br></p><p></p><p>Second.</p>';
+    const result = await enhance(html, { from: 3, to: 18 }, html);
+    expect(result.sent).toBe(html);
+    expect(result.html).toBe(html);
+  });
+
   it('gives a heading no full stop', async () => {
     const result = await enhance('<h2>What we paid</h2><p>One.</p>', { from: 6, to: 8 }, 'What we really paid.');
     expect(result.html).toBe('<h2>What we really paid</h2><p>One.</p>');

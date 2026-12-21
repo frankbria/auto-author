@@ -48,7 +48,7 @@ function sentenceStarts(text: string): number[] {
 
 /** The parts of a range in each paragraph, heading or list item it has words in. */
 function blocks(doc: Node, from: number, to: number) {
-  const found: { node: Node; start: number; text: string; from: number; to: number }[] = [];
+  const found: { start: number; text: string; from: number; to: number }[] = [];
   doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return true;
     const start = pos + 1;
@@ -57,7 +57,7 @@ function blocks(doc: Node, from: number, to: number) {
     const cut = text.slice(Math.max(from - start, 0), Math.max(to - start, 0));
     if (cut.trim()) {
       const first = Math.max(from - start, 0) + cut.length - cut.trimStart().length;
-      found.push({ node, start, text, from: first, to: first + cut.trim().length });
+      found.push({ start, text, from: first, to: first + cut.trim().length });
     }
     return false;
   });
@@ -82,18 +82,18 @@ export function wholeSentences(selection: Selection): { from: number; to: number
 /** The text of a range, or its HTML when it has formatting for the rewrite to keep. */
 export function rewriteContent(doc: Node, from: number, to: number): string {
   let formatted = false;
-  doc.nodesBetween(from, to, (node) => {
-    formatted ||= node.isInline && (!node.isText || node.marks.length > 0);
-  });
-  if (!formatted) return doc.textBetween(from, to, '\n\n');
+  let html = '';
   const serializer = DOMSerializer.fromSchema(doc.type.schema);
-  return blocks(doc, from, to)
-    .map(({ node, ...part }) => {
-      const paragraph = document.createElement('p');
-      paragraph.append(serializer.serializeFragment(node.slice(part.from, part.to).content));
-      return paragraph.outerHTML;
-    })
-    .join('');
+  doc.nodesBetween(from, to, (node, pos) => {
+    formatted ||= node.isInline && (!node.isText || node.marks.length > 0);
+    if (!node.isTextblock) return;
+    // Empty paragraphs too: the reply replaces them.
+    const paragraph = document.createElement('p');
+    const part = node.slice(Math.max(from - pos - 1, 0), Math.min(to - pos - 1, node.content.size));
+    paragraph.append(serializer.serializeFragment(part.content));
+    html += paragraph.outerHTML;
+  });
+  return formatted ? html : doc.textBetween(from, to, '\n\n');
 }
 
 /** What enhancing (#57) and dictation clean-up (#56) rewrite: the selected sentences, else the whole chapter. */
