@@ -81,7 +81,7 @@ class TestAIServiceDraftGeneration:
         # Drafts use the larger-output model so the UI's top length options are
         # serviceable (#232); other AI flows stay on gpt-4.
         assert call_args[1]["model"] == "gpt-4o"
-        assert call_args[1]["temperature"] == 0.8
+        assert call_args[1]["temperature"] == 0.5  # 0.8 dressed the answers up (#1451)
 
     @pytest.mark.asyncio
     async def test_generate_chapter_draft_with_minimal_data(self, ai_service):
@@ -171,7 +171,6 @@ class TestAIServiceDraftGeneration:
         assert "Test Book" in prompt
         assert "Fiction" in prompt
         assert "casual" in prompt
-        assert "500" in prompt
 
     @pytest.mark.asyncio
     async def test_generate_improvement_suggestions(self, ai_service):

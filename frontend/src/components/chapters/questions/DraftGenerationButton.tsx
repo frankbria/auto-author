@@ -15,7 +15,7 @@ import DOMPurify from 'dompurify';
 import { cn } from '@/lib/utils';
 import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { recheckTrialChapter } from '@/hooks/useChapterNeedsPro';
-import { DraftText } from '../DraftText';
+import { DraftCheckNotice, DraftLengthHint, DraftText } from '../DraftText';
 import { UpgradeToProLink, useTrialNotice } from '../TrialChapterUsed';
 import { WRITING_STYLES, isWritingStyle } from '@/lib/constants/writing-styles';
 
@@ -317,9 +317,9 @@ export function DraftGenerationButton({
 
               {/* Target Length */}
               <div className="space-y-2">
-                <Label htmlFor="target-length">Target Word Count</Label>
+                <Label htmlFor="target-length">Maximum Length</Label>
                 <Select value={targetLength} onValueChange={setTargetLength}>
-                  <SelectTrigger id="target-length">
+                  <SelectTrigger id="target-length" aria-describedby="target-length-hint">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -330,6 +330,7 @@ export function DraftGenerationButton({
                     ))}
                   </SelectContent>
                 </Select>
+                <DraftLengthHint id="target-length-hint" />
               </div>
 
               {/* Include draft responses option */}
@@ -380,6 +381,7 @@ export function DraftGenerationButton({
               </div>
 
               {/* Draft content */}
+              <DraftCheckNotice />
               <div className="border rounded-lg p-4 max-h-96 overflow-y-auto bg-muted/30">
                 <DraftText
                   className="prose prose-sm max-w-none dark:prose-invert"

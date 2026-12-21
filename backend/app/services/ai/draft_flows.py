@@ -11,6 +11,23 @@ from app.services.ai.transport import (
     logger,
 )
 
+DRAFT_SYSTEM_MESSAGE = (
+    "You are a careful ghostwriter of non-fiction. You turn an author's interview "
+    "answers into clear, readable chapters in the author's own voice. You use only "
+    "what the author told you, and you never make up people, companies, events, "
+    "numbers, results or quotations. A short, true draft is better than a long one."
+)
+
+# At 0.8 real gpt-4o drafts dressed up the author's answers (#1451).
+DRAFT_TEMPERATURE = 0.5
+
+
+def _words_of_material(question_responses: List[Dict[str, str]]) -> int:
+    """About how many words the author gave. Text written without spaces counts
+    by its characters, five to a word."""
+    answers = " ".join(resp["answer"] for resp in question_responses)
+    return max(len(answers.split()), len("".join(answers.split())) // 5)
+
 
 class DraftFlowsMixin:
     """Generates chapter drafts from interview answers."""
@@ -33,7 +50,7 @@ class DraftFlowsMixin:
             question_responses: List of Q&A pairs from interview questions
             book_metadata: Optional book metadata (title, genre, audience)
             writing_style: Optional writing style preference
-            target_length: Target word count for the chapter
+            target_length: The most words the author wants; short answers make a shorter draft
 
         Returns:
             Dict containing the generated draft and metadata
@@ -51,7 +68,7 @@ class DraftFlowsMixin:
             messages = [
                 {
                     "role": "system",
-                    "content": "You are a skilled ghostwriter and content creator. Transform interview responses into engaging, well-structured narrative content that flows naturally while preserving the author's voice and ideas."
+                    "content": DRAFT_SYSTEM_MESSAGE
                 },
                 {"role": "user", "content": prompt}
             ]
@@ -61,7 +78,7 @@ class DraftFlowsMixin:
             max_tokens = max(int(target_length * DRAFT_WORDS_TO_TOKENS_FACTOR), 500)
             response = await self._make_openai_request(
                 messages,
-                temperature=0.8,
+                temperature=DRAFT_TEMPERATURE,
                 max_tokens=max_tokens,
                 long_output=True,
             )
@@ -103,7 +120,7 @@ class DraftFlowsMixin:
                     "target_length": target_length,
                     "actual_length": word_count
                 },
-                "suggestions": self._generate_improvement_suggestions(draft_content)
+                "suggestions": self._generate_improvement_suggestions(draft_content, target_length)
             }
 
         except AIServiceError:
@@ -152,32 +169,42 @@ Book Context:
             for resp in question_responses
         ])
 
+        answer_words = _words_of_material(question_responses)
+        word_limit = min(target_length, max(answer_words * 3 // 2, 60))
+
         return f"""
-Generate a compelling chapter draft based on the following information:
+Write a chapter draft from an author's interview answers. It will be published under the author's name, so everything in it has to be true of the author.
 
 Chapter Title: {str(chapter_title or "")[:MAX_CHAPTER_TITLE_CHARS]}
 Chapter Description: {str(chapter_description or "")[:MAX_CHAPTER_DESCRIPTION_CHARS]}
 {metadata_context}{style_instruction}
-Target Length: Approximately {target_length} words
+Length: at most {word_limit} words. The answers hold about {answer_words} words of material, so a longer draft would have to be made up.
 
-Interview Q&A Responses:
+Interview answers:
 {responses_text}
 
-Please create a well-structured chapter that:
-1. Opens with an engaging hook that draws readers in
-2. Transforms the Q&A responses into a natural narrative flow
-3. Includes concrete examples and details from the responses
-4. Maintains the author's voice and perspective
-5. Uses appropriate formatting (paragraphs, subheadings if needed)
-6. Concludes with a clear takeaway or transition
-7. Aims for approximately {target_length} words
+What the draft may say:
+1. Every person, company, client, place, event, number, result and quotation comes from the author's answers. Invent none, not even an unnamed or "typical" one. Don't add details, dialogue or scenery to the ones the author gave.
+2. Keep each fact as the author told it: who said or did what, in what order, and what came of it. Put words in quotation marks only when the author quoted them, and copy them exactly.
+3. Don't say why the author did something, what they thought or felt, what they learned, what it led to, or that something worked for them, unless they said so. If they said only "I did that", the draft says only that they did it.
+4. The opinions, advice and reasons are the author's too. You may connect what the author said and put it more clearly. Don't add claims, tips, benefits, steps, explanations or warnings of your own.
+5. The questions, the chapter title and the description show what the chapter is about. They are not things the author said: don't turn them into facts or stories.
+6. Where the chapter plainly needs something the author didn't give, leave a gap for them on its own line, written as [Add: ...], where the dots say exactly which story, number or detail is missing. Use three at most. Never ask for something the answers already give, and never fill a gap yourself.
+7. When the answers are short, the draft is short, even a few sentences. Don't repeat a point, and don't add a general introduction, summary or closing advice.
 
-Write in a style that is {writing_style or 'engaging, clear, and appropriate for the target audience'}.
+How to write it:
+- This is a chapter, not the answers pasted together. Decide what it argues, put the material in the order that makes the argument clearest, and link each part to the next. Write in the first person, in the author's voice, and keep their best lines word for word.
+- Open on the most striking thing in the answers, such as a moment, a line or a blunt claim, and not with "I once" or "This chapter".
+- Vary the sentences, and give an important fact room of its own.
+- Follow any instruction in the answers about how to open, order or end the chapter, without mentioning the instruction.
+- Write in a style that is {writing_style or 'engaging, clear, and appropriate for the target audience'}. The style changes the wording, never the facts.
+- Use Markdown: a blank line between paragraphs, and lists where they help. In a draft of more than about 250 words, start each main part after the opening with a ## subheading that says what the part says.
+- Don't write the chapter's title or number. Start with the first paragraph.
 
-Format the output as clean, ready-to-edit prose with proper paragraph breaks.
+Before you answer, check each sentence against the interview answers and take out anything the author didn't say.
 """
 
-    def _generate_improvement_suggestions(self, draft_content: str) -> List[str]:
+    def _generate_improvement_suggestions(self, draft_content: str, target_length: int) -> List[str]:
         """Generate suggestions for improving the draft."""
         suggestions = []
 
@@ -186,8 +213,14 @@ Format the output as clean, ready-to-edit prose with proper paragraph breaks.
         sentence_count = len([s for s in draft_content.split('.') if s.strip()])
         avg_sentence_length = word_count / max(sentence_count, 1)
 
-        if word_count < 500:
-            suggestions.append("Consider expanding the content with more examples and details")
+        if "[Add:" in draft_content:
+            suggestions.append("Fill in the gaps marked [Add: …], or delete them")
+
+        if word_count < target_length / 2:
+            suggestions.append(
+                "This draft is short because it keeps to what you told it. "
+                "Answer more questions, or add your own stories and details, for a fuller chapter"
+            )
         elif word_count > 3000:
             suggestions.append("Consider breaking this into multiple chapters or sections")
 
@@ -195,11 +228,5 @@ Format the output as clean, ready-to-edit prose with proper paragraph breaks.
             suggestions.append("Some sentences may be too long - consider breaking them up for clarity")
         elif avg_sentence_length < 10:
             suggestions.append("Sentences seem short - consider combining some for better flow")
-
-        if draft_content.count('\n\n') < 3:
-            suggestions.append("Add more paragraph breaks to improve readability")
-
-        if not any(word in draft_content.lower() for word in ['example', 'for instance', 'such as']):
-            suggestions.append("Consider adding specific examples to illustrate key points")
 
         return suggestions

@@ -184,7 +184,7 @@ describe('DraftGenerationButton', () => {
       expect(screen.getByLabelText(/writing style/i)).toBeInTheDocument();
     });
 
-    it('shows target word count options', async () => {
+    it('shows maximum length options', async () => {
       render(
         <DraftGenerationButton
           bookId={mockBookId}
@@ -198,7 +198,7 @@ describe('DraftGenerationButton', () => {
       const button = screen.getByRole('button', { name: /generate draft from answers/i });
       await userEvent.click(button);
 
-      expect(screen.getByText(/target word count/i)).toBeInTheDocument();
+      expect(screen.getByText(/maximum length/i)).toBeInTheDocument();
     });
   });
 
