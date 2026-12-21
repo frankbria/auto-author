@@ -1,4 +1,3 @@
-from collections import Counter
 from typing import List, Optional, Dict, Any
 import logging
 from datetime import datetime, timezone
@@ -21,7 +20,8 @@ from app.services.ai_errors import AIServiceError
 from app.services.ai_service import AIService
 from app.utils.validators import validate_text_safety
 from app.core.config import settings
-from app.services.question_templates import FALLBACK_HELP, FOCUS_HINTS, fallback_templates
+from app.services.question_prompt import MAX_ASKED_QUESTIONS, interview_prompt
+from app.services.question_templates import stock_questions
 from app.db.database import (
     create_questions_batch,
     get_questions_for_chapter as db_get_questions_for_chapter,
@@ -31,6 +31,7 @@ from app.db.database import (
     save_question_rating as db_save_question_rating,
     get_ratings_for_chapter as db_get_ratings_for_chapter,
     get_chapter_question_progress as db_get_chapter_question_progress,
+    get_recent_question_texts as db_get_recent_question_texts,
     delete_questions_for_chapter,
     count_questions_without_responses,
     replace_question_in_place,
@@ -59,7 +60,7 @@ class QuestionGenerationService:
         book_id: str,
         chapter_id: str
     ) -> Dict[str, Any]:
-        """Load the chapter title/content and book metadata used to build prompts.
+        """Load the chapter title/content and what the author has said about the book.
 
         Raises ValueError if the book does not exist.
         """
@@ -70,19 +71,13 @@ class QuestionGenerationService:
         chapter_title = "Chapter"
         chapter_content = ""
 
-        def find_chapter(chapters):
-            for ch in chapters:
-                if ch.get("id") == chapter_id:
-                    return ch
-                if ch.get("subchapters"):
-                    found = find_chapter(ch["subchapters"])
-                    if found:
-                        return found
-            return None
+        def every_chapter(chapters):
+            for ch in chapters or []:
+                yield ch
+                yield from every_chapter(ch.get("subchapters"))
 
-        toc = book.get("table_of_contents", {})
-        chapters = toc.get("chapters", [])
-        chapter = find_chapter(chapters)
+        chapters = list(every_chapter((book.get("table_of_contents") or {}).get("chapters")))
+        chapter = next((ch for ch in chapters if ch.get("id") == chapter_id), None)
 
         if chapter:
             # A stored title or content can be null or not a string: no write path checks them.
@@ -94,19 +89,20 @@ class QuestionGenerationService:
             "chapter_content": chapter_content,
             "book_metadata": {
                 "title": book.get("title", ""),
-                "genre": book.get("genre", ""),
-                # The prompt builder reads "audience"; expose both keys so audience
-                # guidance is actually applied (previously dropped via a key mismatch).
                 "audience": book.get("target_audience", ""),
-                "target_audience": book.get("target_audience", ""),
+                "summary": book.get("summary", ""),
+                "chapter_description": (chapter or {}).get("description", ""),
+                "outline_answers": (book.get("question_responses") or {}).get("responses"),
+                "other_chapters": [str(ch["title"]) for ch in chapters if ch is not chapter and ch.get("title")],
             },
+            "asked_elsewhere": await db_get_recent_question_texts(book_id, chapter_id, MAX_ASKED_QUESTIONS),
         }
 
     async def generate_questions_for_chapter(
         self,
         book_id: str,
         chapter_id: str,
-        count: int = 10,
+        count: int = 6,
         difficulty: Optional[str] = None,
         focus: Optional[List[str]] = None,
         user_id: str = None,
@@ -120,7 +116,7 @@ class QuestionGenerationService:
         Args:
             book_id: The ID of the book
             chapter_id: The ID of the chapter
-            count: Number of questions to generate (default: 10)
+            count: Number of questions to generate (default: 6)
             difficulty: Optional difficulty level for questions
             focus: Optional list of question types to focus on
             user_id: User ID for storing questions
@@ -173,7 +169,7 @@ class QuestionGenerationService:
                 count=count,
                 difficulty=difficulty_enum,
                 focus_types=focus_types,
-                previous_questions=previous_questions,
+                previous_questions=(previous_questions or []) + context["asked_elsewhere"],
                 feedback_guidance=feedback_guidance
             )
 
@@ -356,7 +352,7 @@ class QuestionGenerationService:
         self,
         book_id: str,
         chapter_id: str,
-        count: int = 10,
+        count: int = 6,
         difficulty: Optional[str] = None,
         focus: Optional[List[str]] = None,
         user_id: str = None,
@@ -488,7 +484,7 @@ class QuestionGenerationService:
             count=1,
             difficulty=difficulty_enum,
             focus_types=focus_types or None,
-            previous_questions=regen_context["previous_questions"],
+            previous_questions=regen_context["previous_questions"] + context["asked_elsewhere"],
             feedback_guidance=regen_context["feedback_guidance"],
         )
         if not candidates:
@@ -531,7 +527,7 @@ class QuestionGenerationService:
         chapter_title: str,
         chapter_content: str,
         book_metadata: Dict[str, Any],
-        count: int = 10,
+        count: int = 6,
         difficulty: Optional[QuestionDifficulty] = None,
         focus_types: Optional[List[QuestionType]] = None,
         previous_questions: Optional[List[str]] = None,
@@ -546,7 +542,7 @@ class QuestionGenerationService:
             chapter_title: The title of the chapter
             chapter_content: The content of the chapter (if available)
             book_metadata: Metadata about the book (genre, audience, etc.)
-            count: Number of questions to generate (default: 10)
+            count: Number of questions to generate (default: 6)
             difficulty: Optional difficulty level for questions
             focus_types: Optional list of question types to focus on
 
@@ -562,15 +558,9 @@ class QuestionGenerationService:
         count = max(1, min(count, 20))
 
         # Prepare question generation prompt
-        prompt = self._build_question_generation_prompt(
-            chapter_title=chapter_title,
-            chapter_content=chapter_content,
-            book_metadata=book_metadata,
-            count=count,
-            difficulty=difficulty,
-            focus_types=focus_types,
-            previous_questions=previous_questions,
-            feedback_guidance=feedback_guidance
+        prompt = interview_prompt(
+            chapter_title, chapter_content, book_metadata, count,
+            focus_types=focus_types, asked=previous_questions, feedback=feedback_guidance,
         )
 
         # Generate questions using AI service
@@ -583,9 +573,9 @@ class QuestionGenerationService:
                 book_id=book_id,
                 chapter_id=chapter_id,
                 count=count,
-                chapter_title=chapter_title,
                 requested_difficulty=difficulty,
-                requested_focus_types=focus_types
+                requested_focus_types=focus_types,
+                asked=previous_questions
             )
 
             return questions
@@ -601,126 +591,11 @@ class QuestionGenerationService:
             return self._generate_fallback_questions(
                 book_id=book_id,
                 chapter_id=chapter_id,
-                chapter_title=chapter_title,
                 count=count,
                 difficulty=difficulty,
-                focus_types=focus_types
+                focus_types=focus_types,
+                asked=previous_questions
             )
-
-    def _build_question_generation_prompt(
-        self,
-        chapter_title: str,
-        chapter_content: str,
-        book_metadata: Dict[str, Any],
-        count: int,
-        difficulty: Optional[QuestionDifficulty] = None,
-        focus_types: Optional[List[QuestionType]] = None,
-        previous_questions: Optional[List[str]] = None,
-        feedback_guidance: Optional[str] = None
-    ) -> str:
-        """Build the prompt for generating questions."""
-
-        # Extract relevant metadata
-        genre = book_metadata.get("genre", "")
-        audience = book_metadata.get("audience", "")
-        book_title = book_metadata.get("title", "")
-
-        # Create base prompt
-        prompt = f"""
-        Generate {count} thoughtful interview-style questions about the chapter titled "{chapter_title}"
-        from the book "{book_title}".
-
-        These questions should help the author develop their chapter content by exploring key aspects that readers
-        would want to understand. The questions should be diverse and cover important elements that would make
-        the chapter compelling and complete.
-
-        The book is non-fiction. Ask about what the chapter says, who it is for, the order of its ideas and the
-        evidence for them.
-        """
-
-        # Add content context if available
-        if chapter_content:
-            # Truncate content if too long
-            content_excerpt = chapter_content[:5000] + "..." if len(chapter_content) > 5000 else chapter_content
-            prompt += f"""
-            The current chapter content is:
-            ---
-            {content_excerpt}
-            ---
-
-            Based on this content, generate questions that will help the author expand and improve the chapter.
-            """
-        else:
-            prompt += """
-            The chapter does not have any content yet. Generate questions that will help the author create initial
-            content for this chapter based on the title.
-            """
-
-        # Add genre and audience context
-        if genre or audience:
-            prompt += "\n\nAdditional context:"
-            if genre:
-                prompt += f"\n- This is a {genre} book."
-            if audience:
-                prompt += f"\n- The target audience is {audience}."
-
-        # Add difficulty guidance
-        if difficulty:
-            difficulty_guidance = {
-                QuestionDifficulty.EASY: "straightforward and focused on basic elements",
-                QuestionDifficulty.MEDIUM: "moderately challenging and requiring thoughtful consideration",
-                QuestionDifficulty.HARD: "challenging and requiring deep analysis or creative thinking"
-            }
-            prompt += f"\n\nMake the questions {difficulty_guidance.get(difficulty, '')}."
-
-        # Add focus type guidance
-        if focus_types and len(focus_types) > 0:
-            focus_descriptions = []
-            for focus in focus_types:
-                # The type names are from fiction and are kept as stored values; what
-                # each asks of a non-fiction chapter is in FOCUS_HINTS (#835).
-                if focus in FOCUS_HINTS:
-                    focus_descriptions.append(FOCUS_HINTS[focus])
-
-            if focus_descriptions:
-                focus_text = ", ".join(focus_descriptions)
-                prompt += f"\n\nFocus the questions primarily on {focus_text}."
-
-        # Avoid regenerating duplicates of prior questions
-        if previous_questions:
-            prior = "\n".join(f"- {q}" for q in previous_questions if q)
-            if prior:
-                prompt += (
-                    "\n\nThe author has already seen the questions below. Generate "
-                    "meaningfully different questions and do NOT repeat or lightly "
-                    "reword any of them:\n"
-                    f"{prior}"
-                )
-
-        # Incorporate guidance derived from the author's prior ratings/feedback
-        if feedback_guidance:
-            prompt += f"\n\n{feedback_guidance}"
-
-        # Add question structure guidance
-        prompt += """
-
-        Format each question as a JSON object with the following structure:
-        {
-            "question_text": "The actual question to ask the author",
-            "question_type": "character|plot|setting|theme|research",
-            "difficulty": "easy|medium|hard",
-            "help_text": "Optional guidance to help the author answer the question",
-            "examples": ["Optional example 1", "Optional example 2"]
-        }
-
-        The question types, for a non-fiction chapter: character is the people in it and its reader, plot is its
-        structure and argument, setting is context and background, theme is its message, research is evidence
-        and sources.
-
-        Return the questions as a JSON array of these objects.
-        """
-
-        return prompt
 
     def _process_generated_questions(
         self,
@@ -728,9 +603,9 @@ class QuestionGenerationService:
         book_id: str,
         chapter_id: str,
         count: int,
-        chapter_title: str = "Chapter",
         requested_difficulty: Optional[QuestionDifficulty] = None,
-        requested_focus_types: Optional[List[QuestionType]] = None
+        requested_focus_types: Optional[List[QuestionType]] = None,
+        asked: Optional[List[str]] = None
     ) -> List[QuestionCreate]:
         """Process and validate the raw questions from the AI service."""
 
@@ -741,10 +616,10 @@ class QuestionGenerationService:
             return self._generate_fallback_questions(
                 book_id=book_id,
                 chapter_id=chapter_id,
-                chapter_title=chapter_title,
                 count=count,
                 difficulty=requested_difficulty,
-                focus_types=requested_focus_types
+                focus_types=requested_focus_types,
+                asked=asked
             )
 
         # Process each question
@@ -790,22 +665,7 @@ class QuestionGenerationService:
                     # Use requested difficulty or default to medium
                     difficulty = requested_difficulty or QuestionDifficulty.MEDIUM
 
-                # Process help text and examples
-                # `or ""`: the model writes null for "none", and .get's default is only
-                # for a missing key. It raised, and the question was dropped (#835).
-                help_text = (q.get("help_text") or "").strip()
-                examples = q.get("examples", [])
-                if isinstance(examples, list):
-                    examples = [ex for ex in examples if isinstance(ex, str)]
-                else:
-                    examples = []
-
-                # Create metadata
-                metadata = QuestionMetadata(
-                    suggested_response_length=self._get_suggested_length(difficulty),
-                    help_text=help_text if help_text else None,
-                    examples=examples if examples else None
-                )
+                metadata = QuestionMetadata(suggested_response_length=self._get_suggested_length(difficulty))
 
                 # Create question
                 question = QuestionCreate(
@@ -830,10 +690,10 @@ class QuestionGenerationService:
             fallback_questions = self._generate_fallback_questions(
                 book_id=book_id,
                 chapter_id=chapter_id,
-                chapter_title=chapter_title,
                 count=max(3, count - len(processed_questions)),
                 difficulty=requested_difficulty,
-                focus_types=requested_focus_types
+                focus_types=requested_focus_types,
+                asked=asked
             )
             processed_questions.extend(fallback_questions)
 
@@ -849,10 +709,10 @@ class QuestionGenerationService:
         self,
         book_id: str,
         chapter_id: str,
-        chapter_title: str,
         count: int = 5,
         difficulty: Optional[QuestionDifficulty] = None,
-        focus_types: Optional[List[QuestionType]] = None
+        focus_types: Optional[List[QuestionType]] = None,
+        asked: Optional[List[str]] = None
     ) -> List[QuestionCreate]:
         """Generate tagged template questions when the AI responded but produced
         no usable output, or a non-AI unexpected error occurred. Genuine
@@ -864,54 +724,22 @@ class QuestionGenerationService:
         if not difficulty:
             difficulty = QuestionDifficulty.MEDIUM
 
-        # Default focus types to use all types
-        if not focus_types or len(focus_types) == 0:
-            focus_types = [t for t in QuestionType]
-
-        templates = fallback_templates(chapter_title)
-        helper_metadata = FALLBACK_HELP
-
-        # Generate questions
-        questions = []
-        used: Counter = Counter()
-        for i in range(count):
-            # Select question type from focus types (cycling through them)
-            question_type = focus_types[i % len(focus_types)]
-
-            # Select question template
-            # The nth time a type comes round it takes its nth template, counted
-            # for that type: the focus list can name a type twice. `i % 5` picked
-            # the same one every time when all five types were in play, so ten
-            # questions were five questions twice (#835).
-            templates_for_type = templates[question_type]
-            template_idx = used[question_type] % len(templates_for_type)
-            used[question_type] += 1
-            question_text = templates_for_type[template_idx]
-
-            # Get helper metadata
-            helper_data = helper_metadata[question_type]
-            metadata = QuestionMetadata(
-                suggested_response_length=self._get_suggested_length(difficulty),
-                help_text=helper_data.get("help_text"),
-                examples=helper_data.get("examples")
-            )
-
-            # Create question, tagged so it can't masquerade as AI output (#182)
-            question = QuestionCreate(
+        # Tagged, so a stock question can't masquerade as AI output (#182). There
+        # are 15, so a longer request gets 15 rather than the same one twice.
+        return [
+            QuestionCreate(
                 book_id=book_id,
                 chapter_id=chapter_id,
-                question_text=question_text,
+                question_text=text,
                 question_type=question_type,
                 difficulty=difficulty,
                 category="development",
-                order=i + 1,
-                metadata=metadata,
+                order=position,
+                metadata=QuestionMetadata(suggested_response_length=self._get_suggested_length(difficulty)),
                 is_fallback=True
             )
-
-            questions.append(question)
-
-        return questions
+            for position, (question_type, text) in enumerate(stock_questions(focus_types or [], asked or [])[:count], 1)
+        ]
 
     def _get_suggested_length(self, difficulty: QuestionDifficulty) -> str:
         """Get suggested response length based on difficulty."""

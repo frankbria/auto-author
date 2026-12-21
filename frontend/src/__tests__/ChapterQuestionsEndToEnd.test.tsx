@@ -293,16 +293,8 @@ describe('Chapter Questions End-to-End Tests', () => {
       const optionsButton = screen.getByRole('button', { name: 'Show Advanced Options' });
       await testUser.click(optionsButton);
 
-      // Set custom options
-      // Find difficulty select if it exists
-      const difficultySelect = screen.queryByLabelText('Question Difficulty') ||
-                              screen.queryByRole('combobox', { name: /difficulty/i });
-      if (difficultySelect) {
-        fireEvent.change(difficultySelect, { target: { value: 'hard' } });
-      }
-
       // Find count input - a Radix slider (role="slider"); drive it via keyboard.
-      // Home key sets the value to the slider minimum (5).
+      // Home key sets the value to the slider minimum (3).
       const countInput = screen.queryByRole('slider', { name: /Number of questions/i }) ||
                         screen.queryByRole('slider');
       if (countInput) {
@@ -326,7 +318,7 @@ describe('Chapter Questions End-to-End Tests', () => {
           'test-book-id',
           'test-chapter-id',
           expect.objectContaining({
-            count: 5
+            count: 3
           })
         );
       }, { timeout: 10000 });

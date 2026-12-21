@@ -2,7 +2,7 @@
  * Tests for QuestionNavigation component.
  * Covers: rendering, Previous/Next buttons, toggle dropdown,
  * getQuestionTitle (short/long text, status indicators), jump-to-question,
- * Skip and Finish-and-restart secondary actions.
+ * Skip and Back-to-question-1 secondary actions.
  */
 
 import React from 'react';
@@ -89,9 +89,9 @@ describe('QuestionNavigation - rendering', () => {
     expect(screen.getByText('Skip this question')).toBeInTheDocument();
   });
 
-  it('shows "Finish and restart" when at last question', () => {
+  it('shows "Back to question 1" when at last question', () => {
     render(<QuestionNavigation {...defaultProps} currentIndex={1} totalQuestions={2} />);
-    expect(screen.getByText('Finish and restart')).toBeInTheDocument();
+    expect(screen.getByText('Back to question 1')).toBeInTheDocument();
   });
 });
 
@@ -268,7 +268,7 @@ describe('QuestionNavigation - dropdown and getQuestionTitle', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Skip and Finish-and-restart secondary actions
+// Skip and Back-to-question-1 secondary actions
 // ---------------------------------------------------------------------------
 
 describe('QuestionNavigation - secondary action button', () => {
@@ -289,7 +289,7 @@ describe('QuestionNavigation - secondary action button', () => {
     expect(onNext).toHaveBeenCalledTimes(1);
   });
 
-  it('"Finish and restart" calls onGoToQuestion(0) at last question', () => {
+  it('"Back to question 1" calls onGoToQuestion(0) at last question', () => {
     const onGoToQuestion = jest.fn();
     render(
       <QuestionNavigation
@@ -300,7 +300,7 @@ describe('QuestionNavigation - secondary action button', () => {
         questions={threeQuestions}
       />
     );
-    fireEvent.click(screen.getByText('Finish and restart').closest('button')!);
+    fireEvent.click(screen.getByText('Back to question 1').closest('button')!);
     expect(onGoToQuestion).toHaveBeenCalledWith(0);
   });
 });

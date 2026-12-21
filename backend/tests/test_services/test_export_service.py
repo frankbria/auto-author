@@ -899,12 +899,8 @@ def test_shutting_the_pool_down_leaves_a_working_one_behind():
     import app.services.export_service as es
 
     original = es.export_executor
-    try:
-        es.shutdown_export_executor()
-        assert es.export_executor is not original
-        assert es.export_executor.submit(int, "7").result() == 7
-        with pytest.raises(RuntimeError):
-            original.submit(int, "7")
-    finally:
-        es.export_executor.shutdown()
-        es.export_executor = original
+    es.shutdown_export_executor()  # The one it leaves behind serves the tests after this one.
+    assert es.export_executor is not original
+    assert es.export_executor.submit(int, "7").result() == 7
+    with pytest.raises(RuntimeError):
+        original.submit(int, "7")

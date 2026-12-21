@@ -1,7 +1,7 @@
 /**
  * Tests for QuestionGenerator component.
  * Covers: rendering, handleGenerate, toggleQuestionType (add/remove),
- * setShowAdvancedOptions toggle, setDifficulty (radio), setQuestionCount (slider),
+ * setShowAdvancedOptions toggle, setQuestionCount (slider),
  * handleGenerate with focus types, error display, and button states.
  */
 
@@ -9,7 +9,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import QuestionGenerator from '../QuestionGenerator';
-import { QuestionDifficulty, QuestionType } from '@/types/chapter-questions';
+import { QuestionType } from '@/types/chapter-questions';
 
 // ---------------------------------------------------------------------------
 // Mocks for complex Radix UI components
@@ -59,35 +59,6 @@ jest.mock('@/components/ui/checkbox', () => {
   return { Checkbox };
 });
 
-// Mock RadioGroup to use native radio inputs for simpler onValueChange testing
-jest.mock('@/components/ui/radio-group', () => {
-  const React = require('react');
-  const RadioGroupContext = React.createContext<any>(null);
-
-  const RadioGroup = ({ onValueChange, children, value }: any) => (
-    <RadioGroupContext.Provider value={{ onValueChange }}>
-      <div role="radiogroup">{children}</div>
-    </RadioGroupContext.Provider>
-  );
-
-  const RadioGroupItem = ({ value, id }: any) => {
-    const ctx = React.useContext(RadioGroupContext);
-    return (
-      <input
-        type="radio"
-        value={value}
-        id={id}
-        data-testid={`radio-${value || 'any'}`}
-        // Use onClick so fireEvent.click triggers onValueChange
-        onClick={() => ctx?.onValueChange?.(value)}
-        onChange={() => {}} // silence React controlled-input warning
-      />
-    );
-  };
-
-  return { RadioGroup, RadioGroupItem };
-});
-
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
@@ -127,12 +98,13 @@ describe('QuestionGenerator - rendering', () => {
 
   it('renders the slider', () => {
     render(<QuestionGenerator {...defaultProps} />);
-    expect(screen.getByTestId('question-count-slider')).toBeInTheDocument();
+    const slider = screen.getByTestId('question-count-slider');
+    expect([slider.getAttribute('min'), slider.getAttribute('max')]).toEqual(['3', '12']);
   });
 
   it('does not render advanced options by default', () => {
     render(<QuestionGenerator {...defaultProps} />);
-    expect(screen.queryByText('Question Difficulty')).not.toBeInTheDocument();
+    expect(screen.queryByText('Question Focus (optional)')).not.toBeInTheDocument();
   });
 
   it('renders error message when error prop is set', () => {
@@ -182,8 +154,8 @@ describe('QuestionGenerator - handleGenerate', () => {
     await waitFor(() => {
       expect(onGenerate).toHaveBeenCalledTimes(1);
     });
-    // Default count is 10, no difficulty, no focus
-    expect(onGenerate).toHaveBeenCalledWith(10, undefined, undefined);
+    // Six by default (#1453), no focus
+    expect(onGenerate).toHaveBeenCalledWith(6, undefined);
   });
 
   it('passes selected focus types to onGenerate when some are checked', async () => {
@@ -203,11 +175,7 @@ describe('QuestionGenerator - handleGenerate', () => {
     );
 
     await waitFor(() => {
-      expect(onGenerate).toHaveBeenCalledWith(
-        10,
-        undefined,
-        [QuestionType.CHARACTER]
-      );
+      expect(onGenerate).toHaveBeenCalledWith(6, [QuestionType.CHARACTER]);
     });
   });
 
@@ -220,7 +188,7 @@ describe('QuestionGenerator - handleGenerate', () => {
     );
 
     await waitFor(() => {
-      expect(onGenerate).toHaveBeenCalledWith(10, undefined, undefined);
+      expect(onGenerate).toHaveBeenCalledWith(6, undefined);
     });
   });
 });
@@ -239,7 +207,7 @@ describe('QuestionGenerator - toggleQuestionType', () => {
     // Reveal advanced options
     fireEvent.click(screen.getByText(/Show Advanced Options/i));
 
-    const plotCheckbox = screen.getByRole('checkbox', { name: /Structure/i });
+    const plotCheckbox = screen.getByRole('checkbox', { name: /How you do it/i });
     fireEvent.click(plotCheckbox);
 
     fireEvent.click(
@@ -247,7 +215,7 @@ describe('QuestionGenerator - toggleQuestionType', () => {
     );
 
     await waitFor(() => {
-      expect(onGenerate).toHaveBeenCalledWith(10, undefined, [QuestionType.PLOT]);
+      expect(onGenerate).toHaveBeenCalledWith(6, [QuestionType.PLOT]);
     });
   });
 
@@ -257,7 +225,7 @@ describe('QuestionGenerator - toggleQuestionType', () => {
 
     fireEvent.click(screen.getByText(/Show Advanced Options/i));
 
-    const plotCheckbox = screen.getByRole('checkbox', { name: /Structure/i });
+    const plotCheckbox = screen.getByRole('checkbox', { name: /How you do it/i });
 
     // Check then uncheck
     fireEvent.click(plotCheckbox); // adds PLOT
@@ -269,7 +237,7 @@ describe('QuestionGenerator - toggleQuestionType', () => {
 
     // focus types is empty → undefined is passed
     await waitFor(() => {
-      expect(onGenerate).toHaveBeenCalledWith(10, undefined, undefined);
+      expect(onGenerate).toHaveBeenCalledWith(6, undefined);
     });
   });
 
@@ -280,14 +248,14 @@ describe('QuestionGenerator - toggleQuestionType', () => {
     fireEvent.click(screen.getByText(/Show Advanced Options/i));
 
     fireEvent.click(screen.getByRole('checkbox', { name: /People/i }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Message/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Your opinion/i }));
 
     fireEvent.click(
       screen.getByRole('button', { name: /Generate Interview Questions/i })
     );
 
     await waitFor(() => {
-      const [, , focus] = onGenerate.mock.calls[0];
+      const [, focus] = onGenerate.mock.calls[0];
       expect(focus).toContain(QuestionType.CHARACTER);
       expect(focus).toContain(QuestionType.THEME);
     });
@@ -301,12 +269,12 @@ describe('QuestionGenerator - toggleQuestionType', () => {
 describe('QuestionGenerator - advanced options toggle', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('clicking "Show Advanced Options" reveals difficulty and focus sections', () => {
+  it('clicking "Show Advanced Options" reveals the focus choice, and no difficulty (#1453)', () => {
     render(<QuestionGenerator {...defaultProps} />);
 
     fireEvent.click(screen.getByText(/Show Advanced Options/i));
 
-    expect(screen.getByText('Question Difficulty')).toBeInTheDocument();
+    expect(screen.queryByText(/difficulty/i)).not.toBeInTheDocument();
     expect(screen.getByText('Question Focus (optional)')).toBeInTheDocument();
   });
 
@@ -314,70 +282,10 @@ describe('QuestionGenerator - advanced options toggle', () => {
     render(<QuestionGenerator {...defaultProps} />);
 
     fireEvent.click(screen.getByText(/Show Advanced Options/i));
-    expect(screen.getByText('Question Difficulty')).toBeInTheDocument();
+    expect(screen.getByText('Question Focus (optional)')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText(/Hide Advanced Options/i));
-    expect(screen.queryByText('Question Difficulty')).not.toBeInTheDocument();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// setDifficulty via RadioGroup
-// ---------------------------------------------------------------------------
-
-describe('QuestionGenerator - setDifficulty', () => {
-  beforeEach(() => jest.clearAllMocks());
-
-  it('selecting Easy difficulty passes it to onGenerate', async () => {
-    const onGenerate = jest.fn().mockResolvedValue(undefined);
-    render(<QuestionGenerator {...defaultProps} onGenerate={onGenerate} />);
-
-    fireEvent.click(screen.getByText(/Show Advanced Options/i));
-
-    // fireEvent.click triggers the onClick → onValueChange('easy')
-    fireEvent.click(screen.getByTestId('radio-easy'));
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Generate Interview Questions/i })
-    );
-
-    await waitFor(() => {
-      expect(onGenerate).toHaveBeenCalledWith(10, QuestionDifficulty.EASY, undefined);
-    });
-  });
-
-  it('selecting Medium difficulty passes it to onGenerate', async () => {
-    const onGenerate = jest.fn().mockResolvedValue(undefined);
-    render(<QuestionGenerator {...defaultProps} onGenerate={onGenerate} />);
-
-    fireEvent.click(screen.getByText(/Show Advanced Options/i));
-
-    fireEvent.click(screen.getByTestId('radio-medium'));
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Generate Interview Questions/i })
-    );
-
-    await waitFor(() => {
-      expect(onGenerate).toHaveBeenCalledWith(10, QuestionDifficulty.MEDIUM, undefined);
-    });
-  });
-
-  it('selecting Hard difficulty passes it to onGenerate', async () => {
-    const onGenerate = jest.fn().mockResolvedValue(undefined);
-    render(<QuestionGenerator {...defaultProps} onGenerate={onGenerate} />);
-
-    fireEvent.click(screen.getByText(/Show Advanced Options/i));
-
-    fireEvent.click(screen.getByTestId('radio-hard'));
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Generate Interview Questions/i })
-    );
-
-    await waitFor(() => {
-      expect(onGenerate).toHaveBeenCalledWith(10, QuestionDifficulty.HARD, undefined);
-    });
+    expect(screen.queryByText('Question Focus (optional)')).not.toBeInTheDocument();
   });
 });
 
@@ -392,9 +300,9 @@ describe('QuestionGenerator - setQuestionCount', () => {
     render(<QuestionGenerator {...defaultProps} />);
 
     const slider = screen.getByTestId('question-count-slider');
-    fireEvent.change(slider, { target: { value: '15' } });
+    fireEvent.change(slider, { target: { value: '12' } });
 
-    expect(screen.getByText('Number of questions: 15')).toBeInTheDocument();
+    expect(screen.getByText('Number of questions: 12')).toBeInTheDocument();
   });
 
   it('passes updated count to onGenerate after slider change', async () => {
@@ -409,7 +317,7 @@ describe('QuestionGenerator - setQuestionCount', () => {
     );
 
     await waitFor(() => {
-      expect(onGenerate).toHaveBeenCalledWith(5, undefined, undefined);
+      expect(onGenerate).toHaveBeenCalledWith(5, undefined);
     });
   });
 });

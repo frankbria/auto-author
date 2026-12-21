@@ -64,6 +64,8 @@ const defaultProps = {
   bookId: 'book-1',
   chapterId: 'chapter-1',
   question: makeQuestion(),
+  questionNumber: 2,
+  totalQuestions: 6,
   onResponseSaved: jest.fn(),
   onRegenerateQuestion: jest.fn(),
 };
@@ -100,54 +102,19 @@ describe('QuestionDisplay - basic rendering', () => {
     expect(screen.getByText('What motivates your main character?')).toBeInTheDocument();
   });
 
-  it('renders the question type in the heading', () => {
+  it('says which question it is, not its type or how hard it is (#1453)', () => {
     render(<QuestionDisplay {...defaultProps} />);
-    expect(screen.getByText(/character Question/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Question 2 of 6' })).toBeInTheDocument();
+    expect(screen.queryByText(/character question|easy|medium|hard/i)).not.toBeInTheDocument();
   });
 
-  it('renders the difficulty text', () => {
+  it('gives every question the same hint, and hides the ones stored with older questions', () => {
     render(<QuestionDisplay {...defaultProps} />);
-    expect(screen.getByText('Medium')).toBeInTheDocument();
-  });
-
-  it('renders help text when provided', () => {
-    render(<QuestionDisplay {...defaultProps} />);
-    expect(screen.getByText('Think about backstory and goals')).toBeInTheDocument();
-  });
-
-  it('renders examples list when provided', () => {
-    render(<QuestionDisplay {...defaultProps} />);
-    expect(screen.getByText('Examples:')).toBeInTheDocument();
-    expect(screen.getByText('Fear of failure')).toBeInTheDocument();
-    expect(screen.getByText('Desire for recognition')).toBeInTheDocument();
-  });
-
-  it('renders suggested response length', () => {
-    render(<QuestionDisplay {...defaultProps} />);
-    expect(screen.getByText(/Suggested length: 100-200 words/)).toBeInTheDocument();
-  });
-
-  it('renders fallback text when suggested_response_length is absent', () => {
-    const question = makeQuestion({ metadata: { suggested_response_length: '' } });
-    render(<QuestionDisplay {...defaultProps} question={question} />);
-    // getSuggestedLength returns '' which is falsy → 'No specific length requirement'
-    expect(screen.getByText(/No specific length requirement/)).toBeInTheDocument();
-  });
-
-  it('does not render help-text section when help_text is absent', () => {
-    const question = makeQuestion({
-      metadata: { suggested_response_length: '50 words' },
-    });
-    render(<QuestionDisplay {...defaultProps} question={question} />);
-    expect(screen.queryByText('Think about backstory and goals')).not.toBeInTheDocument();
-  });
-
-  it('does not render examples section when examples array is empty', () => {
-    const question = makeQuestion({
-      metadata: { suggested_response_length: '50 words', examples: [] },
-    });
-    render(<QuestionDisplay {...defaultProps} question={question} />);
-    expect(screen.queryByText('Examples:')).not.toBeInTheDocument();
+    expect(
+      screen.getByText('A few sentences is enough. Names, numbers and what people actually said help most. If a question doesn\'t fit, skip it.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(/^A few sentences is enough/);
+    expect(screen.queryByText(/backstory|Examples:|Fear of failure|Suggested length/)).not.toBeInTheDocument();
   });
 
   it('shows "Save Draft" and "Complete Response" buttons initially', () => {
@@ -173,70 +140,6 @@ describe('QuestionDisplay - basic rendering', () => {
   it('shows initial word count as 0', () => {
     render(<QuestionDisplay {...defaultProps} />);
     expect(screen.getByText('0 words')).toBeInTheDocument();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Question type icon variations (exercises getQuestionTypeIcon branches)
-// ---------------------------------------------------------------------------
-
-describe('QuestionDisplay - question type variations', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    setupDefaultMocks();
-  });
-
-  it('renders PLOT type question', () => {
-    const q = makeQuestion({ question_type: QuestionType.PLOT });
-    render(<QuestionDisplay {...defaultProps} question={q} />);
-    expect(screen.getByText(/plot Question/i)).toBeInTheDocument();
-  });
-
-  it('renders SETTING type question', () => {
-    const q = makeQuestion({ question_type: QuestionType.SETTING });
-    render(<QuestionDisplay {...defaultProps} question={q} />);
-    expect(screen.getByText(/setting Question/i)).toBeInTheDocument();
-  });
-
-  it('renders THEME type question', () => {
-    const q = makeQuestion({ question_type: QuestionType.THEME });
-    render(<QuestionDisplay {...defaultProps} question={q} />);
-    expect(screen.getByText(/theme Question/i)).toBeInTheDocument();
-  });
-
-  it('renders RESEARCH type question', () => {
-    const q = makeQuestion({ question_type: QuestionType.RESEARCH });
-    render(<QuestionDisplay {...defaultProps} question={q} />);
-    expect(screen.getByText(/research Question/i)).toBeInTheDocument();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Difficulty variations (exercises getDifficultyInfo branches)
-// ---------------------------------------------------------------------------
-
-describe('QuestionDisplay - difficulty variations', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    setupDefaultMocks();
-  });
-
-  it('renders EASY difficulty', () => {
-    const q = makeQuestion({ difficulty: QuestionDifficulty.EASY });
-    render(<QuestionDisplay {...defaultProps} question={q} />);
-    expect(screen.getByText('Easy')).toBeInTheDocument();
-  });
-
-  it('renders MEDIUM difficulty', () => {
-    const q = makeQuestion({ difficulty: QuestionDifficulty.MEDIUM });
-    render(<QuestionDisplay {...defaultProps} question={q} />);
-    expect(screen.getByText('Medium')).toBeInTheDocument();
-  });
-
-  it('renders HARD difficulty', () => {
-    const q = makeQuestion({ difficulty: QuestionDifficulty.HARD });
-    render(<QuestionDisplay {...defaultProps} question={q} />);
-    expect(screen.getByText('Hard')).toBeInTheDocument();
   });
 });
 
@@ -576,24 +479,6 @@ describe('QuestionDisplay - loading existing response', () => {
     await waitFor(() => {
       expect(screen.getByText('Save Draft')).toBeInTheDocument();
     });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Default difficulty case (branch coverage – getDifficultyInfo default)
-// ---------------------------------------------------------------------------
-
-describe('QuestionDisplay - default difficulty branch', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    setupDefaultMocks();
-  });
-
-  it('renders "Medium" for an unrecognised difficulty value (default case)', () => {
-    // Cast to QuestionDifficulty to bypass TypeScript enum – hits the `default:` branch
-    const q = makeQuestion({ difficulty: 'unknown_level' as QuestionDifficulty });
-    render(<QuestionDisplay {...defaultProps} question={q} />);
-    expect(screen.getByText('Medium')).toBeInTheDocument();
   });
 });
 

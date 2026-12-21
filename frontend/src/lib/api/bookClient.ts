@@ -1529,7 +1529,8 @@ export class BookClient {
     if (options.category) params.append('category', options.category);
     if (options.questionType) params.append('question_type', options.questionType);
     if (options.page) params.append('page', options.page.toString());
-    if (options.limit) params.append('limit', options.limit.toString());
+    // The API's most. Left out, it returns 10, and a chapter can have more.
+    params.append('limit', (options.limit ?? 50).toString());
 
     const response = await apiFetch(
       `${this.baseUrl}/books/${bookId}/chapters/${chapterId}/questions?${params}`,

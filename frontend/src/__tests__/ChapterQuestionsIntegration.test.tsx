@@ -115,7 +115,7 @@ describe('Chapter Questions Integration Tests', () => {
         fireEvent.click(generateButton);
       });
 
-      expect(onGenerate).toHaveBeenCalledWith(10, undefined, undefined);
+      expect(onGenerate).toHaveBeenCalledWith(6, undefined);
     });
 
     test('shows loading state during generation', () => {
@@ -152,7 +152,7 @@ describe('Chapter Questions Integration Tests', () => {
         fireEvent.click(generateButton);
       });
 
-      expect(onGenerate).toHaveBeenCalledWith(10, undefined, undefined);
+      expect(onGenerate).toHaveBeenCalledWith(6, undefined);
     });
   });
 
@@ -168,6 +168,8 @@ describe('Chapter Questions Integration Tests', () => {
       await act(async () => {
         render(
           <QuestionDisplay
+            questionNumber={1}
+            totalQuestions={2}
             bookId={mockBookId}
             chapterId={mockChapterId}
             question={question}
@@ -193,6 +195,8 @@ describe('Chapter Questions Integration Tests', () => {
       await act(async () => {
         render(
           <QuestionDisplay
+            questionNumber={1}
+            totalQuestions={2}
             bookId={mockBookId}
             chapterId={mockChapterId}
             question={question}
@@ -205,25 +209,6 @@ describe('Chapter Questions Integration Tests', () => {
       // Wait for component to load and then check for rating buttons
       await waitFor(() => {
         expect(screen.getByText(question.question_text)).toBeInTheDocument();
-      });
-    });
-
-    test('shows examples when available', () => {
-      const question = mockQuestions[0];
-
-      render(
-        <QuestionDisplay
-          question={question}
-          questionNumber={1}
-          totalQuestions={2}
-          onRatingChange={jest.fn()}
-        />
-      );
-
-      // Check examples are displayed
-      expect(screen.getByText('Examples:')).toBeInTheDocument();
-      question.metadata.examples?.forEach(example => {
-        expect(screen.getByText(example)).toBeInTheDocument();
       });
     });
   });

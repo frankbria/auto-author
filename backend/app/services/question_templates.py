@@ -1,9 +1,9 @@
-"""What the chapter interview asks about in a non-fiction book (#835).
+"""What the chapter interview asks about in a non-fiction book (#835, #1453).
 
 The question types are named for fiction (character, plot, setting) and are
-stored on every question, so the names stay. What each one asks about in a
-non-fiction chapter is here: the hint given to the model, the questions used
-when the model returns nothing usable, and the help shown with them.
+stored on every question, so the names stay. What each one asks about is here:
+the hint given to the model, and the questions used when the model returns
+nothing usable. ``questionFocus.ts`` has the same meanings in the author's words.
 """
 
 from typing import Dict, List
@@ -11,73 +11,49 @@ from typing import Dict, List
 from app.schemas.book import QuestionType
 
 FOCUS_HINTS = {
-    QuestionType.CHARACTER: "the people in the chapter: the reader it is for and those whose experience or work it draws on",
-    QuestionType.PLOT: "the chapter's structure: its main point and the order of its ideas and how it reaches its conclusion",
-    QuestionType.SETTING: "context: the situation the chapter applies to and the background a reader needs",
-    QuestionType.THEME: "the chapter's message: the idea a reader should take away and how it serves the book's argument",
-    QuestionType.RESEARCH: "evidence: the sources and facts and terms that need checking or explaining",
+    QuestionType.CHARACTER: "clients, colleagues and other people, and what happened with them",
+    QuestionType.PLOT: "what the author does, and in what order",
+    QuestionType.SETTING: "when this works, and when it doesn't",
+    QuestionType.THEME: "what the author thinks, and where they disagree with the usual advice",
+    QuestionType.RESEARCH: "what changed, and how the author knows",
+}
+
+# None names the chapter: its title often reads badly inside a sentence.
+STOCK_QUESTIONS: Dict[QuestionType, List[str]] = {
+    QuestionType.CHARACTER: [
+        "Think of one person this chapter reminds you of. What happened with them?",
+        "Who taught you the most about this, and what did they say or do?",
+        "Who found this hardest, and what did they struggle with?",
+    ],
+    QuestionType.PLOT: [
+        "When you do this yourself, what do you do first?",
+        "Which step do people skip, and what happens when they do?",
+        "What do you do when it isn't working?",
+    ],
+    QuestionType.SETTING: [
+        "When did you first need to know this?",
+        "When does your usual advice here not work?",
+        "How do you know it's time to do this?",
+    ],
+    QuestionType.THEME: [
+        "What do most people get wrong about this?",
+        "Which common advice on this do you disagree with?",
+        "What did you once believe about this that you no longer do?",
+    ],
+    QuestionType.RESEARCH: [
+        "Tell me about a time this worked. What changed?",
+        "Tell me about a time this went wrong. What did it cost?",
+        "How can you tell it has worked?",
+    ],
 }
 
 
-def fallback_templates(chapter_title: str) -> Dict[QuestionType, List[str]]:
-    return {
-        QuestionType.CHARACTER: [
-            "Who is this chapter written for, and what do they already know about its subject?",
-            "Whose experience, yours or someone else's, best shows why this chapter matters?",
-            "Who are the people a reader will meet in this chapter, and what does each one show?",
-            "What does the reader want, or worry about, when they arrive at this chapter?",
-            "Whose work or thinking does this chapter build on, and how should they be credited?",
-        ],
-        QuestionType.PLOT: [
-            f"What is the main point of {chapter_title}, in one or two sentences?",
-            "What are the steps a reader has to follow to get from the start of this chapter to its conclusion?",
-            "What question does this chapter open with, and how has it answered it by the end?",
-            "What is the hardest part of this chapter to explain, and where in the chapter should it come?",
-            "How does this chapter follow from the one before it and prepare for the one after?",
-        ],
-        QuestionType.SETTING: [
-            "In what situation would a reader use what this chapter teaches?",
-            "What background does a reader need before this chapter makes sense?",
-            "When and where did the events or findings in this chapter take place, and does that change how to read them?",
-            "What has changed in this field recently that a reader should know before reading this chapter?",
-            "What would a reader in a different industry or country need to have explained?",
-        ],
-        QuestionType.THEME: [
-            "What is the one idea a reader should still remember from this chapter a month later?",
-            "What common belief does this chapter challenge?",
-            "How does this chapter support the argument of the book as a whole?",
-            "What will a sceptical reader object to, and how do you answer them?",
-            "What should a reader do differently after reading this chapter?",
-        ],
-        QuestionType.RESEARCH: [
-            "What evidence supports the main claim of this chapter?",
-            "Which facts, figures or quotations in this chapter need a source?",
-            "What studies, books or experts should this chapter cite?",
-            "Which terms in this chapter need defining for a general reader?",
-            "What is still uncertain or disputed about this chapter's subject, and how will you say so?",
-        ],
-    }
-
-
-FALLBACK_HELP = {
-    QuestionType.CHARACTER: {
-        "help_text": "Think of one real reader, and of the people whose experience makes the point.",
-        "examples": ["A first-time manager who has just inherited a team of eight"],
-    },
-    QuestionType.PLOT: {
-        "help_text": "Set out the order of ideas: what comes first, what depends on it, and where the chapter ends.",
-        "examples": ["Start with the failed launch, explain its three causes, and end with the checklist"],
-    },
-    QuestionType.SETTING: {
-        "help_text": "Give the circumstances a reader needs: when, where and for whom this applies.",
-        "examples": ["This applies to companies of fewer than fifty people; larger ones have a different problem"],
-    },
-    QuestionType.THEME: {
-        "help_text": "Name the idea in a sentence a reader could repeat to someone else.",
-        "examples": ["Small changes repeated daily beat large ones attempted once"],
-    },
-    QuestionType.RESEARCH: {
-        "help_text": "List what has to be checked or sourced before a reader can rely on it.",
-        "examples": ["The 40% figure comes from a 2019 survey and needs its source and sample size"],
-    },
-}
+def stock_questions(focus: List[QuestionType], asked: List[str]) -> List[tuple]:
+    """Every stock question once, as (type, text): the chosen types first, then
+    the rest, with the ones already asked last."""
+    chosen = list(dict.fromkeys(focus or list(QuestionType)))
+    rest = [kind for kind in QuestionType if kind not in chosen]
+    ordered = [
+        (kind, STOCK_QUESTIONS[kind][nth]) for group in (chosen, rest) for nth in range(3) for kind in group
+    ]
+    return sorted(ordered, key=lambda question: question[1] in set(asked))
