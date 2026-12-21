@@ -387,7 +387,7 @@ class BulkStatusUpdate(BaseModel):
 class GenerateQuestionsRequest(BaseModel):
     """Request schema for generating questions for a chapter"""
 
-    count: Optional[int] = Field(10, ge=1, le=50)
+    count: Optional[int] = Field(6, ge=1, le=50)
     difficulty: Optional[QuestionDifficulty] = None
     focus: Optional[List[QuestionType]] = None
 

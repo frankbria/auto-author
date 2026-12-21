@@ -192,8 +192,7 @@ export default function QuestionContainer({
   // Fetch progress data
   // Generate new questions
   const handleGenerateQuestions = async (
-    count: number = 10,
-    difficulty?: QuestionDifficulty,
+    count: number = 6,
     focus?: QuestionType[]
   ) => {
     try {
@@ -203,7 +202,7 @@ export default function QuestionContainer({
       const response = await bookClient.generateChapterQuestions(
         bookId,
         chapterId,
-        { count, difficulty, focus }
+        { count, focus }
       );
 
       setQuestions(response.questions);
@@ -290,7 +289,7 @@ export default function QuestionContainer({
       const response = await bookClient.regenerateChapterQuestions(
         bookId,
         chapterId,
-        { count: questions.length || 10, ...options },
+        { count: questions.length || 6, ...options },
         preserveResponses
       );
 
@@ -369,7 +368,6 @@ export default function QuestionContainer({
     // If there's an error from loading, we should retry loading instead of generating
     const handleRetryOrGenerate = async (
       count?: number,
-      difficulty?: QuestionDifficulty,
       focus?: QuestionType[]
     ) => {
       if (error) {
@@ -377,7 +375,7 @@ export default function QuestionContainer({
         await fetchQuestions();
       } else {
         // Otherwise, generate new questions
-        await handleGenerateQuestions(count, difficulty, focus);
+        await handleGenerateQuestions(count, focus);
       }
     };
 
@@ -584,6 +582,8 @@ export default function QuestionContainer({
           bookId={bookId}
           chapterId={chapterId}
           question={currentQuestion}
+          questionNumber={currentQuestionIndex + 1}
+          totalQuestions={questions.length}
           onResponseSaved={handleResponseSaved}
           onRegenerateQuestion={needsPro ? undefined : () => handleRegenerateQuestion(currentQuestion.id)}
           isRegenerating={isGenerating}

@@ -11,4 +11,10 @@ describe('FOCUS_OPTIONS (#1051)', () => {
     expect(description.length).toBeGreaterThan(0);
     expect(`${label} ${description}`).not.toMatch(/character|plot|setting/i);
   });
+
+  it('asks about what the author did and thinks, not how the chapter is planned (#1453)', () => {
+    expect(FOCUS_OPTIONS.map((o) => o.label)).toEqual([
+      'People', 'How you do it', 'When it applies', 'Your opinion', 'Results',
+    ]);
+  });
 });

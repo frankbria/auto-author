@@ -78,7 +78,7 @@ async def test_a_user_whose_preferences_were_nulled_before_848_can_set_one_again
 
 async def test_a_null_genre_or_audience_never_reaches_a_prompt_as_none():
     from app.services.ai_service import AIService
-    from app.services.question_generation_service import QuestionGenerationService
+    from app.services.question_prompt import interview_prompt
 
     meta = {"title": "T", "genre": None, "target_audience": None, "audience": None}
     ai = AIService()
@@ -87,7 +87,7 @@ async def test_a_null_genre_or_audience_never_reaches_a_prompt_as_none():
         ai._build_questions_prompt("A summary.", meta, 3),
         ai._build_toc_generation_prompt("A summary.", [], meta),
         ai._build_draft_generation_prompt("One", "", [], meta, None, 500),
-        QuestionGenerationService(ai)._build_question_generation_prompt("One", "", meta, 3),
+        interview_prompt("One", "", meta, 3),
     ]
 
     assert [p for p in prompts if "None" in p] == []

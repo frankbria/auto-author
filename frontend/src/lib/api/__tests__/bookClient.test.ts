@@ -1291,6 +1291,14 @@ describe('BookClient core CRUD – success paths', () => {
     expect(result[0]).toMatchObject({ id: BOOK_ID, title: 'Book A' });
   });
 
+  it('asks for all of a chapter\'s questions, not the API\'s first 10 (#1453)', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce(okJson({ questions: [], total: 0, page: 1, pages: 1 }));
+
+    await bookClient.getChapterQuestions(BOOK_ID, 'ch1');
+
+    expect((global.fetch as jest.Mock).mock.calls[0][0]).toContain('limit=50');
+  });
+
   // #493 — the dashboard drives skip/limit to page through a large library.
   it('getUserBooks sends no query string when called with no paging options', async () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce(okJson([]));

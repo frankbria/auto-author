@@ -67,7 +67,7 @@ export interface QuestionProgressResponse {
 }
 
 export interface GenerateQuestionsRequest {
-  count?: number; // Default: 10
+  count?: number; // Default: 6
   difficulty?: QuestionDifficulty;
   focus?: QuestionType[];
 }

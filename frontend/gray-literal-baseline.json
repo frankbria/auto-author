@@ -105,12 +105,6 @@
       },
       "reason": "Pre-#331 auth screen, off the core authoring flow. Convert when auth is next themed."
     },
-    "src/components/chapters/questions/QuestionDisplay.tsx": {
-      "literals": {
-        "text-gray-500": 2
-      },
-      "reason": "Shared UI primitive used across themed and unthemed surfaces. Convert with its consumers."
-    },
     "src/components/chapters/questions/QuestionProgress.tsx": {
       "literals": {
         "bg-gray-300": 1,
