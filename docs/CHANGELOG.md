@@ -3,6 +3,7 @@
 Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep that file small. Newest entries first (some dates appear out of order — entries were appended as work landed).
 
 ### 2026-12-20
+- **A cancelled plan's end date matches Stripe's (#1457)**: Settings → Billing formatted it in the reader's time zone, so someone in Phoenix saw January 20 where Stripe said January 21. It is now formatted in UTC.
 - **Exports leave out the outline's chapter descriptions (#1454)**: PDF, Word, EPUB and Markdown printed each chapter's description under its heading, as if it were part of the book. The AI outline writes those as notes about the chapter. The outline page still shows them, and the book's own description stays at the front.
 - **Billing says when a cancelled Pro plan ends (#1449)**: after cancelling in Stripe's portal, Settings → Billing still said "You're on the Pro plan". It now says the plan is cancelled, until when Pro works, and that nothing more will be charged; while a failed payment is still being retried it says Stripe may try it again instead. Reactivating removes the message, and so does the end of the subscription.
   - **Where the date comes from:** `cancel_at` in the subscription webhook. A portal cancellation sets it in both of Stripe's billing modes; `cancel_at_period_end` stays false in flexible mode, the default for new subscriptions.

@@ -35,9 +35,9 @@ interface BillingSettingsFormProps {
 
 const limit = (n: number | null) => (n === null ? 'unlimited' : String(n));
 
-/** "January 21, 2027", in the reader's own time zone. */
+/** "January 21, 2027", in UTC: the day Stripe shows (#1457). */
 const longDate = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 
 const EXPORT_FORMATS = 'PDF, DOCX, EPUB and Markdown';
 

@@ -306,6 +306,17 @@ describe('BillingSettingsForm for a cancelled Pro plan (#1449)', () => {
     mockGetRenewalDisclosure.mockResolvedValue(DISCLOSURE);
   });
 
+  it("gives the end date Stripe shows, in UTC, not the reader's own day (#1457)", async () => {
+    // A reader in Phoenix: there, this moment is still January 20.
+    const original = Date.prototype.toLocaleDateString;
+    const spy = jest.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, locale, options) {
+      return original.call(this, locale, { timeZone: 'America/Phoenix', ...options });
+    });
+    render(<BillingSettingsForm plan="pro" hasBillingAccount proEndsAt="2027-01-21T04:45:00Z" />);
+    expect(await screen.findByText(/You can use Pro until January 21, 2027/)).toBeInTheDocument();
+    spy.mockRestore();
+  });
+
   it('says it is cancelled, until when Pro works, and that nothing more is charged', async () => {
     render(<BillingSettingsForm plan="pro" hasBillingAccount proEndsAt={ENDS} />);
     expect(await screen.findByText('Your Pro plan is cancelled')).toBeInTheDocument();
