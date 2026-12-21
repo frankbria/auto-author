@@ -1,0 +1,88 @@
+name: Production Health Probe
+
+# The staging probe (staging-health.yml, which explains the three strikes and
+# the alert issue) pointed at the live site: the API health check, the frontend
+# root, sign-up email, and the API address the browser code really calls. Public
+# URLs only: no secrets, no sign-in, no AI. scripts/test_staging_triggers.py
+# keeps the two files the same apart from the names and addresses.
+
+on:
+  schedule:
+    - cron: '7-59/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-health
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Probe production health
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One job: the probe runs only this repo's stdlib script, so there is no
+    # third-party code to keep away from `issues: write`.
+    # `actions: read` lets the strike check read this workflow's earlier runs.
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # continue-on-error: a failed probe must not turn the run red on its own.
+      # The steps below decide; the last one fails the run on strike three.
+      - name: Probe API health and frontend root
+        id: probe
+        continue-on-error: true
+        env:
+          API_HEALTH_URL: https://api.app.autoauthor.app/api/v1/health
+          FRONTEND_URL: https://app.autoauthor.app/
+        run: python3 scripts/staging_health_probe.py
+
+      - name: Count the failed probes in a row
+        id: strike
+        if: steps.probe.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          WORKFLOW_FILE: production-health.yml
+        run: python3 scripts/staging_health_strike.py
+
+      # Its name is how later runs recognise a failed probe: keep it in step
+      # with WARN_STEP in scripts/staging_health_strike.py.
+      - name: 'Failed probe: not alerting yet'
+        if: steps.probe.outcome == 'failure' && steps.strike.outputs.alert == 'no'
+        run: echo "::warning::Production probe failed. An alert opens on the third failed run in a row."
+
+      # Only on a real verdict: if checkout failed (probe skipped) or the run was
+      # cancelled, "recovery" would wrongly close an open alert. A failure
+      # alerts only on strike three.
+      - name: Open, update or close the alert issue
+        if: >-
+          always() && (steps.probe.outcome == 'success' ||
+          (steps.probe.outcome == 'failure' && steps.strike.outputs.alert == 'yes'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ALERT_LABEL: ci-alert:production-health
+          ALERT_TITLE: '[P0.27.2] Production health probe is failing'
+          ALERT_QUIET_HOURS: '6'
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUTCOME: ${{ steps.probe.outcome }}
+        run: |
+          if [ "$OUTCOME" = "failure" ]; then mode=failure; else mode=recovery; fi
+          sh scripts/ci-alert-issue.sh "$mode"
+
+      # Its name is how later runs recognise a failed probe: keep it in step
+      # with ALERT_STEP in scripts/staging_health_strike.py.
+      - name: 'Fail the run: probe failed three times in a row'
+        if: always() && steps.probe.outcome == 'failure' && steps.strike.outputs.alert == 'yes'
+        run: |
+          echo "::error::Production probe failed on three runs in a row. See the ci-alert:production-health issue."
+          exit 1
