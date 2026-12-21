@@ -3,6 +3,7 @@
 Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep that file small. Newest entries first (some dates appear out of order — entries were appended as work landed).
 
 ### 2026-12-19
+- **Staging's lost-connection test no longer needs working AI (#1312)**: since #1407 the contents wizard stops at "AI Service Unavailable" when summary analysis hits an outage, so the readiness check this test interrupts was never reached. The test now loses the analysis request too. `completeTocWizard` recognises the outage page, so the live-AI journey fails at once and names it, instead of waiting out its timeout.
 - **Someone whose payment never confirms can reach support (#1383)**: after checkout, when a minute passes without Pro switching on, the Billing tab offered only "Check again". It now also gives the support address, inside the same status message so a screen reader announces it. It isn't shown while the page is still checking.
 - **The outline page no longer bounces back at the bottom (#1445)**: after moving a chapter up opened blank space above the page (#1439), jumping to the very bottom (End, Add Chapter, a long scroll) moved it back by about 250px. Closing the space made the browser pull the page up, and `useHeldPosition` then scrolled by the same amount again. It now works out where to be first and scrolls to exactly that.
 - **Moving chapters feels right, and is easy to find (#1439, #1440).**
