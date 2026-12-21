@@ -169,7 +169,7 @@ Auto Author transforms the daunting task of writing a book into a guided, intera
 6. Changed your mind? Click "Revert style" to restore the previous version
 
 #### Enhance Content and Clean Up Dictation
-**What it does**: Improve the clarity of selected text (or the whole chapter) with the "Enhance Content" dialog, or tidy up speech-to-text output with "Clean Up Dictation". Facts and meaning are preserved. Click "Revert enhancement" to undo.
+**What it does**: Improve the clarity of selected text (or the whole chapter) with the "Enhance Content" dialog, or tidy up speech-to-text output with "Clean Up Dictation". If you select part of a sentence, the whole sentence is improved. Facts and meaning are preserved. Click "Revert enhancement" to undo.
 
 #### Voice Input
 **What it does**: Write your summary and your answers to the interview questions using your voice instead of typing.

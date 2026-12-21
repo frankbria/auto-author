@@ -2,6 +2,11 @@
 
 Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep that file small. Newest entries first (some dates appear out of order — entries were appended as work landed).
 
+### 2026-12-21
+- **Enhancing part of a sentence improves the whole sentence (#1472)**: the AI got only the selected words, so it completed the sentence itself: "had already paid" after "I" came back as "I I had already paid". Enhance and dictation clean-up now widen the selection to whole sentences, send those and replace exactly those. The window says when it did, and "Before" shows all the text that will change. Changing the style always takes the whole chapter, so it wasn't affected.
+  - **Where a sentence ends** comes from the browser's `Intl.Segmenter`, joined up again after "Dr." or "U.S." and inside quotations and brackets (`wholeSentences.ts`). In doubt it takes more, up to the paragraph; text without punctuation, such as raw dictation, is a whole paragraph.
+  - **Formatting:** selected text with bold, italics, links or line breaks is now sent as HTML, as a whole chapter is, so that the reply can keep them. It used to go as plain text and lose them.
+
 ### 2026-12-20
 - **Quotation marks survive enhancing part of a paragraph (#1465)**: when the AI's reply had no bold or italics, the chapter showed and saved `&quot;` for a quotation mark, and `&amp;` and `&lt;` for & and <. Cleaning up dictation did the same. Since #1452 the server escapes those characters, and TipTap puts a string without tags in as it is, so such a reply now goes in as a text node.
 - **Enhancing part of a paragraph fits what's around it (#1458)**: the spaces at the start and end of the selection are kept, so "very good " no longer comes back joined to the next word, and a full stop the AI adds is dropped when the selection had no punctuation at its end, unless it belongs to an abbreviation such as "U.S." or "p.m.". Cleaning up dictation does the same.

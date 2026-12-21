@@ -33,6 +33,8 @@ interface ContentEnhancerProps {
   chapterId: string;
   /** Returns the text to enhance — the selection if any, else the whole chapter. */
   getCurrentContent: () => string;
+  /** Widen a selection to whole sentences; true if that took more than was selected (#1472). */
+  selectWhole?: () => boolean;
   /** Apply the enhanced text to the editor (caller snapshots for revert). */
   onApply: (enhanced: string) => void;
   className?: string;
@@ -42,10 +44,12 @@ export function ContentEnhancer({
   bookId,
   chapterId,
   getCurrentContent,
+  selectWhole,
   onApply,
   className,
 }: ContentEnhancerProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [widened, setWidened] = useState(false);
   const [step, setStep] = useState<'options' | 'enhancing' | 'preview'>('options');
   const [enhancementType, setEnhancementType] = useState('clarity');
   const [original, setOriginal] = useState('');
@@ -64,6 +68,7 @@ export function ContentEnhancer({
   );
 
   const openDialog = () => {
+    setWidened(selectWhole?.() ?? false);
     setIsOpen(true);
     setStep('options');
     setError(null);
@@ -132,6 +137,7 @@ export function ContentEnhancer({
             <DialogTitle>Enhance Content</DialogTitle>
             <DialogDescription>
               {step === 'options' && 'Improve the selected text (or the whole chapter). Facts and meaning are preserved.'}
+              {step === 'options' && widened && ' Whole sentences are improved, so the full sentence is selected.'}
               {step === 'enhancing' && 'Improving your text...'}
               {step === 'preview' && 'Compare the original with the enhanced version before applying.'}
             </DialogDescription>

@@ -30,7 +30,7 @@ import {
   Loading03Icon
 } from '@hugeicons/core-free-icons';
 import { EditorToolbar } from './EditorToolbar';
-import { fitRewrite } from './fitRewrite';
+import { useRewriteTarget } from './wholeSentences';
 import { DraftGenerator } from './DraftGenerator';
 import { InterviewPointer } from './InterviewPointer';
 import { useChapterNeedsPro } from '@/hooks/useChapterNeedsPro';
@@ -93,9 +93,9 @@ export function ChapterEditor({
   } = useChapterContent({ bookId, chapterId, initialContent, onSave, onContentChange });
   // Snapshot of content before a style transform, for single-level revert (#58).
   const [preTransformContent, setPreTransformContent] = useState<string | null>(null);
-  // Snapshot + target range before a content enhancement, for single-level revert (#57).
+  // Snapshot before a content enhancement, for single-level revert (#57).
   const [preEnhanceContent, setPreEnhanceContent] = useState<string | null>(null);
-  const enhanceRangeRef = useRef<{ from: number; to: number; text: string } | null>(null);
+  const rewriteTarget = useRewriteTarget(editor);
   // Toggle between writing the chapter and answering its interview questions (#105/#54/#110).
   // Radix Tabs values: 'editor' = writing view, 'questions' = interview questions.
   // Default is the writing view (matches shipped UX + editor-focused unit tests); the
@@ -175,31 +175,10 @@ export function ChapterEditor({
     }
   };
 
-  // Content enhancement (#57): enhance the selection if there is one, else the
-  // whole chapter. Capture the target range so apply can replace exactly that.
-  const getEnhanceContent = () => {
-    if (!editor) return '';
-    const { from, to, empty } = editor.state.selection;
-    if (!empty) {
-      const text = editor.state.doc.textBetween(from, to, '\n\n');
-      enhanceRangeRef.current = { from, to, text };
-      return text;
-    }
-    enhanceRangeRef.current = null;
-    return editor.getHTML();
-  };
-
   const handleApplyEnhancement = (enhanced: string) => {
     if (!editor) return;
     setPreEnhanceContent(editor.getHTML());
-    const range = enhanceRangeRef.current;
-    if (range) {
-      const { doc } = editor.state;
-      const next = doc.textBetween(range.to, Math.min(range.to + 1, doc.resolve(range.to).end()));
-      editor.chain().focus().insertContentAt(range, fitRewrite(range.text, enhanced, next)).run();
-    } else {
-      editor.commands.setContent(enhanced);
-    }
+    rewriteTarget.replace(enhanced);
     setAutoSavePending(true);
   };
 
@@ -393,7 +372,8 @@ export function ChapterEditor({
         <ContentEnhancer
           bookId={bookId}
           chapterId={chapterId}
-          getCurrentContent={getEnhanceContent}
+          selectWhole={rewriteTarget.widen}
+          getCurrentContent={rewriteTarget.getContent}
           onApply={handleApplyEnhancement}
         />
 
@@ -401,7 +381,8 @@ export function ChapterEditor({
         <VoiceEnhancer
           bookId={bookId}
           chapterId={chapterId}
-          getCurrentContent={getEnhanceContent}
+          selectWhole={rewriteTarget.widen}
+          getCurrentContent={rewriteTarget.getContent}
           onApply={handleApplyEnhancement}
         />
 

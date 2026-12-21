@@ -24,6 +24,8 @@ interface VoiceEnhancerProps {
   chapterId: string;
   /** Returns the text to clean up — the selection if any, else the whole chapter. */
   getCurrentContent: () => string;
+  /** Widen a selection to whole sentences; true if that took more than was selected (#1472). */
+  selectWhole?: () => boolean;
   /** Apply the cleaned-up text to the editor (caller snapshots for revert). */
   onApply: (enhanced: string) => void;
   className?: string;
@@ -39,10 +41,12 @@ export function VoiceEnhancer({
   bookId,
   chapterId,
   getCurrentContent,
+  selectWhole,
   onApply,
   className,
 }: VoiceEnhancerProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [widened, setWidened] = useState(false);
   const [step, setStep] = useState<'intro' | 'enhancing' | 'preview'>('intro');
   const [original, setOriginal] = useState('');
   const [enhanced, setEnhanced] = useState('');
@@ -60,6 +64,7 @@ export function VoiceEnhancer({
   );
 
   const openDialog = () => {
+    setWidened(selectWhole?.() ?? false);
     setIsOpen(true);
     setStep('intro');
     setError(null);
@@ -126,6 +131,7 @@ export function VoiceEnhancer({
             <DialogTitle>Clean Up Dictation</DialogTitle>
             <DialogDescription>
               {step === 'intro' && 'Remove filler words, add paragraph breaks, and fix grammar and punctuation in your dictated text. Facts and meaning are preserved.'}
+              {step === 'intro' && widened && ' Whole sentences are cleaned up, so the full sentence is selected.'}
               {step === 'enhancing' && 'Cleaning up your dictation...'}
               {step === 'preview' && 'Compare your raw dictation with the cleaned-up version before applying.'}
             </DialogDescription>
