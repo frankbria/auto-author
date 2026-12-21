@@ -23,9 +23,6 @@ class EpubMixin:
         heading = html.escape(self._chapter_heading(chapter, index))
         parts = [lead, self._xhtml_heading(chapter, index)]
 
-        if chapter.get("description"):
-            parts.append(f"<p><em>{html.escape(chapter['description'])}</em></p>")
-
         content = chapter.get("content", "")
         if content:
             heading_tag = {"heading1": "h2", "heading2": "h3", "heading3": "h4"}

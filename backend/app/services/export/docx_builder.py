@@ -158,11 +158,6 @@ class DocxMixin:
             # Chapter heading, one heading level down for each level of nesting
             doc.add_heading(self._chapter_heading(chapter, i), min(chapter.get('level', 1), 9))
 
-            # Chapter description
-            if chapter.get('description'):
-                desc = doc.add_paragraph(chapter['description'])
-                desc.runs[0].italic = True
-
             # Chapter content
             content = chapter.get('content', '')
             if content:

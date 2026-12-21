@@ -259,11 +259,6 @@ class PdfMixin:
             title_style = {1: chapter_title_style, 2: heading2_style}.get(level, heading3_style)
             story.append(Paragraph(_pdf_text(self._chapter_heading(chapter, i)), title_style))
 
-            # Chapter description
-            if chapter.get('description'):
-                story.append(Paragraph(_pdf_text(chapter['description']), styles['Italic']))
-                story.append(Spacer(1, 0.2*inch))
-
             # Chapter content
             content = chapter.get('content', '')
             if content:
