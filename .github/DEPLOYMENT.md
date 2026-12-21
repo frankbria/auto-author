@@ -43,7 +43,7 @@ under `Settings` → `Environments` → `staging` for environment-scoped ones.
 | `sync-staging-env.yml` | the same server-access secrets, plus `MONGODB_URI` (staging environment) |
 | `build-images.yml` | `GITHUB_TOKEN` (automatic); staging and production environment **variables** `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_BETTER_AUTH_URL`, `NEXT_PUBLIC_SENTRY_DSN` |
 | `e2e-staging-tests.yml` | `TEST_USER_EMAIL`, `TEST_USER_PASSWORD` (staging environment) |
-| `staging-health.yml` | nothing — public URLs only |
+| `staging-health.yml`, `production-health.yml` | nothing — public URLs only |
 | `glm-review.yml` | `ZHIPU_API_KEY` |
 | `deploy-production-containers.yml` | `production` environment only, see [Production deploy](#production-deploy) |
 
