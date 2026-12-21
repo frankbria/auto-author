@@ -10,7 +10,7 @@ from app.services.ai.editor_html import draft_to_html
 from app.services.ai.transport import (
     DRAFT_WORDS_TO_TOKENS_FACTOR,
     logger,
-    visible_text,
+    word_count as count_words,
 )
 
 DRAFT_SYSTEM_MESSAGE = (
@@ -108,7 +108,7 @@ class DraftFlowsMixin:
 
             # Calculate metadata
             draft_html = draft_to_html(draft_content, chapter_title)
-            word_count = sum(any(c.isalnum() for c in word) for word in visible_text(draft_html).split())
+            word_count = count_words(draft_html)
             if not word_count:
                 return {
                     "success": False,

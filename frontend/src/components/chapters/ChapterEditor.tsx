@@ -30,6 +30,7 @@ import {
   Loading03Icon
 } from '@hugeicons/core-free-icons';
 import { EditorToolbar } from './EditorToolbar';
+import { fitRewrite } from './fitRewrite';
 import { DraftGenerator } from './DraftGenerator';
 import { InterviewPointer } from './InterviewPointer';
 import { useChapterNeedsPro } from '@/hooks/useChapterNeedsPro';
@@ -94,7 +95,7 @@ export function ChapterEditor({
   const [preTransformContent, setPreTransformContent] = useState<string | null>(null);
   // Snapshot + target range before a content enhancement, for single-level revert (#57).
   const [preEnhanceContent, setPreEnhanceContent] = useState<string | null>(null);
-  const enhanceRangeRef = useRef<{ from: number; to: number } | null>(null);
+  const enhanceRangeRef = useRef<{ from: number; to: number; text: string } | null>(null);
   // Toggle between writing the chapter and answering its interview questions (#105/#54/#110).
   // Radix Tabs values: 'editor' = writing view, 'questions' = interview questions.
   // Default is the writing view (matches shipped UX + editor-focused unit tests); the
@@ -180,8 +181,9 @@ export function ChapterEditor({
     if (!editor) return '';
     const { from, to, empty } = editor.state.selection;
     if (!empty) {
-      enhanceRangeRef.current = { from, to };
-      return editor.state.doc.textBetween(from, to, '\n\n');
+      const text = editor.state.doc.textBetween(from, to, '\n\n');
+      enhanceRangeRef.current = { from, to, text };
+      return text;
     }
     enhanceRangeRef.current = null;
     return editor.getHTML();
@@ -192,7 +194,9 @@ export function ChapterEditor({
     setPreEnhanceContent(editor.getHTML());
     const range = enhanceRangeRef.current;
     if (range) {
-      editor.chain().focus().insertContentAt(range, enhanced).run();
+      const { doc } = editor.state;
+      const next = doc.textBetween(range.to, Math.min(range.to + 1, doc.resolve(range.to).end()));
+      editor.chain().focus().insertContentAt(range, fitRewrite(range.text, enhanced, next)).run();
     } else {
       editor.commands.setContent(enhanced);
     }

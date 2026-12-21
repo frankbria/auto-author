@@ -71,14 +71,22 @@ REWRITE_MIN_PERCENT_KEPT = 60
 CLEANUP_MIN_PERCENT_KEPT = 40
 REWRITE_SHARE_CHECKED_FROM_CHARS = 1000
 
-MARKUP = re.compile(r"<[^>]+>")
+# Neither pattern may run past the next "<": every save counts words, and a chapter
+# of unclosed tags would otherwise take minutes.
+MARKUP = re.compile(r"<[^<>]+>")
+# Tags that sit inside a word or beside it, so they don't separate words.
+INLINE_MARKUP = re.compile(r"</?(?:strong|b|em|i|u|s|strike|del|code|a|span|mark|sub|sup)(?=[\s/>])[^<>]*>", re.I)
+# html.unescape fails on a code of more than 4,300 digits; no character needs eight.
+TOO_LONG_CODE = re.compile(r"&#[0-9]{8,};?")
 
 
 def visible_text(text: str) -> str:
-    """The text a reader sees: tags become spaces and entities the characters
-    they stand for. The editor stores paragraphs side by side with nothing
-    between them, and pasted rich text is full of ``&nbsp;``."""
-    return html.unescape(MARKUP.sub(" ", text))
+    """The text a reader sees: blocks and line breaks become spaces, inline tags
+    nothing, and entities the characters they stand for. The editor stores
+    paragraphs side by side with nothing between them, and pasted rich text is
+    full of ``&nbsp;``."""
+    without_tags = MARKUP.sub(" ", INLINE_MARKUP.sub("", text))
+    return html.unescape(TOO_LONG_CODE.sub("\ufffd", without_tags))
 
 
 def text_length(text: str) -> int:
@@ -91,8 +99,9 @@ def text_length(text: str) -> int:
 
 
 def word_count(text: str) -> int:
-    """Words of visible text, for the counts the preview shows."""
-    return len(visible_text(text).split())
+    """Words of visible text, the same for a draft's or a rewrite's preview and
+    for the saved chapter in Book Stats (#1464). A dash alone is no word."""
+    return sum(any(c.isalnum() for c in word) for word in visible_text(text).split())
 
 
 def shortened_rewrite_error(source: str, rewrite: str, min_percent: int) -> Optional[str]:
