@@ -302,7 +302,7 @@ npm run start
 
 ### Environment Variables (Production)
 ```
-NEXT_PUBLIC_API_URL=https://api.auto-author.com
+NEXT_PUBLIC_API_URL=https://api.auto-author.com/api/v1
 # Must match the backend BETTER_AUTH_SECRET exactly (≥64 chars in production)
 BETTER_AUTH_SECRET=****
 NEXT_PUBLIC_BETTER_AUTH_URL=https://auto-author.com

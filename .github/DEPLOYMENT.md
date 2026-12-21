@@ -136,10 +136,10 @@ reviewers: `build-images.yml` borrows the `production` environment for its
 hold every image build. The deploy is gated by being manual-dispatch only.
 
 The same environment carries the frontend build **variables**
-`NEXT_PUBLIC_API_URL` (`https://api.app.autoauthor.app`),
+`NEXT_PUBLIC_API_URL` (`https://api.app.autoauthor.app/api/v1`),
 `NEXT_PUBLIC_BETTER_AUTH_URL` (`https://app.autoauthor.app`) and, optionally,
 `NEXT_PUBLIC_SENTRY_DSN`. `build-images.yml` fails the production frontend
-build if either URL is unset.
+build if either URL is unset, or if the API URL doesn't end in `/api/v1`.
 
 On the box, the `.env` holds the application secrets exactly as staging's does,
 plus `BETTER_AUTH_URL`, which the production overlay requires instead of

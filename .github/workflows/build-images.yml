@@ -100,6 +100,12 @@ jobs:
             fi
           done
           [ "$missing" = 0 ] || exit 1
+          # The browser code appends paths such as /books/ to this value. Without
+          # the prefix the app loads and signs people in, but every call is a 404.
+          if [[ "$NEXT_PUBLIC_API_URL" != */api/v1 ]]; then
+            echo "::error::NEXT_PUBLIC_API_URL on the '${{ matrix.environment }}' environment must end in /api/v1, got '$NEXT_PUBLIC_API_URL'"
+            exit 1
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
