@@ -1,5 +1,7 @@
 {
   "_comment": "Known-and-accepted advisories. CI fails on anything NOT listed here, so this file is the repo's dependency-debt ledger, not an ignore-list to grow casually. Every entry is an advisory id and the reason it is accepted. The gate fails on an entry with no reason, and on an entry whose advisory is gone, until it is pruned (#821): a stale entry is still an exemption for that id if a downgrade brings the advisory back. Started at 91 entries (#342); none remain: sprintf-js was pruned 2026-10-22 when jest's coverage chain stopped pulling it, braces 2026-10-23 when its advisory was withdrawn upstream, and glob (GHSA-3g3m-2fjr-6pw4) and minimatch (GHSA-g3hv-75wg-m249) 2026-12-02 when overrides moved jest's coverage chain to glob 14 and minimatch 11 and typescript-eslint 8.74 moved to minimatch 11. Regenerate with: python scripts/audit_gate.py --pip-audit <json> --npm-audit <json> --baseline security-baseline.json --write-baseline, which keeps the reasons already written and leaves a new entry's reason empty for a person to fill in.",
-  "pypi": {},
+  "pypi": {
+    "CVE-2026-137940": "Pillow <= 13.0.0, GHSA-rr9w-vmjp-9cg9: integer division or modulo in ImageMath can raise a hardware exception. No fixed Pillow release exists yet (2026-12-23). Not reachable here: the backend imports only PIL.Image, and nothing in the app or its installed libraries calls ImageMath. Prune when Pillow ships a fix and uv.lock moves to it."
+  },
   "npm": {}
 }

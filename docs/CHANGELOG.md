@@ -2,6 +2,12 @@
 
 Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep that file small. Newest entries first (some dates appear out of order — entries were appended as work landed).
 
+### 2026-12-23
+- **Three new advisories cleared from the security gate**: two in packages only the build and the tests use, and one in Pillow that we can't reach.
+  - **postcss-selector-parser** (GHSA-67xj-gfww-g738, slow parsing of crafted selectors): the override that the Tailwind typography plugin needs now asks for `^7.1.8`, so the lockfile moves from 7.1.6 to 7.2.1. It runs only in the CSS build, on our own styles.
+  - **parse5** (GHSA-wp8c-jm64-5g84, denial of service through incorrect low-surrogate pairing): fixed only in 8.1.1, and `jest-environment-jsdom` 30.5.2, the latest, still asks for jsdom 26 with parse5 7. Overrides give jsdom and `@types/jsdom` parse5 `^8.1.1`, as jsdom itself did from 27.0.1. Only the jest tests load it.
+  - **Pillow** (GHSA-rr9w-vmjp-9cg9, `ImageMath` division can raise a hardware exception): no fixed release exists yet, so it goes in `security-baseline.json` with its reason. The backend imports only `PIL.Image`, and nothing it installs calls `ImageMath`. Prune the entry once Pillow ships a fix.
+
 ### 2026-12-21
 - **The AI moves off gpt-4o (#1484)**: OpenAI ends it on January 14, 2027, and every AI step used it. Chapter drafts now use `gpt-6.1-terra` (`AI_MODEL_DRAFT`, a new setting) and everything else `gpt-6-luna`. On the same answers the new drafts invent nothing, keep details `gpt-4o` lost, and cost about half; the other steps cost about a tenth to a twentieth.
   - **The request changed too:** the new models refuse `max_tokens`, and take our temperatures only with reasoning off. The budget now goes to OpenAI as `max_completion_tokens`, and `AI_REASONING_EFFORT` (default `none`) sets the reasoning. Going back to `gpt-4o` takes only the model names.
