@@ -39,6 +39,15 @@ describe('capResendsPerAddress', () => {
     expect(() => capResendsPerAddress(resend('a@gmail.com'), t)).toThrow();
   });
 
+  it('counts +tagged addresses as the inbox they reach', () => {
+    const t = Date.now();
+    capResendsPerAddress(resend('a+1@gmail.com'), t);
+    capResendsPerAddress(resend('a+2@gmail.com'), t);
+    capResendsPerAddress(resend('a@gmail.com'), t);
+    expect(() => capResendsPerAddress(resend('a+3@gmail.com'), t)).toThrow();
+    expect(() => capResendsPerAddress(resend('ab@gmail.com'), t)).not.toThrow();
+  });
+
   it('counts each address on its own', () => {
     const t = Date.now();
     for (let i = 0; i < RESENDS_PER_ADDRESS; i++) capResendsPerAddress(resend('a@gmail.com'), t);

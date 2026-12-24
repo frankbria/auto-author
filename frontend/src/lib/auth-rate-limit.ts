@@ -32,7 +32,15 @@ const MAX_TRACKED_ADDRESSES = 10_000;
 /** Send times by address hash. Hashed so the addresses themselves never sit in memory here. */
 const sends = new Map<string, number[]>();
 
-const keyFor = (email: string) => createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+/**
+ * One key per inbox: lowercased, and without a "+tag", since a+1@ and a+2@
+ * reach the same inbox at most providers. Merging a few that don't only makes
+ * the cap stricter.
+ */
+const keyFor = (email: string) =>
+  createHash("sha256")
+    .update(email.trim().toLowerCase().replace(/\+[^@]*(?=@[^@]*$)/, ""))
+    .digest("hex");
 
 /**
  * Caps resend requests per address, whatever IPs they come from: a few a day
