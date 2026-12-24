@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { sanitizeRedirectPath } from "@/lib/security";
 import { verificationCallbackURL } from "@/lib/verify-email";
+import { emailRefusalMessage } from "@/lib/auth-email-messages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -120,8 +121,11 @@ function SignInForm() {
             callbackURL: verificationCallbackURL(redirect),
           });
           if (sendError) {
+            const refusal = emailRefusalMessage(sendError.code);
             setError(
-              "Verify your email address to sign in. We could not send a new link right now; please try again in a minute."
+              refusal
+                ? `Verify your email address to sign in. ${refusal}`
+                : "Verify your email address to sign in. We could not send a new link right now; please try again in a minute."
             );
           }
         }

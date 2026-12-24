@@ -7,8 +7,9 @@ import { MongoClient, Db } from "mongodb";
 
 import { createAuthMiddleware } from "better-auth/api";
 import { getDefaultCookieAttributes } from "./auth-cookies";
-import { rejectWeakPassword } from "./auth-password-policy";
+import { beforeAuthRequest } from "./auth-before";
 import { getIpAddressConfig } from "./auth-ip";
+import { RATE_LIMIT } from "./auth-rate-limit";
 import { stampTermsAcceptance, termsAcceptance, termsAcceptanceFields } from "./auth-terms";
 import { endOtherSessionsOnSecondFactorChange, forgetTrustedDevices } from "./auth-second-factor";
 
@@ -45,9 +46,12 @@ function createAuthInstance(database: Db) {
     // records the Terms version it accepted and when (#789).
     user: { modelName: "users", additionalFields: termsAcceptanceFields },
     databaseHooks: { user: { create: { before: stampTermsAcceptance } } },
-    // The password rule the pages show is enforced here too (#794).
+    // Tighter limits on the two requests that send a verification email.
+    rateLimit: RATE_LIMIT,
+    // The password rule the pages show is enforced here too (#794), and
+    // throwaway or mail-less addresses and resend floods are refused.
     hooks: {
-      before: createAuthMiddleware(rejectWeakPassword),
+      before: createAuthMiddleware(beforeAuthRequest),
       // A 2FA change ends the account's other sessions in the same request (#972).
       after: createAuthMiddleware((ctx) => endOtherSessionsOnSecondFactorChange(ctx, database)),
     },

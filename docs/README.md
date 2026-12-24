@@ -8,7 +8,7 @@ Project guide for coding agents: [`../CLAUDE.md`](../CLAUDE.md). Quality gates a
 |--------|----------|
 | [`user-guide/`](user-guide/) | End-user guides and troubleshooting: the user manual, auth, book metadata, summary, TOC, question answering, chapter tabs, profile |
 | [`api/`](api/) | API reference for books, chapter tabs, profile, questions, summary and TOC |
-| [`development/`](development/) | Developer notes: error handling, export, session management, database indexes, question data model, OpenAI and cloud storage setup, UI flow, accessibility testing |
+| [`development/`](development/) | Developer notes: error handling, export, session management, sign-up email limits, database indexes, question data model, OpenAI and cloud storage setup, UI flow, accessibility testing |
 | [`testing/`](testing/) | Testing setup guide, best practices and the editing/auto-save E2E flow |
 | [`references/`](references/) | On-demand deep dives: quality standards, testing infrastructure, performance monitoring, component documentation |
 | [`adr/`](adr/) | Architecture decision records, one per decision, dated in the filename |

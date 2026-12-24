@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
+import { emailRefusalMessage } from "@/lib/auth-email-messages";
 
-// better-auth allows 3 sends per 60s per IP on /send-verification-email
-// (getDefaultSpecialRules, rate limiting on in production); this keeps a user
+// The server allows 3 resends an hour per IP and 3 a day per address
+// (auth-rate-limit.ts, rate limiting on in production); this keeps a user
 // from spending them all in one burst of clicks.
 const COOLDOWN_MS = 60_000;
 
@@ -50,8 +51,10 @@ export function ResendVerificationButton({
       if (!error) {
         setMessage(`We sent a new link to ${email}.`);
         startCooldown();
+      } else if (emailRefusalMessage(error.code)) {
+        setMessage(emailRefusalMessage(error.code)!);
       } else if (error.status === 429) {
-        setMessage("Too many requests. Wait a minute, then try again.");
+        setMessage("Too many requests. Please try again later.");
         startCooldown();
       } else {
         setMessage("We could not send a new link. Please try again.");

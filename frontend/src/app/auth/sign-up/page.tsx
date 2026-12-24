@@ -16,6 +16,7 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ResendVerificationButton } from "@/components/auth/ResendVerificationButton";
 import { verificationCallbackURL } from "@/lib/verify-email";
+import { emailRefusalMessage } from "@/lib/auth-email-messages";
 import {
   PasswordRequirements,
   isPasswordValid,
@@ -29,6 +30,10 @@ import Link from "next/link";
  */
 function getErrorMessage(error: { message?: string; code?: string } | null): string {
   if (!error) return "";
+
+  // A throwaway or mail-less address: the server's own words say what to do.
+  const refusal = emailRefusalMessage(error.code);
+  if (refusal) return refusal;
 
   const message = error.message?.toLowerCase() || "";
   const code = error.code?.toLowerCase() || "";

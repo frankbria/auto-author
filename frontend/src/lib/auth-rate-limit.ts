@@ -1,0 +1,67 @@
+import { createHash } from "node:crypto";
+import { APIError } from "better-auth/api";
+
+import { EMAIL_REFUSALS } from "./auth-email-messages";
+
+/**
+ * Limits on the two requests that send a verification email, so nobody can
+ * spend our sending reputation on addresses that never asked for mail.
+ *
+ * better-auth's limiter counts per client IP and path. Its windows run from the
+ * last request it allowed: once `max` is reached, the next one is let through
+ * only `window` seconds after the last success. The defaults it replaces here
+ * are 3 per 10s for sign-up and 3 per 60s for resends.
+ *
+ * Storage is better-auth's in-memory default, and the per-address cap below is
+ * in memory too: right for the one frontend instance we run, and nothing is
+ * written to the database. A restart clears both. A second instance would need
+ * `storage: "database"` (and a shared store for the cap) to keep counting
+ * across instances.
+ */
+export const RATE_LIMIT = {
+  customRules: {
+    "/sign-up/email": { window: 60 * 60, max: 5 },
+    "/send-verification-email": { window: 60 * 60, max: 3 },
+  },
+};
+
+export const RESENDS_PER_ADDRESS = 3;
+const ADDRESS_WINDOW_MS = 24 * 60 * 60 * 1000;
+const MAX_TRACKED_ADDRESSES = 10_000;
+
+/** Send times by address hash. Hashed so the addresses themselves never sit in memory here. */
+const sends = new Map<string, number[]>();
+
+const keyFor = (email: string) => createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+
+/**
+ * Caps resend requests per address, whatever IPs they come from: a few a day
+ * is all a real person needs, and it stops one inbox being flooded through many
+ * IPs. Counts the request, not the email, since better-auth answers alike
+ * whether or not the address has an account.
+ */
+export function capResendsPerAddress(ctx: { path?: string; body?: unknown }, now = Date.now()) {
+  if (ctx.path !== "/send-verification-email") return;
+  const email = (ctx.body as Record<string, unknown> | undefined)?.email;
+  if (typeof email !== "string" || !email.trim()) return;
+
+  const key = keyFor(email);
+  const recent = (sends.get(key) ?? []).filter((t) => now - t < ADDRESS_WINDOW_MS);
+  if (recent.length >= RESENDS_PER_ADDRESS) {
+    sends.set(key, recent);
+    throw new APIError("TOO_MANY_REQUESTS", {
+      message: EMAIL_REFUSALS.VERIFICATION_EMAIL_DAILY_LIMIT,
+      code: "VERIFICATION_EMAIL_DAILY_LIMIT",
+    });
+  }
+  sends.delete(key); // re-inserted last, so the oldest-used entries are first in line to go
+  sends.set(key, [...recent, now]);
+  if (sends.size > MAX_TRACKED_ADDRESSES) {
+    sends.delete(sends.keys().next().value!);
+  }
+}
+
+/** For tests: forget every count. */
+export function resetResendCounts() {
+  sends.clear();
+}
