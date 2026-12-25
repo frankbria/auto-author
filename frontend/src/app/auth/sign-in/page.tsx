@@ -125,7 +125,7 @@ function SignInForm() {
             setError(
               refusal
                 ? `Verify your email address to sign in. ${refusal}`
-                : "Verify your email address to sign in. We could not send a new link right now; please try again in a minute."
+                : "Verify your email address to sign in. We could not send a new link right now; please try again later."
             );
           }
         }
