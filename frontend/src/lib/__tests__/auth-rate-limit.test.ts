@@ -48,6 +48,17 @@ describe('takeResend', () => {
     expect(take('a@gmail.com', t + 5)).toBe('capped');
   });
 
+  it('gives back only the one resend, even among others in the same millisecond', () => {
+    const t = Date.now();
+    const giveBack = take('a@gmail.com', t) as () => void;
+    take('a@gmail.com', t);
+    take('a@gmail.com', t);
+    giveBack();
+    giveBack(); // twice is still one
+    expect(typeof take('a@gmail.com', t)).toBe('function');
+    expect(take('a@gmail.com', t)).toBe('capped');
+  });
+
   it('counts an address the same whatever its case or spacing', () => {
     const t = Date.now();
     take('A@Gmail.com', t);

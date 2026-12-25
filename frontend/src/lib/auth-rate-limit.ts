@@ -68,8 +68,15 @@ export function takeResend(
   if (sends.size > MAX_TRACKED_ADDRESSES) {
     sends.delete(sends.keys().next().value!);
   }
+  let givenBack = false;
   return () => {
-    const left = (sends.get(key) ?? []).filter((t) => t !== now);
+    // Exactly this one: concurrent resends can share a millisecond.
+    if (givenBack) return;
+    givenBack = true;
+    const times = sends.get(key) ?? [];
+    const i = times.indexOf(now);
+    if (i < 0) return;
+    const left = [...times.slice(0, i), ...times.slice(i + 1)];
     if (left.length) sends.set(key, left);
     else sends.delete(key);
   };
