@@ -41,7 +41,8 @@ export function inboxKey(email: string): string {
   const address = email.trim().toLowerCase();
   const at = address.lastIndexOf("@");
   if (at < 0) return address;
-  const domain = address.slice(at + 1);
+  let domain = address.slice(at + 1);
+  if (domain === "googlemail.com") domain = "gmail.com"; // the same inboxes
   let local = address.slice(0, at).replace(/\+.*$/, "");
   if (DOTLESS.has(domain)) local = local.replace(/\./g, "");
   return `${local}@${domain}`;

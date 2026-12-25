@@ -13,7 +13,7 @@ Every sign-up and every "resend the link" sends a verification email from our se
 | Sign-up from a domain with no mail (no MX, A or AAAA record, or a null MX) | always, on staging and live | "That email domain doesn't receive mail…" |
 
 - **IP limits** are better-auth's own limiter (`rateLimit.customRules`, `frontend/src/lib/auth-rate-limit.ts`). It counts per client IP (from nginx's `X-Real-IP`, see `auth-ip.ts`) and path, and a window runs from the last request it let through. It is on wherever `NODE_ENV` is `production` (staging and live), off under `next dev`.
-- **The per-address cap** (`takeResend`, same file) works where the email is sent, in `auth.ts`'s `sendVerificationEmail`. It counts the links sent for resends by a hash of the address, lowercased, without any `+tag` and, at Gmail, without dots, so a single inbox can't be flooded through many IPs.
+- **The per-address cap** (`takeResend`, same file) works where the email is sent, in `auth.ts`'s `sendVerificationEmail`. It counts the links sent for resends by a hash of the address, lowercased, without any `+tag` and, at Gmail, without dots and with googlemail.com read as gmail.com, so a single inbox can't be flooded through many IPs.
   - It checks and counts in one synchronous step, so a burst of concurrent resends can't all slip under it.
   - Over the cap, the link is skipped silently and a warning is logged. better-auth answers every resend the same, whether or not the address has an account. A refusal would tell a stranger which addresses have an unverified account.
   - The email sent at sign-up isn't counted, and asking for an address with no unverified account sends nothing, so it uses none of the owner's resends.

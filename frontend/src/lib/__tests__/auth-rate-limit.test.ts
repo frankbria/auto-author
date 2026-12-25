@@ -24,7 +24,7 @@ describe('the IP rate limits', () => {
 describe('inboxKey', () => {
   it.each([
     [' First.Last+news@Gmail.com ', 'firstlast@gmail.com'],
-    ['f.i.r.s.t@googlemail.com', 'first@googlemail.com'],
+    ['f.i.r.s.t@googlemail.com', 'first@gmail.com'],
     ['first.last+a+b@example.org', 'first.last@example.org'],
     ['a@b@example.org', 'a@b@example.org'],
     ['no-at-sign', 'no-at-sign'],
