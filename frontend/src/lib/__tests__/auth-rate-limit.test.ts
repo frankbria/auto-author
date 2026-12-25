@@ -2,7 +2,7 @@
 // better-auth applying RATE_LIMIT is checked on staging; this holds the rules
 // to what the docs say and the per-address cap to its behaviour. The cap as
 // auth.ts's send callback uses it is in auth-email-verification.test.ts.
-import { RATE_LIMIT, RESENDS_PER_ADDRESS, resetResendCounts, takeResend } from '@/lib/auth-rate-limit';
+import { RATE_LIMIT, RESENDS_PER_ADDRESS, inboxKey, resetResendCounts, takeResend } from '@/lib/auth-rate-limit';
 
 const HOUR = 60 * 60 * 1000;
 const RESEND = new Request('https://app.test/api/auth/send-verification-email', { method: 'POST' });
@@ -19,6 +19,16 @@ describe('the IP rate limits', () => {
       '/send-verification-email': { window: 3600, max: 3 },
     });
   });
+});
+
+describe('inboxKey', () => {
+  it.each([
+    [' First.Last+news@Gmail.com ', 'firstlast@gmail.com'],
+    ['f.i.r.s.t@googlemail.com', 'first@googlemail.com'],
+    ['first.last+a+b@example.org', 'first.last@example.org'],
+    ['a@b@example.org', 'a@b@example.org'],
+    ['no-at-sign', 'no-at-sign'],
+  ])('%s -> %s', (email, key) => expect(inboxKey(email)).toBe(key));
 });
 
 describe('takeResend', () => {

@@ -29,15 +29,25 @@ const MAX_TRACKED_ADDRESSES = 10_000;
 /** Send times by address hash. Hashed so the addresses themselves never sit in memory here. */
 const sends = new Map<string, number[]>();
 
+/** Providers that ignore dots in the local part: f.irst@ and first@ are one inbox. */
+const DOTLESS = new Set(["gmail.com", "googlemail.com"]);
+
 /**
- * One key per inbox: lowercased, and without a "+tag", since a+1@ and a+2@
- * reach the same inbox at most providers. Merging a few that don't only makes
- * the cap stricter.
+ * One key per inbox: lowercased, without a "+tag" (a+1@ and a+2@ reach the
+ * same inbox at most providers), and without dots at Gmail. Merging a few that
+ * are really different only makes the cap stricter.
  */
-const keyFor = (email: string) =>
-  createHash("sha256")
-    .update(email.trim().toLowerCase().replace(/\+[^@]*(?=@[^@]*$)/, ""))
-    .digest("hex");
+export function inboxKey(email: string): string {
+  const address = email.trim().toLowerCase();
+  const at = address.lastIndexOf("@");
+  if (at < 0) return address;
+  const domain = address.slice(at + 1);
+  let local = address.slice(0, at).replace(/\+.*$/, "");
+  if (DOTLESS.has(domain)) local = local.replace(/\./g, "");
+  return `${local}@${domain}`;
+}
+
+const keyFor = (email: string) => createHash("sha256").update(inboxKey(email)).digest("hex");
 
 const recentSends = (key: string, now: number) =>
   (sends.get(key) ?? []).filter((t) => now - t < ADDRESS_WINDOW_MS);
