@@ -9,7 +9,7 @@ import { createAuthMiddleware } from "better-auth/api";
 import { getDefaultCookieAttributes } from "./auth-cookies";
 import { beforeAuthRequest } from "./auth-before";
 import { getIpAddressConfig } from "./auth-ip";
-import { RATE_LIMIT } from "./auth-rate-limit";
+import { RATE_LIMIT, recordResend } from "./auth-rate-limit";
 import { stampTermsAcceptance, termsAcceptance, termsAcceptanceFields } from "./auth-terms";
 import { endOtherSessionsOnSecondFactorChange, forgetTrustedDevices } from "./auth-second-factor";
 
@@ -105,7 +105,9 @@ function createAuthInstance(database: Db) {
       expiresIn: 60 * 60, // the email says one hour
       // Awaited, so a failed send rejects here. better-auth catches that and
       // logs it; the response is the same whether or not the email went out.
-      sendVerificationEmail: async ({ user, url }) => {
+      sendVerificationEmail: async ({ user, url }, request) => {
+        // A resend counts against the address's daily cap (auth-rate-limit.ts).
+        recordResend(user.email, request);
         const { sendVerificationEmail } = await import("@/lib/email");
         await sendVerificationEmail({ to: user.email, verifyUrl: url });
       },

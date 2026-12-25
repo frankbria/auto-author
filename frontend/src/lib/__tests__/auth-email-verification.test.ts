@@ -16,6 +16,7 @@ jest.mock('@/lib/email', () => ({ sendVerificationEmail: jest.fn() }));
 
 import { getAuth } from '@/lib/auth';
 import { sendVerificationEmail } from '@/lib/email';
+import { capResendsPerAddress, resetResendCounts } from '@/lib/auth-rate-limit';
 
 type Options = {
   emailAndPassword: { requireEmailVerification?: boolean; autoSignIn?: boolean };
@@ -24,7 +25,7 @@ type Options = {
     sendOnSignIn?: boolean;
     autoSignInAfterVerification?: boolean;
     expiresIn?: number;
-    sendVerificationEmail: (data: { user: { email: string }; url: string }) => Promise<void>;
+    sendVerificationEmail: (data: { user: { email: string }; url: string }, request?: Request) => Promise<void>;
   };
 };
 
@@ -66,6 +67,23 @@ describe('Email verification is required (issue #792)', () => {
       to: 'new@example.com',
       verifyUrl: 'https://app/api/auth/verify-email?token=abc',
     });
+  });
+
+  it('counts each link sent for a resend against the address, not one sent at sign-up', async () => {
+    resetResendCounts();
+    const { emailVerification } = await options();
+    const at = (path: string) => new Request(`https://app.test/api/auth${path}`, { method: 'POST' });
+    const ask = { path: '/send-verification-email', body: { email: 'new@example.com' } };
+
+    await emailVerification.sendVerificationEmail({ user: { email: 'new@example.com' }, url: 'u' }, at('/sign-up/email'));
+    for (let i = 0; i < 3; i++) {
+      expect(() => capResendsPerAddress(ask)).not.toThrow();
+      await emailVerification.sendVerificationEmail(
+        { user: { email: 'new@example.com' }, url: 'u' },
+        at('/send-verification-email')
+      );
+    }
+    expect(() => capResendsPerAddress(ask)).toThrow();
   });
 
   // better-auth catches the rejection and logs it; swallowing it here would

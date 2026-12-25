@@ -47,6 +47,14 @@ describe('the vendored throwaway-domain list', () => {
     expect(isDisposableDomain('inbox.mailinator.com')).toBe(true);
   });
 
+  it('stays fast on a domain of thousands of labels', () => {
+    const huge = `${'a.'.repeat(50_000)}mailinator.com`;
+    const started = Date.now();
+    expect(isDisposableDomain(huge)).toBe(false); // longer than any real domain
+    expect(isDisposableDomain(`${'a.'.repeat(100)}mailinator.com`)).toBe(true);
+    expect(Date.now() - started).toBeLessThan(50);
+  });
+
   it.each(['gmail.com', 'example.com', 'autoauthor.app', 'resend.dev', 'com'])('does not list %s', (domain) =>
     expect(isDisposableDomain(domain)).toBe(false)
   );
@@ -171,6 +179,14 @@ describe('rejectUnusableEmail', () => {
     await expect(
       rejectUnusableEmail(resend('someone@gmail.com'), { env: LIVE, receivesMail })
     ).resolves.toBeUndefined();
+    expect(receivesMail).not.toHaveBeenCalled();
+  });
+
+  it('refuses a domain longer than any real one, before any lookup', async () => {
+    const receivesMail = jest.fn(async () => 'yes' as const);
+    await expect(
+      rejectUnusableEmail(signUp(`a@${'a.'.repeat(200)}gmail.com`), { env: LIVE, receivesMail })
+    ).rejects.toMatchObject({ body: { code: 'EMAIL_DOMAIN_NO_MAIL' } });
     expect(receivesMail).not.toHaveBeenCalled();
   });
 

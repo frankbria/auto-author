@@ -42,26 +42,37 @@ const keyFor = (email: string) =>
     .update(email.trim().toLowerCase().replace(/\+[^@]*(?=@[^@]*$)/, ""))
     .digest("hex");
 
+const recentSends = (key: string, now: number) =>
+  (sends.get(key) ?? []).filter((t) => now - t < ADDRESS_WINDOW_MS);
+
 /**
- * Caps resend requests per address, whatever IPs they come from: a few a day
- * is all a real person needs, and it stops one inbox being flooded through many
- * IPs. Counts the request, not the email, since better-auth answers alike
- * whether or not the address has an account.
+ * Before a resend: refuses once the address has had its links for the day,
+ * whatever IPs ask, so one inbox can't be flooded through many IPs. Counts only
+ * links actually sent (`recordResend`), so asking for an address with no
+ * unverified account uses none of its owner's resends.
  */
 export function capResendsPerAddress(ctx: { path?: string; body?: unknown }, now = Date.now()) {
   if (ctx.path !== "/send-verification-email") return;
   const email = (ctx.body as Record<string, unknown> | undefined)?.email;
   if (typeof email !== "string" || !email.trim()) return;
 
-  const key = keyFor(email);
-  const recent = (sends.get(key) ?? []).filter((t) => now - t < ADDRESS_WINDOW_MS);
-  if (recent.length >= RESENDS_PER_ADDRESS) {
-    sends.set(key, recent);
+  if (recentSends(keyFor(email), now).length >= RESENDS_PER_ADDRESS) {
     throw new APIError("TOO_MANY_REQUESTS", {
       message: EMAIL_REFUSALS.VERIFICATION_EMAIL_DAILY_LIMIT,
       code: "VERIFICATION_EMAIL_DAILY_LIMIT",
     });
   }
+}
+
+/**
+ * Called as a verification email goes out. Counts it when it answers a resend,
+ * not a sign-up: `request` is the request that caused it (absent for a
+ * server-side call, which isn't a resend).
+ */
+export function recordResend(email: string, request: Request | undefined, now = Date.now()) {
+  if (!request || !new URL(request.url).pathname.endsWith("/send-verification-email")) return;
+  const key = keyFor(email);
+  const recent = recentSends(key, now);
   sends.delete(key); // re-inserted last, so the oldest-used entries are first in line to go
   sends.set(key, [...recent, now]);
   if (sends.size > MAX_TRACKED_ADDRESSES) {

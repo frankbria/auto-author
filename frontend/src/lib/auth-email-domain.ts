@@ -26,11 +26,21 @@ export function emailDomain(email: string): string {
   return at < 0 ? "" : email.slice(at + 1).trim().toLowerCase().replace(/\.$/, "");
 }
 
-/** True for a listed domain or any subdomain of one (mail.x.example under x.example). */
+/** The longest a domain name can be (RFC 1035); longer is no real address. */
+const MAX_DOMAIN_LENGTH = 253;
+
+/**
+ * True for a listed domain or any subdomain of one (mail.x.example under
+ * x.example). Linear in the domain's length, and bounded: each suffix is a
+ * slice at the next dot, so a domain of thousands of labels costs no more than
+ * its characters.
+ */
 export function isDisposableDomain(domain: string): boolean {
-  const labels = domain.split(".");
-  for (let i = 0; i < labels.length - 1; i++) {
-    if (disposable.has(labels.slice(i).join("."))) return true;
+  if (domain.length > MAX_DOMAIN_LENGTH) return false;
+  for (let at = 0; at !== -1; at = domain.indexOf(".", at) + 1 || -1) {
+    const suffix = domain.slice(at);
+    if (!suffix.includes(".")) return false;
+    if (disposable.has(suffix)) return true;
   }
   return false;
 }
@@ -129,6 +139,12 @@ export async function rejectUnusableEmail(
   if (typeof email !== "string") return; // better-auth's own validation answers this
   const domain = emailDomain(email);
   if (!domain || testDomains.has(domain)) return;
+  if (domain.length > MAX_DOMAIN_LENGTH) {
+    throw new APIError("BAD_REQUEST", {
+      message: EMAIL_REFUSALS.EMAIL_DOMAIN_NO_MAIL,
+      code: "EMAIL_DOMAIN_NO_MAIL",
+    });
+  }
 
   if (isDisposableDomain(domain)) {
     throw new APIError("BAD_REQUEST", {
