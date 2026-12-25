@@ -1,26 +1,14 @@
 /** @jest-environment node */
-// better-auth/api is mapped to src/__mocks__/better-auth-api.ts (ESM-only
-// library). better-auth applying RATE_LIMIT is checked on staging; this holds
-// the rules to what the docs say and the per-address cap to its behaviour.
-import {
-  RATE_LIMIT,
-  RESENDS_PER_ADDRESS,
-  capResendsPerAddress,
-  recordResend,
-  resetResendCounts,
-} from '@/lib/auth-rate-limit';
-import { EMAIL_REFUSALS } from '@/lib/auth-email-messages';
+// better-auth applying RATE_LIMIT is checked on staging; this holds the rules
+// to what the docs say and the per-address cap to its behaviour. The cap as
+// auth.ts's send callback uses it is in auth-email-verification.test.ts.
+import { RATE_LIMIT, RESENDS_PER_ADDRESS, resetResendCounts, takeResend } from '@/lib/auth-rate-limit';
 
 const HOUR = 60 * 60 * 1000;
-const resend = (email: unknown) => ({ path: '/send-verification-email', body: { email } });
-const RESEND_REQUEST = new Request('https://app.test/api/auth/send-verification-email', { method: 'POST' });
-const SIGN_UP_REQUEST = new Request('https://app.test/api/auth/sign-up/email', { method: 'POST' });
+const RESEND = new Request('https://app.test/api/auth/send-verification-email', { method: 'POST' });
+const SIGN_UP = new Request('https://app.test/api/auth/sign-up/email', { method: 'POST' });
 
-/** A resend that better-auth answered by sending a link: the check, then the send. */
-function resendSent(email: string, now: number) {
-  capResendsPerAddress(resend(email), now);
-  recordResend(email, RESEND_REQUEST, now);
-}
+const take = (email: string, now: number) => takeResend(email, RESEND, now);
 
 beforeEach(() => resetResendCounts());
 
@@ -33,72 +21,63 @@ describe('the IP rate limits', () => {
   });
 });
 
-describe('the per-address resend cap', () => {
-  it(`allows ${RESENDS_PER_ADDRESS} sent resends a day to one address, then refuses with its code and words`, () => {
+describe('takeResend', () => {
+  it(`gives ${RESENDS_PER_ADDRESS} resends a day to one address, then says capped`, () => {
     const t = Date.now();
-    for (let i = 0; i < RESENDS_PER_ADDRESS; i++) resendSent('a@gmail.com', t + i);
-    expect(() => capResendsPerAddress(resend('a@gmail.com'), t + 10)).toThrow(
-      expect.objectContaining({
-        status: 'TOO_MANY_REQUESTS',
-        body: { code: 'VERIFICATION_EMAIL_DAILY_LIMIT', message: EMAIL_REFUSALS.VERIFICATION_EMAIL_DAILY_LIMIT },
-      })
-    );
+    for (let i = 0; i < RESENDS_PER_ADDRESS; i++) expect(typeof take('a@gmail.com', t + i)).toBe('function');
+    expect(take('a@gmail.com', t + 10)).toBe('capped');
   });
 
-  it('counts only links sent: asking for an address with no unverified account uses none', () => {
-    const t = Date.now();
-    // better-auth sends nothing for these, so recordResend is never called.
-    for (let i = 0; i < 10; i++) capResendsPerAddress(resend('not-signed-up-yet@gmail.com'), t);
-    expect(() => capResendsPerAddress(resend('not-signed-up-yet@gmail.com'), t)).not.toThrow();
-  });
-
-  it('does not count the email sent at sign-up, or a send no request caused', () => {
+  it('ignores the email sent at sign-up, and a send no request caused', () => {
     const t = Date.now();
     for (let i = 0; i < 5; i++) {
-      recordResend('a@gmail.com', SIGN_UP_REQUEST, t);
-      recordResend('a@gmail.com', undefined, t);
+      expect(takeResend('a@gmail.com', SIGN_UP, t)).toBeNull();
+      expect(takeResend('a@gmail.com', undefined, t)).toBeNull();
     }
-    expect(() => capResendsPerAddress(resend('a@gmail.com'), t)).not.toThrow();
+    expect(typeof take('a@gmail.com', t)).toBe('function');
+  });
+
+  it('gives the resend back when asked (a failed send)', () => {
+    const t = Date.now();
+    const giveBack = take('a@gmail.com', t) as () => void;
+    take('a@gmail.com', t + 1);
+    take('a@gmail.com', t + 2);
+    expect(take('a@gmail.com', t + 3)).toBe('capped');
+    giveBack();
+    expect(typeof take('a@gmail.com', t + 4)).toBe('function');
+    expect(take('a@gmail.com', t + 5)).toBe('capped');
   });
 
   it('counts an address the same whatever its case or spacing', () => {
     const t = Date.now();
-    resendSent('A@Gmail.com', t);
-    resendSent(' a@gmail.com', t);
-    resendSent('a@GMAIL.COM ', t);
-    expect(() => capResendsPerAddress(resend('a@gmail.com'), t)).toThrow();
+    take('A@Gmail.com', t);
+    take(' a@gmail.com', t);
+    take('a@GMAIL.COM ', t);
+    expect(take('a@gmail.com', t)).toBe('capped');
   });
 
   it('counts +tagged addresses as the inbox they reach', () => {
     const t = Date.now();
-    resendSent('a+1@gmail.com', t);
-    resendSent('a+2@gmail.com', t);
-    resendSent('a@gmail.com', t);
-    expect(() => capResendsPerAddress(resend('a+3@gmail.com'), t)).toThrow();
-    expect(() => capResendsPerAddress(resend('ab@gmail.com'), t)).not.toThrow();
+    take('a+1@gmail.com', t);
+    take('a+2@gmail.com', t);
+    take('a@gmail.com', t);
+    expect(take('a+3@gmail.com', t)).toBe('capped');
+    expect(typeof take('ab@gmail.com', t)).toBe('function');
   });
 
   it('counts each address on its own', () => {
     const t = Date.now();
-    for (let i = 0; i < RESENDS_PER_ADDRESS; i++) resendSent('a@gmail.com', t);
-    expect(() => capResendsPerAddress(resend('b@gmail.com'), t)).not.toThrow();
+    for (let i = 0; i < RESENDS_PER_ADDRESS; i++) take('a@gmail.com', t);
+    expect(typeof take('b@gmail.com', t)).toBe('function');
   });
 
-  it('allows the address again 24 hours after its oldest resend', () => {
+  it('gives the address a resend again 24 hours after its oldest one', () => {
     const t = Date.now();
-    resendSent('a@gmail.com', t);
-    resendSent('a@gmail.com', t + HOUR);
-    resendSent('a@gmail.com', t + 2 * HOUR);
-    expect(() => capResendsPerAddress(resend('a@gmail.com'), t + 23 * HOUR)).toThrow();
-    expect(() => resendSent('a@gmail.com', t + 24 * HOUR)).not.toThrow();
-    expect(() => capResendsPerAddress(resend('a@gmail.com'), t + 24 * HOUR + 1)).toThrow();
-  });
-
-  it('looks at no other path, and leaves a missing address to better-auth', () => {
-    const t = Date.now();
-    for (let i = 0; i < RESENDS_PER_ADDRESS; i++) resendSent('a@gmail.com', t);
-    expect(() => capResendsPerAddress({ path: '/sign-up/email', body: { email: 'a@gmail.com' } }, t)).not.toThrow();
-    expect(() => capResendsPerAddress(resend(undefined), t)).not.toThrow();
-    expect(() => capResendsPerAddress(resend(['a@gmail.com']), t)).not.toThrow();
+    take('a@gmail.com', t);
+    take('a@gmail.com', t + HOUR);
+    take('a@gmail.com', t + 2 * HOUR);
+    expect(take('a@gmail.com', t + 23 * HOUR)).toBe('capped');
+    expect(typeof take('a@gmail.com', t + 24 * HOUR)).toBe('function');
+    expect(take('a@gmail.com', t + 24 * HOUR + 1)).toBe('capped');
   });
 });

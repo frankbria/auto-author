@@ -1,7 +1,4 @@
 import { createHash } from "node:crypto";
-import { APIError } from "better-auth/api";
-
-import { EMAIL_REFUSALS } from "./auth-email-messages";
 
 /**
  * Limits on the two requests that send a verification email, so nobody can
@@ -46,38 +43,36 @@ const recentSends = (key: string, now: number) =>
   (sends.get(key) ?? []).filter((t) => now - t < ADDRESS_WINDOW_MS);
 
 /**
- * Before a resend: refuses once the address has had its links for the day,
- * whatever IPs ask, so one inbox can't be flooded through many IPs. Counts only
- * links actually sent (`recordResend`), so asking for an address with no
- * unverified account uses none of its owner's resends.
+ * Takes one of the address's resends as its verification email goes out:
+ * check and count in one synchronous step, so concurrent resends can't all
+ * slip under the cap. Returns null when the email isn't a resend (`request` is
+ * the request that caused it: a sign-up, or absent for a server-side call),
+ * "capped" when the address has had its links for the day, else a function
+ * that gives the resend back if the send fails.
+ *
+ * A capped resend is skipped silently. better-auth answers every resend the
+ * same, account or not, and a refusal here would tell a stranger which
+ * addresses have an unverified account.
  */
-export function capResendsPerAddress(ctx: { path?: string; body?: unknown }, now = Date.now()) {
-  if (ctx.path !== "/send-verification-email") return;
-  const email = (ctx.body as Record<string, unknown> | undefined)?.email;
-  if (typeof email !== "string" || !email.trim()) return;
-
-  if (recentSends(keyFor(email), now).length >= RESENDS_PER_ADDRESS) {
-    throw new APIError("TOO_MANY_REQUESTS", {
-      message: EMAIL_REFUSALS.VERIFICATION_EMAIL_DAILY_LIMIT,
-      code: "VERIFICATION_EMAIL_DAILY_LIMIT",
-    });
-  }
-}
-
-/**
- * Called as a verification email goes out. Counts it when it answers a resend,
- * not a sign-up: `request` is the request that caused it (absent for a
- * server-side call, which isn't a resend).
- */
-export function recordResend(email: string, request: Request | undefined, now = Date.now()) {
-  if (!request || !new URL(request.url).pathname.endsWith("/send-verification-email")) return;
+export function takeResend(
+  email: string,
+  request: Request | undefined,
+  now = Date.now()
+): null | "capped" | (() => void) {
+  if (!request || !new URL(request.url).pathname.endsWith("/send-verification-email")) return null;
   const key = keyFor(email);
   const recent = recentSends(key, now);
+  if (recent.length >= RESENDS_PER_ADDRESS) return "capped";
   sends.delete(key); // re-inserted last, so the oldest-used entries are first in line to go
   sends.set(key, [...recent, now]);
   if (sends.size > MAX_TRACKED_ADDRESSES) {
     sends.delete(sends.keys().next().value!);
   }
+  return () => {
+    const left = (sends.get(key) ?? []).filter((t) => t !== now);
+    if (left.length) sends.set(key, left);
+    else sends.delete(key);
+  };
 }
 
 /** For tests: forget every count. */

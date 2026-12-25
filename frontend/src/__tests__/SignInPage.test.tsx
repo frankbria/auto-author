@@ -162,21 +162,6 @@ describe("SignInPage error and 2FA handling (#198)", () => {
     expect(screen.queryByText(/sent you a new link/i)).not.toBeInTheDocument();
   });
 
-  it("says when the address has had its links for the day", async () => {
-    mockSignInEmail.mockResolvedValue({
-      data: null,
-      error: { code: "EMAIL_NOT_VERIFIED", message: "Email not verified", status: 403 },
-    });
-    mockSendVerificationEmail.mockResolvedValueOnce({
-      data: null,
-      error: { status: 429, code: "VERIFICATION_EMAIL_DAILY_LIMIT", message: "x" },
-    });
-    setup(null);
-    await signIn();
-    expect(await screen.findByText(/check your spam folder, or try again tomorrow/i)).toBeInTheDocument();
-    expect(screen.getByText(/verify your email address to sign in/i)).toBeInTheDocument();
-  });
-
   it("sends no verification link for any other refusal", async () => {
     mockSignInEmail.mockResolvedValue({
       data: null,

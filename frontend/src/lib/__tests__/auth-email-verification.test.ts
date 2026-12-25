@@ -16,7 +16,7 @@ jest.mock('@/lib/email', () => ({ sendVerificationEmail: jest.fn() }));
 
 import { getAuth } from '@/lib/auth';
 import { sendVerificationEmail } from '@/lib/email';
-import { capResendsPerAddress, resetResendCounts } from '@/lib/auth-rate-limit';
+import { RESENDS_PER_ADDRESS, resetResendCounts } from '@/lib/auth-rate-limit';
 
 type Options = {
   emailAndPassword: { requireEmailVerification?: boolean; autoSignIn?: boolean };
@@ -69,21 +69,36 @@ describe('Email verification is required (issue #792)', () => {
     });
   });
 
-  it('counts each link sent for a resend against the address, not one sent at sign-up', async () => {
-    resetResendCounts();
-    const { emailVerification } = await options();
+  describe('the per-address resend cap, at the send', () => {
     const at = (path: string) => new Request(`https://app.test/api/auth${path}`, { method: 'POST' });
-    const ask = { path: '/send-verification-email', body: { email: 'new@example.com' } };
+    const send = async (path: string) =>
+      (await options()).emailVerification.sendVerificationEmail({ user: { email: 'new@example.com' }, url: 'u' }, at(path));
 
-    await emailVerification.sendVerificationEmail({ user: { email: 'new@example.com' }, url: 'u' }, at('/sign-up/email'));
-    for (let i = 0; i < 3; i++) {
-      expect(() => capResendsPerAddress(ask)).not.toThrow();
-      await emailVerification.sendVerificationEmail(
-        { user: { email: 'new@example.com' }, url: 'u' },
-        at('/send-verification-email')
-      );
-    }
-    expect(() => capResendsPerAddress(ask)).toThrow();
+    beforeEach(() => {
+      resetResendCounts();
+      (sendVerificationEmail as jest.Mock).mockClear();
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    it(`sends ${RESENDS_PER_ADDRESS} resends a day, then skips silently; sign-up's email is not counted`, async () => {
+      await send('/sign-up/email');
+      for (let i = 0; i < RESENDS_PER_ADDRESS + 2; i++) {
+        await expect(send('/send-verification-email')).resolves.toBeUndefined();
+      }
+      expect(sendVerificationEmail).toHaveBeenCalledTimes(1 + RESENDS_PER_ADDRESS);
+    });
+
+    it('holds under a burst of concurrent resends', async () => {
+      await Promise.all(Array.from({ length: 10 }, () => send('/send-verification-email')));
+      expect(sendVerificationEmail).toHaveBeenCalledTimes(RESENDS_PER_ADDRESS);
+    });
+
+    it('gives a resend back when its send fails', async () => {
+      (sendVerificationEmail as jest.Mock).mockRejectedValueOnce(new Error('provider down'));
+      await expect(send('/send-verification-email')).rejects.toThrow('provider down');
+      for (let i = 0; i < RESENDS_PER_ADDRESS; i++) await send('/send-verification-email');
+      expect(sendVerificationEmail).toHaveBeenCalledTimes(1 + RESENDS_PER_ADDRESS);
+    });
   });
 
   // better-auth catches the rejection and logs it; swallowing it here would

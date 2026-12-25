@@ -9,7 +9,7 @@ import { createAuthMiddleware } from "better-auth/api";
 import { getDefaultCookieAttributes } from "./auth-cookies";
 import { beforeAuthRequest } from "./auth-before";
 import { getIpAddressConfig } from "./auth-ip";
-import { RATE_LIMIT, recordResend } from "./auth-rate-limit";
+import { RATE_LIMIT, takeResend } from "./auth-rate-limit";
 import { stampTermsAcceptance, termsAcceptance, termsAcceptanceFields } from "./auth-terms";
 import { endOtherSessionsOnSecondFactorChange, forgetTrustedDevices } from "./auth-second-factor";
 
@@ -106,10 +106,20 @@ function createAuthInstance(database: Db) {
       // Awaited, so a failed send rejects here. better-auth catches that and
       // logs it; the response is the same whether or not the email went out.
       sendVerificationEmail: async ({ user, url }, request) => {
-        // A resend counts against the address's daily cap (auth-rate-limit.ts).
-        recordResend(user.email, request);
+        // A resend takes one of the address's 3 a day (auth-rate-limit.ts).
+        // Over the cap nothing is sent, and the answer stays the same.
+        const resend = takeResend(user.email, request);
+        if (resend === "capped") {
+          console.warn("Verification resend not sent: the address has had its links for today");
+          return;
+        }
         const { sendVerificationEmail } = await import("@/lib/email");
-        await sendVerificationEmail({ to: user.email, verifyUrl: url });
+        try {
+          await sendVerificationEmail({ to: user.email, verifyUrl: url });
+        } catch (error) {
+          resend?.(); // a failed send doesn't use up the resend
+          throw error;
+        }
       },
     },
     session: {

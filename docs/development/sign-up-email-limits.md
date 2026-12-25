@@ -8,12 +8,16 @@ Every sign-up and every "resend the link" sends a verification email from our se
 |---|---|---|
 | Sign-up (`/api/auth/sign-up/email`) | 5 an hour per IP | "Too many attempts. Please try again later" |
 | Resend (`/api/auth/send-verification-email`, also used by the sign-in page for an unverified account) | 3 an hour per IP | "Too many requests. Please try again later." |
-| Resend, per address | 3 a day per address, from any IP | "We've sent as many links to this address as we can today…" |
+| Resend, per address | 3 links a day per address, from any IP | nothing different: the extra link just isn't sent (see below) |
 | Sign-up or resend from a throwaway-mail domain | always | "This email service gives out temporary addresses…" |
 | Sign-up from a domain with no mail (no MX, A or AAAA record, or a null MX) | always, on staging and live | "That email domain doesn't receive mail…" |
 
 - **IP limits** are better-auth's own limiter (`rateLimit.customRules`, `frontend/src/lib/auth-rate-limit.ts`). It counts per client IP (from nginx's `X-Real-IP`, see `auth-ip.ts`) and path, and a window runs from the last request it let through. It is on wherever `NODE_ENV` is `production` (staging and live), off under `next dev`.
-- **The per-address cap** (`capResendsPerAddress`, same file) counts the links actually sent for resends, by a hash of the address, lowercased and without any `+tag`, so a single inbox can't be flooded through many IPs. Asking for an address with no unverified account sends nothing, so it uses none of the owner's resends, and the email sent at sign-up isn't counted.
+- **The per-address cap** (`takeResend`, same file) works where the email is sent, in `auth.ts`'s `sendVerificationEmail`. It counts the links sent for resends by a hash of the address, lowercased and without any `+tag`, so a single inbox can't be flooded through many IPs.
+  - It checks and counts in one synchronous step, so a burst of concurrent resends can't all slip under it.
+  - Over the cap, the link is skipped silently and a warning is logged. better-auth answers every resend the same, whether or not the address has an account. A refusal would tell a stranger which addresses have an unverified account.
+  - The email sent at sign-up isn't counted, and asking for an address with no unverified account sends nothing, so it uses none of the owner's resends.
+  - A send that fails (the provider is down) gives its resend back.
 - **Both are in memory**, which is right for the one frontend container we run. A restart clears them. A second instance would need `rateLimit.storage: "database"` and a shared store for the cap.
 - **Throwaway domains** come from the public [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) blocklist (CC0), copied at one commit into `frontend/src/lib/disposable-email-domains.ts`. A subdomain of a listed domain is refused too. Auto Music Studio plans to use the same list. To refresh it, run `python3 scripts/update_disposable_email_domains.py <commit sha>` and open a PR.
 - **The mail check** (`domainReceivesMail`, `auth-email-domain.ts`) looks up the domain in DNS: never the address, and only at sign-up. A slow or failed lookup (1.5 s per query, 3 s in all) lets the sign-up through. It runs only where real users are. Local and CI runs sign up with `example.com`, whose null MX would refuse them.

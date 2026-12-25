@@ -240,19 +240,6 @@ describe("Check your email: resend (#969)", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/try again later/i);
   });
 
-  it("says when the address has had its links for the day", async () => {
-    mockSendVerificationEmail.mockResolvedValue({
-      data: null,
-      error: { status: 429, code: "VERIFICATION_EMAIL_DAILY_LIMIT", message: "x" },
-    });
-    const resend = await reachCheckEmail();
-    await userEvent.setup().click(resend);
-
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      EMAIL_REFUSALS.VERIFICATION_EMAIL_DAILY_LIMIT
-    );
-  });
-
   it("reports a failed send without claiming success", async () => {
     mockSendVerificationEmail.mockResolvedValue({
       data: null,
