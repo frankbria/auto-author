@@ -99,6 +99,11 @@ services:
       EMAIL_SERVICE_API_KEY:
       EMAIL_FROM_ADDRESS:
       EMAIL_FROM_NAME:
+      # Staging only: comma-separated domains our own checks sign up with on
+      # purpose (a mail.tm inbox), let past the throwaway-domain refusal.
+      # The production overlay blanks it, and a production image ignores it.
+      # See docs/development/sign-up-email-limits.md.
+      AUTH_TEST_EMAIL_DOMAINS:
       # Cookieless page analytics on the public pages: the self-hosted
       # GoatCounter site, e.g. https://stats.autoauthor.app. Unset = off. Read
       # per request (the page and its CSP), so no rebuild is needed to change it.

@@ -15,3 +15,6 @@ services:
       # session cookie's domain is derived from it (#778). A production box whose
       # .env forgot it must refuse to start, not issue staging-scoped cookies.
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL is required (the production frontend origin)}
+      # Never on live, even from a copied staging .env: throwaway addresses
+      # stay refused (the production image ignores it as well).
+      AUTH_TEST_EMAIL_DOMAINS: ""

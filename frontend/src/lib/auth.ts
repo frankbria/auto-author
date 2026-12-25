@@ -7,8 +7,9 @@ import { MongoClient, Db } from "mongodb";
 
 import { createAuthMiddleware } from "better-auth/api";
 import { getDefaultCookieAttributes } from "./auth-cookies";
-import { rejectWeakPassword } from "./auth-password-policy";
+import { beforeAuthRequest } from "./auth-before";
 import { getIpAddressConfig } from "./auth-ip";
+import { RATE_LIMIT, takeResend } from "./auth-rate-limit";
 import { stampTermsAcceptance, termsAcceptance, termsAcceptanceFields } from "./auth-terms";
 import { endOtherSessionsOnSecondFactorChange, forgetTrustedDevices } from "./auth-second-factor";
 
@@ -45,9 +46,12 @@ function createAuthInstance(database: Db) {
     // records the Terms version it accepted and when (#789).
     user: { modelName: "users", additionalFields: termsAcceptanceFields },
     databaseHooks: { user: { create: { before: stampTermsAcceptance } } },
-    // The password rule the pages show is enforced here too (#794).
+    // Tighter limits on the two requests that send a verification email.
+    rateLimit: RATE_LIMIT,
+    // The password rule the pages show is enforced here too (#794), and
+    // throwaway or mail-less addresses and resend floods are refused.
     hooks: {
-      before: createAuthMiddleware(rejectWeakPassword),
+      before: createAuthMiddleware(beforeAuthRequest),
       // A 2FA change ends the account's other sessions in the same request (#972).
       after: createAuthMiddleware((ctx) => endOtherSessionsOnSecondFactorChange(ctx, database)),
     },
@@ -101,9 +105,21 @@ function createAuthInstance(database: Db) {
       expiresIn: 60 * 60, // the email says one hour
       // Awaited, so a failed send rejects here. better-auth catches that and
       // logs it; the response is the same whether or not the email went out.
-      sendVerificationEmail: async ({ user, url }) => {
+      sendVerificationEmail: async ({ user, url }, request) => {
+        // A resend takes one of the address's 3 a day (auth-rate-limit.ts).
+        // Over the cap nothing is sent, and the answer stays the same.
+        const resend = takeResend(user.email, request);
+        if (resend === "capped") {
+          console.warn("Verification resend not sent: the address has had its links for today");
+          return;
+        }
         const { sendVerificationEmail } = await import("@/lib/email");
-        await sendVerificationEmail({ to: user.email, verifyUrl: url });
+        try {
+          await sendVerificationEmail({ to: user.email, verifyUrl: url });
+        } catch (error) {
+          resend?.(); // a failed send doesn't use up the resend
+          throw error;
+        }
       },
     },
     session: {

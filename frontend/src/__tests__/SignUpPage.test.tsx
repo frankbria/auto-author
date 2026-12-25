@@ -7,6 +7,7 @@ import SignUpPage from "@/app/auth/sign-up/page";
 // auth-client is the real module; better-auth/react is moduleNameMapper'd to
 // src/__mocks__/better-auth-react.ts, so signUp.email is already a jest.fn.
 import { authClient } from "@/lib/auth-client";
+import { EMAIL_REFUSALS } from "@/lib/auth-email-messages";
 
 jest.mock("next/navigation", () => ({
   useRouter: jest.fn(),
@@ -147,6 +148,22 @@ describe("The free offer on the sign-up form (#1386)", () => {
   });
 
   // WCAG 2.1 AA 1.3.5, and what browsers and password managers fill from.
+  it.each(["EMAIL_DOMAIN_DISPOSABLE", "EMAIL_DOMAIN_NO_MAIL"] as const)(
+    "says what to do when the server refuses the address (%s)",
+    async (code) => {
+      mockSignUpEmail.mockResolvedValue({
+        data: null,
+        error: { status: 400, code, message: "server words" },
+      });
+      setup();
+      const user = await fillForm();
+      await user.click(submitButton());
+
+      expect(await screen.findByText(EMAIL_REFUSALS[code])).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: /check your email/i })).not.toBeInTheDocument();
+    }
+  );
+
   it.each([
     [/^name$/i, "name"],
     [/^email$/i, "email"],
@@ -184,9 +201,9 @@ describe("Check your email: resend (#969)", () => {
       callbackURL: "/auth/verify-email?next=%2Fdashboard",
     });
     expect(
-      await screen.findByText(/sent a new link to test@example\.com/i)
+      await screen.findByText(/if test@example\.com still needs verifying, we've sent it a new link/i)
     ).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/sent a new link/i);
+    expect(screen.getByRole("status")).toHaveTextContent(/sent it a new link/i);
   });
 
   it("holds off for 60 seconds with a countdown, then allows another send", async () => {
@@ -220,7 +237,7 @@ describe("Check your email: resend (#969)", () => {
     await userEvent.setup().click(resend);
 
     expect(await screen.findByText(/too many requests/i)).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/wait a minute/i);
+    expect(screen.getByRole("status")).toHaveTextContent(/try again later/i);
   });
 
   it("reports a failed send without claiming success", async () => {
@@ -234,7 +251,7 @@ describe("Check your email: resend (#969)", () => {
     expect(
       await screen.findByText(/could not send a new link/i)
     ).toBeInTheDocument();
-    expect(screen.queryByText(/sent a new link/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sent it a new link/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/boom/)).not.toBeInTheDocument();
   });
 });

@@ -68,7 +68,10 @@ describe('The server enforces the password rule (issue #794)', () => {
   });
 
   it('runs before every better-auth request', async () => {
-    expect((await options()).hooks.before).toBe(rejectWeakPassword);
+    const before = (await options()).hooks.before as (ctx: object) => Promise<void>;
+    await expect(before({ path: '/sign-up/email', body: { password: WEAK } })).rejects.toMatchObject({
+      status: 'BAD_REQUEST',
+    });
   });
 });
 

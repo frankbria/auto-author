@@ -7,6 +7,7 @@ import {
   waitForMessage,
   type Inbox,
 } from './fixtures/disposable-inbox';
+import { EMAIL_REFUSALS } from '../../../src/lib/auth-email-messages';
 
 /**
  * A new account's verification email arrives and its link signs the user in
@@ -26,6 +27,10 @@ import {
  *
  * No retries: a retry makes a second account and mailbox, and the CI config
  * fails a test that passes only on retry anyway (`failOnFlakyTests`).
+ *
+ * Sign-up refuses throwaway domains, mail.tm's included, unless staging's
+ * AUTH_TEST_EMAIL_DOMAINS names the domain (docs/development/sign-up-email-limits.md).
+ * This is the only staging spec that signs up, so a run sends one email.
  */
 
 const SUBJECT = 'Verify your email address';
@@ -59,7 +64,15 @@ test('#971: the verification email arrives and its link lands on the dashboard, 
       await page.locator('#password').fill(typed);
       await page.locator('#confirmPassword').fill(typed);
       await page.getByRole('button', { name: 'Sign Up' }).click();
-      await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+      const checkEmail = page.getByRole('heading', { name: 'Check your email' });
+      const refused = page.getByText(EMAIL_REFUSALS.EMAIL_DOMAIN_DISPOSABLE);
+      await expect(checkEmail.or(refused)).toBeVisible();
+      if (await refused.isVisible()) {
+        throw new Error(
+          `Staging refused mail.tm's domain ${address.split('@')[1]} as a throwaway address: ` +
+            "add it to AUTH_TEST_EMAIL_DOMAINS in staging's .env (docs/development/sign-up-email-limits.md)"
+        );
+      }
     });
 
     const link = await test.step('the verification email arrives', async () =>

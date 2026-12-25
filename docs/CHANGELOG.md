@@ -2,6 +2,14 @@
 
 Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep that file small. Newest entries first (some dates appear out of order — entries were appended as work landed).
 
+### 2026-12-24
+- **Sign-up keeps junk email off our sending domain**: every sign-up and resend sends a verification email, so these are now limited (`docs/development/sign-up-email-limits.md`).
+  - **Rate limits:** 5 sign-ups and 3 resends an hour per IP (better-auth's own limits were 3 every 10 seconds and 3 a minute), and 3 resent links a day per address from any IP. Over that, the link is skipped silently, so the answer never shows whether an address has an account. All are counted in memory, which suits the one frontend we run.
+  - **Throwaway addresses are refused** at sign-up and resend, using the public disposable-email-domains list (CC0), copied at one commit. `scripts/update_disposable_email_domains.py` refreshes it.
+  - **A domain with no mail** (no MX, A or AAAA record, or a null MX) is refused at sign-up on staging and live. If DNS is slow or fails, the sign-up goes through.
+  - **Staging only:** `AUTH_TEST_EMAIL_DOMAINS` lets our own checks' domains through, such as the mail.tm inbox the verification spec reads. Production blanks it in compose, and the production image ignores it.
+  - **Unchanged:** a staging E2E run sends one verification email, from the one spec that signs up.
+
 ### 2026-12-23
 - **Three new advisories cleared from the security gate**: two in packages only the build and the tests use, and one in Pillow that we can't reach.
   - **postcss-selector-parser** (GHSA-67xj-gfww-g738, slow parsing of crafted selectors): the override that the Tailwind typography plugin needs now asks for `^7.1.8`, so the lockfile moves from 7.1.6 to 7.2.1. It runs only in the CSS build, on our own styles.

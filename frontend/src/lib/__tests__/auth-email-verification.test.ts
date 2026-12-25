@@ -16,6 +16,7 @@ jest.mock('@/lib/email', () => ({ sendVerificationEmail: jest.fn() }));
 
 import { getAuth } from '@/lib/auth';
 import { sendVerificationEmail } from '@/lib/email';
+import { RESENDS_PER_ADDRESS, resetResendCounts } from '@/lib/auth-rate-limit';
 
 type Options = {
   emailAndPassword: { requireEmailVerification?: boolean; autoSignIn?: boolean };
@@ -24,7 +25,7 @@ type Options = {
     sendOnSignIn?: boolean;
     autoSignInAfterVerification?: boolean;
     expiresIn?: number;
-    sendVerificationEmail: (data: { user: { email: string }; url: string }) => Promise<void>;
+    sendVerificationEmail: (data: { user: { email: string }; url: string }, request?: Request) => Promise<void>;
   };
 };
 
@@ -65,6 +66,38 @@ describe('Email verification is required (issue #792)', () => {
     expect(sendVerificationEmail).toHaveBeenCalledWith({
       to: 'new@example.com',
       verifyUrl: 'https://app/api/auth/verify-email?token=abc',
+    });
+  });
+
+  describe('the per-address resend cap, at the send', () => {
+    const at = (path: string) => new Request(`https://app.test/api/auth${path}`, { method: 'POST' });
+    const send = async (path: string) =>
+      (await options()).emailVerification.sendVerificationEmail({ user: { email: 'new@example.com' }, url: 'u' }, at(path));
+
+    beforeEach(() => {
+      resetResendCounts();
+      (sendVerificationEmail as jest.Mock).mockClear();
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    it(`sends ${RESENDS_PER_ADDRESS} resends a day, then skips silently; sign-up's email is not counted`, async () => {
+      await send('/sign-up/email');
+      for (let i = 0; i < RESENDS_PER_ADDRESS + 2; i++) {
+        await expect(send('/send-verification-email')).resolves.toBeUndefined();
+      }
+      expect(sendVerificationEmail).toHaveBeenCalledTimes(1 + RESENDS_PER_ADDRESS);
+    });
+
+    it('holds under a burst of concurrent resends', async () => {
+      await Promise.all(Array.from({ length: 10 }, () => send('/send-verification-email')));
+      expect(sendVerificationEmail).toHaveBeenCalledTimes(RESENDS_PER_ADDRESS);
+    });
+
+    it('gives a resend back when its send fails', async () => {
+      (sendVerificationEmail as jest.Mock).mockRejectedValueOnce(new Error('provider down'));
+      await expect(send('/send-verification-email')).rejects.toThrow('provider down');
+      for (let i = 0; i < RESENDS_PER_ADDRESS; i++) await send('/send-verification-email');
+      expect(sendVerificationEmail).toHaveBeenCalledTimes(1 + RESENDS_PER_ADDRESS);
     });
   });
 
