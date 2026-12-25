@@ -49,7 +49,9 @@ export function ResendVerificationButton({
     try {
       const { error } = await authClient.sendVerificationEmail({ email, callbackURL });
       if (!error) {
-        setMessage(`We sent a new link to ${email}.`);
+        // Neutral on purpose: an address over its daily cap gets no email, and the
+        // answer can't say so without telling strangers which addresses have accounts.
+        setMessage(`If ${email} still needs verifying, we've sent it a new link. An address gets 3 a day, so check your spam folder too.`);
         startCooldown();
       } else if (emailRefusalMessage(error.code)) {
         setMessage(emailRefusalMessage(error.code)!);

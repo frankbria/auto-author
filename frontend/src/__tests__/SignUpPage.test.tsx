@@ -201,9 +201,9 @@ describe("Check your email: resend (#969)", () => {
       callbackURL: "/auth/verify-email?next=%2Fdashboard",
     });
     expect(
-      await screen.findByText(/sent a new link to test@example\.com/i)
+      await screen.findByText(/if test@example\.com still needs verifying, we've sent it a new link/i)
     ).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/sent a new link/i);
+    expect(screen.getByRole("status")).toHaveTextContent(/sent it a new link/i);
   });
 
   it("holds off for 60 seconds with a countdown, then allows another send", async () => {
@@ -251,7 +251,7 @@ describe("Check your email: resend (#969)", () => {
     expect(
       await screen.findByText(/could not send a new link/i)
     ).toBeInTheDocument();
-    expect(screen.queryByText(/sent a new link/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sent it a new link/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/boom/)).not.toBeInTheDocument();
   });
 });

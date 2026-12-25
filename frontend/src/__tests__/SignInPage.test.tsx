@@ -110,7 +110,7 @@ describe("SignInPage error and 2FA handling (#198)", () => {
     const { push } = setup(null);
     await signIn();
     expect(
-      await screen.findByText(/verify your email address.*sent you a new link/i)
+      await screen.findByText(/verify your email address.*check your inbox and spam folder/i)
     ).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
@@ -159,7 +159,7 @@ describe("SignInPage error and 2FA handling (#198)", () => {
     expect(
       await screen.findByText(/could not send a new link/i)
     ).toBeInTheDocument();
-    expect(screen.queryByText(/sent you a new link/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/check your inbox and spam folder/i)).not.toBeInTheDocument();
   });
 
   it("sends no verification link for any other refusal", async () => {

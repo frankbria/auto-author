@@ -31,9 +31,10 @@ function getErrorMessage(error: { message?: string; code?: string } | null): str
   const message = error.message?.toLowerCase() || "";
   const code = error.code?.toLowerCase() || "";
 
-  // An unverified address (#792); better-auth has just mailed a new link.
+  // An unverified address (#792). The page asks for a new link, but an address
+  // over its 3 a day gets none, so this promises no email.
   if (code.includes("email_not_verified") || message.includes("not verified")) {
-    return "Verify your email address to sign in. We have sent you a new link.";
+    return "Verify your email address to sign in. Check your inbox and spam folder for the link: we send a new one, up to 3 a day.";
   }
 
   // Check for specific error patterns
