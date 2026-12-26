@@ -19,7 +19,19 @@ import * as Sentry from '@sentry/nextjs';
 import {
   PerformanceTracker,
   initializeWebVitals,
+  resetPerformanceWarnings,
 } from '../metrics';
+
+// The Sentry cases below are the live site; metrics-live-only.test.ts covers the rest.
+const originalEnvironment = process.env.NEXT_PUBLIC_ENVIRONMENT;
+beforeEach(() => {
+  process.env.NEXT_PUBLIC_ENVIRONMENT = 'production';
+  resetPerformanceWarnings();
+});
+afterEach(() => {
+  if (originalEnvironment === undefined) delete process.env.NEXT_PUBLIC_ENVIRONMENT;
+  else process.env.NEXT_PUBLIC_ENVIRONMENT = originalEnvironment;
+});
 import { getBudget, checkBudget, getBudgetStatus } from '../budgets';
 
 // Mock performance.now()

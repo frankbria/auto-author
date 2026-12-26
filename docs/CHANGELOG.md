@@ -2,6 +2,10 @@
 
 Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep that file small. Newest entries first (some dates appear out of order — entries were appended as work landed).
 
+### 2026-12-26
+- **Performance warnings come only from real people on the live site (#334)**: a poor web vital or slow operation used to reach Sentry from any deployed browser. A HeadlessChrome staging test run sent "Performance regression: CLS" on /dashboard, spending the free Sentry allowance (5,000 events a month, shared by every project) that the live site needs for real errors. Now a warning goes only when the build's `NEXT_PUBLIC_ENVIRONMENT` is `production`, the browser is not driven by automation (`navigator.webdriver`) and is not HeadlessChrome. Each metric sends at most once per page load, because web-vitals can report CLS more than once. Nothing new is recorded.
+- **A staging check for dashboard layout shift**: `tests/e2e/staging/dashboard-layout-shift.spec.ts` loads the signed-in dashboard at desktop and phone widths with no clicks, and fails if layout shift reaches 0.1 (web-vitals' "good" line). Each shift, with the elements it moved, is attached to the run. Elements are named by tag, id, test id and classes, never by text, since the header shows the account.
+
 ### 2026-12-24
 - **Sign-up keeps junk email off our sending domain**: every sign-up and resend sends a verification email, so these are now limited (`docs/development/sign-up-email-limits.md`).
   - **Rate limits:** 5 sign-ups and 3 resends an hour per IP (better-auth's own limits were 3 every 10 seconds and 3 a minute), and 3 resent links a day per address from any IP. Over that, the link is skipped silently, so the answer never shows whether an address has an account. All are counted in memory, which suits the one frontend we run.
