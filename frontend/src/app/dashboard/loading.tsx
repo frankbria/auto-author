@@ -5,14 +5,16 @@ import { Skeleton } from '@/components/ui/skeleton';
 export default function Loading() {
   return (
     <div
-      className="container mx-auto p-6"
+      className="container mx-auto flex-1 p-6 min-h-screen"
       role="status"
       aria-live="polite"
       aria-busy="true"
       data-testid="dashboard-route-skeleton"
     >
       <span className="sr-only">Loading your dashboard...</span>
-      <div className="flex justify-between items-center mb-8">
+      {/* Same frame as the dashboard page (h-10 header row, a screen tall), so the
+          swap to the page moves neither the footer nor the grid. */}
+      <div className="flex justify-between items-center mb-8 h-10">
         <Skeleton className="h-9 w-48" />
         <Skeleton className="h-10 w-40" />
       </div>
