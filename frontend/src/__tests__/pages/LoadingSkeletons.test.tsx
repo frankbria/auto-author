@@ -74,4 +74,28 @@ describe('Dashboard page skeleton (#52)', () => {
       expect(screen.queryByTestId('dashboard-skeleton')).not.toBeInTheDocument();
     });
   });
+
+  // Staging measured a layout shift of 0.82 on a plain desktop load: the separate
+  // skeleton tree's header row was reused as the loaded grid and pushed down.
+  it('keeps the same header row and grid when the books arrive, so nothing moves', async () => {
+    let resolveBooks: (v: unknown) => void = () => {};
+    (bookClient.getUserBooks as jest.Mock).mockReturnValue(
+      new Promise((resolve) => { resolveBooks = resolve; })
+    );
+
+    render(<Dashboard />);
+    const grid = screen.getByTestId('dashboard-skeleton');
+    const headerRow = grid.previousElementSibling;
+    const frame = grid.parentElement;
+    expect(frame).toHaveClass('min-h-screen');
+    expect(headerRow).toHaveClass('h-10');
+
+    resolveBooks([{ id: 'b1', title: 'Book' }]);
+    const card = await screen.findByTestId('book-card');
+
+    expect(card.parentElement).toBe(grid);
+    expect(grid.previousElementSibling).toBe(headerRow);
+    expect(grid.parentElement).toBe(frame);
+    expect(screen.getByRole('heading', { name: 'My Books' }).closest('.h-10')).toBe(headerRow);
+  });
 });

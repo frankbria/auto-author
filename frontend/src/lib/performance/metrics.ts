@@ -99,14 +99,34 @@ function rateOperation(duration: number, budget?: number): MetricRating {
   return 'needs-improvement';
 }
 
+/** Metrics already sent to Sentry on this page load. */
+const warned = new Set<string>();
+
+/** Test hook: forget which metrics this page load has warned about. */
+export function resetPerformanceWarnings(): void {
+  warned.clear();
+}
+
+/**
+ * Whether this page is a real person on the live site. Staging and test
+ * browsers spend the Sentry allowance the live site needs for real errors.
+ * NEXT_PUBLIC_ENVIRONMENT is named in full so Next writes the build's value in.
+ */
+function isLiveVisitor(): boolean {
+  if ((process.env.NEXT_PUBLIC_ENVIRONMENT ?? '').toLowerCase() !== 'production') return false;
+  if (typeof navigator === 'undefined') return false;
+  if (navigator.webdriver) return false;
+  return !/HeadlessChrome/i.test(navigator.userAgent ?? '');
+}
+
 /**
  * Send a performance metric to the appropriate sink.
  *
  * Development: color-coded console output.
- * Production: report `poor`-rated metrics to Sentry (#334) so a real-user perf
- * regression is visible in the error tracker instead of a write-only
- * localStorage cache nothing shipped. Only `poor` is sent to keep noise low;
- * inert (no-op) when Sentry has no DSN.
+ * Live site: report `poor`-rated metrics to Sentry (#334) so a real-user perf
+ * regression is visible in the error tracker. Only `poor` is sent, only from a
+ * real person's browser on production, and at most once per metric per page
+ * load (web-vitals can report CLS more than once). Inert when Sentry has no DSN.
  */
 function sendToAnalytics(event: AnalyticsEvent): void {
   if (process.env.NODE_ENV === 'development') {
@@ -120,7 +140,8 @@ function sendToAnalytics(event: AnalyticsEvent): void {
     return;
   }
 
-  if (event.rating === 'poor') {
+  if (event.rating === 'poor' && !warned.has(event.metric_name) && isLiveVisitor()) {
+    warned.add(event.metric_name);
     Sentry.captureMessage(`Performance regression: ${event.metric_name}`, {
       level: 'warning',
       tags: { metric: event.metric_name, rating: event.rating },
