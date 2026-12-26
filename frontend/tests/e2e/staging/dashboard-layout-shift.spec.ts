@@ -55,7 +55,7 @@ function observeLayoutShifts() {
       };
       w.__shifts.push({
         t: Math.round(e.startTime),
-        value: Number(e.value.toFixed(4)),
+        value: e.value, // unrounded: rounding each shift before summing moves the threshold
         hadRecentInput: e.hadRecentInput,
         sources: (e.sources || []).map((s) => ({
           node: describe(s.node),
@@ -83,18 +83,28 @@ function cumulativeLayoutShift(shifts: Shift[]): number {
     last = s.t;
     best = Math.max(best, sum);
   }
-  return Number(best.toFixed(4));
+  return best;
 }
 
-async function loadDashboard(browser: Browser, storageState: string, vp: (typeof VIEWPORTS)[number]) {
+async function loadDashboard(
+  browser: Browser,
+  storageState: string,
+  baseURL: string | undefined,
+  vp: (typeof VIEWPORTS)[number]
+) {
   const { name, ...options } = vp;
-  const context = await browser.newContext({ storageState, baseURL: 'https://dev.autoauthor.app', ...options });
+  // The project's baseURL, the same origin the auth fixture signed in on.
+  const context = await browser.newContext({ storageState, baseURL, ...options });
   await context.addInitScript(observeLayoutShifts);
   const page = await context.newPage();
   try {
     await page.goto('/dashboard');
-    // Settled: the first-load skeleton is gone and either books or the empty state show.
-    await expect(page.getByTestId('dashboard-skeleton')).toHaveCount(0, { timeout: 30000 });
+    // Settled: books or the empty state show. Not merely "the skeleton is gone",
+    // which the error state would also satisfy, measuring nothing we care about.
+    await expect(
+      page.getByTestId('book-card').first().or(page.getByRole('heading', { name: 'Start Your First Book' }))
+    ).toBeVisible({ timeout: 30000 });
+    await expect(page.getByTestId('dashboard-skeleton')).toHaveCount(0);
     await page.waitForTimeout(SETTLE_MS);
     const shifts = await page.evaluate(() => (window as unknown as { __shifts: Shift[] }).__shifts);
     const cards = await page.getByTestId('book-card').count();
@@ -107,9 +117,9 @@ async function loadDashboard(browser: Browser, storageState: string, vp: (typeof
 test.describe('Dashboard layout shift on a plain load', () => {
   for (const vp of VIEWPORTS) {
     test(`${vp.name}: CLS stays under ${GOOD_CLS}`, async ({ browser, workerStorageState }, testInfo) => {
-      const result = await loadDashboard(browser, workerStorageState, vp);
+      const result = await loadDashboard(browser, workerStorageState, testInfo.project.use.baseURL, vp);
       console.log(
-        `dashboard layout shift, ${result.viewport}: CLS ${result.cls}, ` +
+        `dashboard layout shift, ${result.viewport}: CLS ${result.cls.toFixed(4)}, ` +
           `${result.shifts.length} shift(s), ${result.cards} book card(s)`
       );
       await testInfo.attach(`layout-shifts-${vp.name}.json`, {
