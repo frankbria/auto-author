@@ -54,7 +54,7 @@ function observeLayoutShifts() {
         sources?: { node: Node | null; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }[];
       };
       w.__shifts.push({
-        t: Math.round(e.startTime),
+        t: e.startTime, // unrounded too: rounding can split a session window at the 1 s gap
         value: e.value, // unrounded: rounding each shift before summing moves the threshold
         hadRecentInput: e.hadRecentInput,
         sources: (e.sources || []).map((s) => ({
