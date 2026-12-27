@@ -34,7 +34,7 @@ describe('Pricing page', () => {
     expect(within(trial).getByText('No export')).toBeInTheDocument();
 
     const pro = card('Pro');
-    expect(pro).toHaveTextContent('$49 / month');
+    expect(pro).toHaveTextContent('$49 / month plus tax');
     expect(within(pro).getByText('50 AI generations a day (500 a month)')).toBeInTheDocument();
     expect(within(pro).getByText('Export to PDF, DOCX, EPUB and Markdown')).toBeInTheDocument();
     expect(within(pro).getByText('Cancel anytime')).toBeInTheDocument();
@@ -58,7 +58,7 @@ describe('Pricing page', () => {
       },
     });
     render(<PricingPage />);
-    await waitFor(() => expect(card('Pro')).toHaveTextContent('$59 / 3 months'));
+    await waitFor(() => expect(card('Pro')).toHaveTextContent('$59 / 3 months plus tax'));
     expect(within(card('Pro')).getByText('60 AI generations a day (600 a month)')).toBeInTheDocument();
     expect(within(card('Free trial')).getByText("40 AI generations in total, which don't reset")).toBeInTheDocument();
     expect(within(card('Free trial')).getByText('Interview questions and AI drafts for 2 chapters')).toBeInTheDocument();
@@ -74,7 +74,7 @@ describe('Pricing page', () => {
     });
     render(<PricingPage />);
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
-    expect(card('Pro')).toHaveTextContent('$49 / month');
+    expect(card('Pro')).toHaveTextContent('$49 / month plus tax');
   });
 
   test('says what the card statement shows, from the live answer', async () => {
@@ -113,7 +113,7 @@ describe('Pricing page', () => {
     (global.fetch as jest.Mock).mockRejectedValue(new Error('offline'));
     render(<PricingPage />);
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
-    expect(card('Pro')).toHaveTextContent('$49 / month');
+    expect(card('Pro')).toHaveTextContent('$49 / month plus tax');
   });
 
   test('sends both plans to sign-up and calls the free tier a trial, never a plan', () => {
