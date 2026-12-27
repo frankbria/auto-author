@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import { z } from '@/lib/zod';
 import { sanitizeText } from '../security';
 
 export const bookCreationSchema = z.object({

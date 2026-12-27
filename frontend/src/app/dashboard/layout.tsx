@@ -109,7 +109,7 @@ export default function DashboardLayout({
         {/* Footer */}
         <footer className="bg-card border-t border-border py-4 px-6">
           <div className="container mx-auto text-center text-muted-foreground text-sm">
-            <p>© 2025 Noatak Enterprises, LLC, dba Auto Author. All rights reserved.</p>
+            <p>© {new Date().getFullYear()} Noatak Enterprises, LLC, dba Auto Author. All rights reserved.</p>
           </div>
         </footer>
       </div>

@@ -54,6 +54,21 @@ const eslintConfig = [
       "@typescript-eslint/no-unused-vars": "warn",
     },
   },
+  {
+    // Zod comes from @/lib/zod, which turns off its eval probe: a direct import would bring
+    // the Firefox CSP report back on any page whose schema is parsed first (27 Dec, fault F).
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/zod.ts", "**/__tests__/**", "**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [{ name: "zod", message: "Import { z } from '@/lib/zod' (it sets jitless, see that file)." }],
+          patterns: [{ group: ["zod/*"], message: "Import { z } from '@/lib/zod' (it sets jitless, see that file)." }],
+        },
+      ],
+    },
+  },
 ];
 
 export default eslintConfig;

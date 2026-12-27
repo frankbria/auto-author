@@ -6,8 +6,8 @@ test.use({ hasTouch: true });
 const noSidewaysScroll = async (page: Page, what: string) =>
   expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${what}: sideways scroll`).toBe(0);
 
-test('the chapter picker, outline page and settings tabs fit a 360px phone (#1426)', async ({ page }) => {
-  test.setTimeout(120_000);
+test('the chapter picker, outline page and settings tabs fit a 360px phone (#1426), and the tabs a 393 and 412px one', async ({ page }) => {
+  test.setTimeout(180_000);
   await page.setViewportSize({ width: 360, height: 740 });
   await signUpAndVerify(page, `phone-layout-${Date.now()}@example.com`);
   const { id } = await bookWith(page, TITLES);
@@ -45,9 +45,42 @@ test('the chapter picker, outline page and settings tabs fit a 360px phone (#142
   const farthest = (await deletes.first().boundingBox())!;
   expect.soft(farthest.x + farthest.width, 'the last button is inside its card').toBeLessThanOrEqual(row.x + row.width);
 
-  await page.goto('/dashboard/settings');
-  for (const name of ['Writing', 'Export', 'Notifications', 'Billing', 'Security']) {
-    await fitsTheScreen(page, page.getByRole('tab', { name }), `${name} tab`);
+  // The settings tabs: one row at every phone width, scrolling sideways inside the bar when they don't fit,
+  // each tab 44px tall and reached with the arrow keys (the 27 Dec check found Security alone on a second row).
+  const names = ['Writing', 'Export', 'Notifications', 'Billing', 'Security'];
+  for (const width of [360, 393, 412]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto('/dashboard/settings');
+    const tabs = page.getByRole('tab');
+    await expect(tabs).toHaveCount(names.length);
+    const boxes = await Promise.all(names.map((name) => page.getByRole('tab', { name }).boundingBox()));
+    for (const [i, box] of boxes.entries()) {
+      expect.soft(box!.y, `${width}px: ${names[i]} on the first tab's row`).toBe(boxes[0]!.y);
+      expect.soft(box!.height, `${width}px: ${names[i]} height`).toBeGreaterThanOrEqual(44);
+    }
+    await noSidewaysScroll(page, `settings at ${width}px`);
+
+    await page.getByRole('tab', { name: 'Writing' }).focus();
+    for (const name of names) {
+      if (name !== 'Writing') await page.keyboard.press('ArrowRight');
+      await expect.soft(page.getByRole('tab', { name }), `${width}px: ${name} chosen with the keyboard`).toHaveAttribute('aria-selected', 'true');
+      await fitsTheScreen(page, page.getByRole('tab', { name }), `${width}px: ${name} tab, once chosen`);
+    }
   }
-  await noSidewaysScroll(page, 'settings');
+
+  // A link that opens the last tab shows it, not the first ones.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/dashboard/settings?tab=security');
+  await expect(page.getByRole('tab', { name: 'Security' })).toHaveAttribute('aria-selected', 'true');
+  await fitsTheScreen(page, page.getByRole('tab', { name: 'Security' }), 'Security tab, opened by a link');
+
+  // Chosen while every tab fits (a phone on its side), then the phone is turned upright: it stays in view.
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.goto('/dashboard/settings?tab=security');
+  await expect(page.getByRole('tab', { name: 'Security' })).toHaveAttribute('aria-selected', 'true');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect.poll(async () => {
+    const box = (await page.getByRole('tab', { name: 'Security' }).boundingBox())!;
+    return box.x + box.width <= 360 && box.x >= 0;
+  }, { message: 'Security tab in view after the phone is turned upright' }).toBe(true);
 });

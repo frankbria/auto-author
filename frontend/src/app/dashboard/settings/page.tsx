@@ -20,6 +20,8 @@ import { toast } from '@/lib/toast';
 
 // Keep in sync with the TabsTrigger values rendered below.
 const SETTINGS_TABS = ['writing', 'export', 'notifications', 'billing', 'security'];
+// A phone's tab: 44px tall, kept at its width so the bar scrolls rather than squeezing it.
+const PHONE_TAB = 'max-sm:min-h-11 max-sm:shrink-0 max-sm:px-2.5';
 
 // After checkout, how often and for how long the plan is read again. GET /users/me
 // allows 20 reads a minute, and this stays well inside that.
@@ -39,6 +41,27 @@ export default function SettingsPage() {
   // Sync the stored theme once per page visit — not on retries after edits.
   const themeSyncedRef = useRef(false);
   const [activeTab, setActiveTab] = useState('writing');
+  // On a phone the tab bar scrolls sideways: bring the chosen tab into it, as when a link opens Billing,
+  // and again when the bar changes size, as when the phone is turned. Scrolled by hand rather than with
+  // scrollIntoView, which would move the page too.
+  const tabListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = tabListRef.current;
+    if (!list) return;
+    const showActiveTab = () => {
+      const tab = list.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
+      if (!tab || list.scrollWidth <= list.clientWidth) return;
+      if (tab.offsetLeft < list.scrollLeft) list.scrollLeft = tab.offsetLeft;
+      else if (tab.offsetLeft + tab.offsetWidth > list.scrollLeft + list.clientWidth) {
+        list.scrollLeft = tab.offsetLeft + tab.offsetWidth - list.clientWidth;
+      }
+    };
+    showActiveTab();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(showActiveTab);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [activeTab]);
   const [isSaving, setIsSaving] = useState(false);
   // 'loading' | 'loaded' | 'error'. Saving is only allowed after a successful load
   // so a failed/partial load can't overwrite persisted preferences with UI defaults.
@@ -222,12 +245,17 @@ export default function SettingsPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-6 w-full max-sm:h-auto max-sm:flex-wrap">
-          <TabsTrigger value="writing">Writing</TabsTrigger>
-          <TabsTrigger value="export">Export</TabsTrigger>
-          <TabsTrigger value="notifications">Notifications</TabsTrigger>
-          <TabsTrigger value="billing">Billing</TabsTrigger>
-          <TabsTrigger value="security">Security</TabsTrigger>
+        {/* Phones: one row that scrolls sideways when the five tabs don't fit, each tab 44px tall.
+            `relative` makes the list the tabs' offsetParent, for the scroll above. */}
+        <TabsList
+          ref={tabListRef}
+          className="relative mb-6 w-full max-sm:h-auto max-sm:justify-start max-sm:overflow-x-auto max-sm:[scrollbar-width:thin]"
+        >
+          <TabsTrigger value="writing" className={PHONE_TAB}>Writing</TabsTrigger>
+          <TabsTrigger value="export" className={PHONE_TAB}>Export</TabsTrigger>
+          <TabsTrigger value="notifications" className={PHONE_TAB}>Notifications</TabsTrigger>
+          <TabsTrigger value="billing" className={PHONE_TAB}>Billing</TabsTrigger>
+          <TabsTrigger value="security" className={PHONE_TAB}>Security</TabsTrigger>
         </TabsList>
 
         {loadState === 'loading' && activeTab !== 'security' ? (
