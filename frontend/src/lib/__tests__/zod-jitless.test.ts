@@ -19,6 +19,10 @@ function parseWithSpy(load: () => void): jest.Mock {
   return spy;
 }
 
+// Under `jest --coverage` (as in CI) every instrumented module calls Function('return this') to find the
+// global object for its counters. That call is the coverage tool's, not Zod's: everything else counts.
+const nonCoverageCalls = (spy: jest.Mock) => spy.mock.calls.filter((args) => !(args.length === 1 && args[0] === 'return this'));
+
 const book = { title: 'A title', subtitle: '', description: '', genre: '', target_audience: '' };
 
 // Zod keeps its config on globalThis, so a fresh module registry alone keeps it: clear it, as a new page has none.
@@ -33,7 +37,7 @@ describe('Zod without eval', () => {
       expect(bookCreationSchema.safeParse(book).success).toBe(true);
     });
 
-    expect(spy).not.toHaveBeenCalled();
+    expect(nonCoverageCalls(spy)).toEqual([]);
   });
 
   it('parses an object through @/lib/zod without calling Function', () => {
@@ -42,7 +46,7 @@ describe('Zod without eval', () => {
       expect(z.object({ name: z.string() }).parse({ name: 'x' })).toEqual({ name: 'x' });
     });
 
-    expect(spy).not.toHaveBeenCalled();
+    expect(nonCoverageCalls(spy)).toEqual([]);
   });
 
   // The control: the spy does see Zod's probe when nothing turns it off, so the tests above can fail.
