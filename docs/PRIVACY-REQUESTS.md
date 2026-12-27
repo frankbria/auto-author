@@ -16,7 +16,7 @@ interests, so people can object. Nobody has to give a reason. Don't record one.
 
    ```bash
    docker compose exec backend python -m app.scripts.milestones_off ada@example.com   # staging
-   /opt/auto-author-app/bin/compose exec backend python -m app.scripts.milestones_off ada@example.com   # production
+   <production-app-dir>/bin/compose exec backend python -m app.scripts.milestones_off ada@example.com   # production
    ```
 
 3. Check it says "Progress milestones are off for this account, and the dates it

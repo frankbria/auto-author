@@ -396,7 +396,7 @@ to a live extension is what puts it in scope.
 
 ## Staging secrets
 
-Application secrets live in `/opt/auto-author/.env` **on the box**, not in GitHub.
+Application secrets live in `<app-dir>/.env` **on the box**, not in GitHub.
 
 **One exception, and it is the one that matters:** `MONGODB_URI` is synced from the
 `staging` environment secret by `.github/workflows/sync-staging-env.yml`

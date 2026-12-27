@@ -2,7 +2,7 @@ name: Sync Staging Env
 
 # Makes the `staging` environment secret MONGODB_URI actually authoritative.
 #
-# Why this exists (#537): application secrets live in /opt/auto-author/.env on the
+# Why this exists (#537): application secrets live in the app directory's .env on the
 # box, and until now NO workflow wrote that file. Updating the GitHub secret
 # therefore changed nothing that runs — a trap that cost a real outage its first
 # hour of debugging, because the secret's `updated_at` says the credential was
@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Shared with the deploy workflow on purpose: both mutate /opt/auto-author and
+  # Shared with the deploy workflow on purpose: both mutate the app directory and
   # both bounce containers. Never let them interleave on one box.
   group: deploy-staging
   cancel-in-progress: false
@@ -50,6 +50,7 @@ jobs:
     # GitHub pastes into the script (#816).
     env:
       RECREATE: ${{ inputs.recreate }}
+      APP_DIR: ${{ vars.STAGING_APP_DIR }}
 
     steps:
       # First (#816); scripts/test_workflow_inputs_not_in_run.py runs this script.
@@ -60,8 +61,18 @@ jobs:
             exit 1
           fi
 
+      # The box's app directory is the repository variable STAGING_APP_DIR, so
+      # this public repo names no server path. It reaches the box's shell, so it
+      # must be a plain absolute path; where it is used it is also quoted (%q).
+      - name: Check the app directory
+        run: |
+          if [[ ! "$APP_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::the repository variable STAGING_APP_DIR must be set to the box's app directory, an absolute path"
+            exit 1
+          fi
+
       # Same access path as the deploy: the box firewalls :22 off the public
-      # internet except from the owner's home subnet, and the runner reaches it
+      # internet, and the runner reaches it
       # over Tailscale. Both tags are required — Tailscale matches the OAuth
       # client's FULL tag set, not a subset. See deploy-staging-containers.yml.
       - name: Connect to Tailscale
@@ -154,7 +165,7 @@ jobs:
             ${{ secrets.USER }}@"$STAGING_BOX" \
             'set -euo pipefail; docker exec -i auto-author-backend-1 python -c "import sys, pymongo; uri = sys.stdin.readline().strip(); pymongo.MongoClient(uri, serverSelectionTimeoutMS=8000).admin.command(\"ping\"); print(\"PRE-FLIGHT PING OK\")"'
 
-      - name: Write MONGODB_URI into /opt/auto-author/.env
+      - name: Write MONGODB_URI into the box's .env
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
         run: |
@@ -164,11 +175,11 @@ jobs:
           # masking does not.
           printf '%s\n' "${MONGODB_URI}" | ssh -i ~/.ssh/staging_key \
             -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
-            ${{ secrets.USER }}@"$STAGING_BOX" '
+            ${{ secrets.USER }}@"$STAGING_BOX" "APP_DIR=$(printf '%q' "$APP_DIR")"'
               set -euo pipefail
               IFS= read -r VALUE
               [ -n "$VALUE" ] || { echo "empty value reached the box"; exit 1; }
-              cd /opt/auto-author
+              cd "$APP_DIR"
 
               # Timestamped backup, kept. Rolling this back by hand at 2am should
               # not require reconstructing a 26-key file from memory.
@@ -196,7 +207,7 @@ jobs:
           ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
             ${{ secrets.USER }}@"$STAGING_BOX" \
             "set -euo pipefail
-             cd /opt/auto-author
+             cd $(printf '%q' "$APP_DIR")
              # docker-compose.staging.yml pins both images to
              # \${IMAGE_TAG:?IMAGE_TAG is required}, and the deploy workflow only
              # exports it for the duration of its own SSH session — nothing on the

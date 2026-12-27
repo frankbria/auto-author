@@ -3,7 +3,7 @@
 **Last Updated**: 2026-10-14
 **Deploy path**: containers, live since 2026-08-12 (#484)
 
-Staging is https://dev.autoauthor.app (frontend) and https://api.dev.autoauthor.app
+Staging is <staging-url> (frontend) and <staging-api-url>
 (backend). It runs as Docker containers on a **shared VPS** — other applications
 live on the same box, so every step here is a check, not an assumption.
 
@@ -19,9 +19,9 @@ live on the same box, so every step here is a check, not an assumption.
 Shared VPS
 ├── nginx (:80/:443, TLS termination + security headers; CORS itself comes
 │         from the backend's CORSMiddleware / BACKEND_CORS_ORIGINS)
-│   ├── dev.autoauthor.app      → 127.0.0.1:3002  (frontend container)
-│   └── api.dev.autoauthor.app  → 127.0.0.1:8000  (backend container)
-├── /opt/auto-author/
+│   ├── <staging-host>      → 127.0.0.1:3002  (frontend container)
+│   └── <staging-api-host>  → 127.0.0.1:8000  (backend container)
+├── <app-dir>/
 │   ├── docker-compose.yml            shipped by the deploy
 │   ├── docker-compose.staging.yml    shipped by the deploy
 │   └── .env                          NOT shipped — hand-maintained secrets
@@ -55,7 +55,7 @@ The box is shared, so only nginx may face the internet:
   headers; don't.
 - **Host firewall (defense in depth)** — ufw is active, default-deny inbound,
   only 22/80/443 allowed. Verified 2026-07-10: off-box `curl` to `:8000` and
-  `:3002` times out while `https://dev.autoauthor.app` serves normally.
+  `:3002` times out while `<staging-url>` serves normally.
 - **Verify after a deploy** — `ss -tlnp | grep -E ':8000|:3002'` must show only
   `127.0.0.1` binds.
 
@@ -63,7 +63,7 @@ The box is shared, so only nginx may face the internet:
 
 ## The box `.env` is the source of truth
 
-`/opt/auto-author/.env` carries every application secret. The deploy ships
+`<app-dir>/.env` carries every application secret. The deploy ships
 compose files and runs `docker compose up`; the values come from that file.
 
 **Two workflows write keys of it.** Both keep a timestamped `.env.bak.*` (the
@@ -149,7 +149,7 @@ and Cloudinary keys never enter the Next.js process. Consequences:
 Editing a value requires **recreating** the containers, not restarting them:
 
 ```bash
-cd /opt/auto-author
+cd <app-dir>
 # The staging overlay pins image: ...:${IMAGE_TAG:?}, so `up -d` needs IMAGE_TAG.
 # It is a per-deploy release id the workflow exports inline (never written to
 # .env), so it is absent in a manual shell — without it compose aborts during
@@ -271,7 +271,7 @@ session, so the Dashboard default never decides it. Turn it on in this order:
    labelled "Eligible for Managed Payments".
 3. Settings → Business details → support email `support@autoauthor.app`. Link
    escalates customer issues there and may refund if nobody answers in 48 hours.
-4. Add `STRIPE_MANAGED_PAYMENTS=true` to `/opt/auto-author/.env` and **recreate**
+4. Add `STRIPE_MANAGED_PAYMENTS=true` to `<app-dir>/.env` and **recreate**
    the containers (see above).
 5. Start a checkout and confirm Stripe's page says it is sold through Link and
    shows a tax line for a taxable address.
@@ -289,7 +289,7 @@ off until `STRIPE_AUTOMATIC_TAX=true` is in the box `.env`. Turn it on in this o
 1. In the Stripe Dashboard (in the same mode, test or live, as `STRIPE_SECRET_KEY`):
    Tax → set the origin address and add a registration for each place you must
    collect in.
-2. Add `STRIPE_AUTOMATIC_TAX=true` to `/opt/auto-author/.env` and **recreate** the
+2. Add `STRIPE_AUTOMATIC_TAX=true` to `<app-dir>/.env` and **recreate** the
    containers (see above).
 3. Start a checkout and confirm Stripe's page shows a tax line.
 
@@ -302,7 +302,7 @@ Doing step 2 before step 1 makes Stripe reject every checkout (the API returns 5
    `sudo ss -ltnp | grep -E ':(8000|3002)'`
 2. **Docker.** Daemon installed and running; note containers belonging to other
    applications: `docker ps -a`
-3. **Directory.** `mkdir -p /opt/auto-author`, then place the two compose files
+3. **Directory.** `mkdir -p <app-dir>`, then place the two compose files
    and the `.env`. Secrets live only in that file — never baked into an image.
 4. **Registry access.** Nothing to set up. Each deploy logs in to ghcr.io with
    the job's own `GITHUB_TOKEN` (`packages: read`) in a throwaway docker config
@@ -313,8 +313,8 @@ Doing step 2 before step 1 makes Stripe reject every checkout (the API returns 5
 5. **nginx.** Upstreams point at `127.0.0.1:8000` / `127.0.0.1:3002`. Unchanged
    from the PM2 setup — which is why those ports were kept.
 
-   The `dev.autoauthor.app` vhost logs to
-   `/var/log/nginx/dev.autoauthor.app.access.log` (#1223), added by the manual
+   The `<staging-host>` vhost logs to
+   `/var/log/nginx/<staging-host>.access.log` (#1223), added by the manual
    **Staging nginx Access Log** workflow (`staging-nginx-access-log.yml`; dry
    run by default). Look there first when the post-deploy E2E times out
    loading a page: no lines for the window means the requests never reached
@@ -373,7 +373,7 @@ can never race on the box.
 ```bash
 curl -s 127.0.0.1:8000/api/v1/health          # real dependency checks since #333
 curl -s -o /dev/null -w '%{http_code}\n' 127.0.0.1:3002/
-curl -s -o /dev/null -w '%{http_code}\n' https://dev.autoauthor.app/
+curl -s -o /dev/null -w '%{http_code}\n' <staging-url>/
 ```
 
 `/health` pings Mongo and asserts required secrets are present, so a
@@ -392,7 +392,7 @@ gh workflow run deploy-staging-containers.yml -f image_tag=sha-<previous>
 The workflow's only input is `image_tag`. To do the same by hand on the box:
 
 ```bash
-cd /opt/auto-author
+cd <app-dir>
 IMAGE_TAG=sha-<previous> ENVIRONMENT=staging docker compose \
   -f docker-compose.yml -f docker-compose.staging.yml up -d
 ```
@@ -426,7 +426,7 @@ both ignore the field.
 
 **Compose exits with `MONGODB_URI is required`** — the box `.env` is missing that
 key, or the deploy is running from a directory without it. This is the assertion
-working; check `/opt/auto-author/.env`.
+working; check `<app-dir>/.env`.
 
 **Compose exits with `ENVIRONMENT is required`** — the shell running compose
 did not export `ENVIRONMENT`. There is deliberately no default (#777): the
@@ -446,7 +446,7 @@ confirm the holder is ours before killing anything.
 **Logs**
 
 ```bash
-cd /opt/auto-author
+cd <app-dir>
 # Every compose command interpolates the files: export IMAGE_TAG and
 # ENVIRONMENT=staging first, as in the recreate snippet above.
 docker compose -f docker-compose.yml -f docker-compose.staging.yml logs --tail=100 backend
@@ -475,7 +475,7 @@ Cloudinary or local `uploads/`) that no `books.cover_image_url` /
 prefixes is listed or deleted.
 
 ```bash
-cd /opt/auto-author   # IMAGE_TAG and ENVIRONMENT exported as in the recreate snippet above
+cd <app-dir>   # IMAGE_TAG and ENVIRONMENT exported as in the recreate snippet above
 docker compose exec backend python -m app.scripts.sweep_orphaned_uploads           # dry run
 docker compose exec backend python -m app.scripts.sweep_orphaned_uploads --apply   # delete
 ```

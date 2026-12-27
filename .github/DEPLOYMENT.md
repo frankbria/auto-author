@@ -14,7 +14,7 @@ under `Settings` → `Environments` → `staging` for environment-scoped ones.
 > the compose files and runs `docker compose up` — **it writes no env file**.
 > Every application secret (`MONGODB_URI`, `DATABASE_NAME`, `BETTER_AUTH_SECRET`,
 > `OPENAI_API_KEY`, Stripe, AWS, Cloudinary, …) is read from
-> `/opt/auto-author/.env` **on the server**, which is maintained by hand.
+> `<app-dir>/.env` **on the server**, which is maintained by hand.
 >
 > **The one exception is `MONGODB_URI`.** `sync-staging-env.yml` (manual
 > dispatch, #537) writes the `staging` environment secret `MONGODB_URI` into
@@ -39,8 +39,8 @@ under `Settings` → `Environments` → `staging` for environment-scoped ones.
 
 | Workflow | Reads |
 |---|---|
-| `deploy-staging-containers.yml` | `TS_CLIENT_ID`, `TS_AUTH_SECRET`, `SSH_KEY`, `STAGING_KNOWN_HOSTS`, `USER`, `STAGING_TS_HOST` (falls back to `HOST`) |
-| `sync-staging-env.yml` | the same server-access secrets, plus `MONGODB_URI` (staging environment) |
+| `deploy-staging-containers.yml` | `TS_CLIENT_ID`, `TS_AUTH_SECRET`, `SSH_KEY`, `STAGING_KNOWN_HOSTS`, `USER`, `STAGING_TS_HOST` (falls back to `HOST`); repository variable `STAGING_APP_DIR` (the box's app directory) |
+| `sync-staging-env.yml`, `set-staging-billing.yml` | the same server-access secrets and `STAGING_APP_DIR`, plus `MONGODB_URI` for the env sync (staging environment) |
 | `build-images.yml` | `GITHUB_TOKEN` (automatic); staging and production environment **variables** `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_BETTER_AUTH_URL`, `NEXT_PUBLIC_SENTRY_DSN` |
 | `e2e-staging-tests.yml` | `TEST_USER_EMAIL`, `TEST_USER_PASSWORD` (staging environment) |
 | `staging-health.yml`, `production-health.yml` | nothing — public URLs only |
@@ -69,6 +69,10 @@ secret falls back to the repository secret of the same name, and the repo-level
 | secret | `PRODUCTION_TS_CLIENT_ID` | Tailscale OAuth client id (its own client, not staging's) |
 | secret | `PRODUCTION_TS_AUTH_SECRET` | Tailscale OAuth client secret |
 | variable | `PRODUCTION_TS_TAGS` | That client's **full** tag set, comma-separated (#490: a subset is rejected) |
+| variable | `PRODUCTION_DEPLOY_INBOX` | The wrapper's inbox directory on the box (`<deploy-inbox>`) |
+| variable | `PRODUCTION_DEPLOY_WRAPPER` | The wrapper's absolute path on the box (`<deploy-wrapper>`), exactly as the box lets `deploy` run it with sudo |
+
+This repository is public, so it names no server: box names, paths on the boxes and the staging, API and analytics hostnames are placeholders in the docs (`<app-dir>`, `<staging-api-url>` and so on), and the workflows read the paths from the variables above. The team's private ops notes hold the values. `scripts/test_no_operator_network_identifiers.py` keeps them out.
 
 `DEPLOY_USER` is the one repository-level value. It is not secret, and it is a
 variable, so it can never fall back to staging's repository secret `USER`. The
@@ -78,18 +82,18 @@ old `PRODUCTION_SSH_USER` secret and the `PRODUCTION_DEPLOY_PATH`,
 
 **CI is not root on the box.** The workflow logs in as `deploy` and runs no
 docker command. It uploads the two compose files to
-`/var/lib/prod-deploy/auto-author/incoming/`, writes the tag to
-`/var/lib/prod-deploy/auto-author/tag` and runs
-`sudo -n /usr/local/sbin/prod-deploy-auto-author`, with no arguments and the
+`<deploy-inbox>/incoming/`, writes the tag to
+`<deploy-inbox>/tag` and runs
+`sudo -n <deploy-wrapper>`, with no arguments and the
 job's ghcr.io login on stdin. That is the only thing sudo lets `deploy` run for
 this app (`/etc/sudoers.d/deploy`). The root-owned wrapper:
 
 - accepts only a `sha-` tag;
 - refuses the run if either upload differs byte for byte from the reviewed
-  copies in `/usr/local/lib/prod-deploy/auto-author/approved/`;
-- puts those copies in `/opt/auto-author-app`;
+  copies in `<approved-dir>`;
+- puts those copies in `<production-app-dir>`;
 - runs compose there as project `auto-author-app`, with the box-local
-  `docker-compose.prod2.yml` port overlay;
+  compose override's port overlay;
 - prints `previous-tag=<tag>` (the summary's rollback target), pulls, starts,
   health-checks backend `:8000` and frontend `:3003`, checks the frontend env
   for backend secrets (#781, the same pattern as staging) and prunes;
@@ -110,21 +114,21 @@ commit to be on `main`. CI's upload never becomes root's copy.
 
 **Side-by-side layout (#1339).** The production box also serves the
 `autoauthor.app` landing page, as its own compose project `auto-author` in
-`/opt/auto-author` on host port 3002. The app runs next to it:
+`<landing-dir>` on host port 3002. The app runs next to it:
 
 | | Landing page | App |
 |---|---|---|
-| Directory | `/opt/auto-author` | `/opt/auto-author-app` |
+| Directory | `<landing-dir>` | `<production-app-dir>` |
 | Compose project | `auto-author` | `auto-author-app` |
 | Host ports | 3002 | frontend 3003, backend 8000 |
-| Served at | `autoauthor.app` | `app.autoauthor.app`, `api.app.autoauthor.app` |
+| Served at | `autoauthor.app` | `app.autoauthor.app`, `<production-api-host>` |
 
 The wrapper hard-codes the app's column. CI cannot point it at the landing's
 directory, project or port, which is why the workflow no longer needs its own
 "Refuse to touch another app" check.
 
-On the box, `/opt/auto-author-app/bin/compose` wraps the same compose call (with
-a box-local `docker-compose.prod2.yml` that pins the same two host ports) for
+On the box, `<production-app-dir>/bin/compose` wraps the same compose call (with
+the box-local compose override that pins the same two host ports) for
 running things by hand; the nightly backup is set up as in
 docs/BACKUP-RESTORE.md → Production paths.
 
@@ -136,7 +140,7 @@ reviewers: `build-images.yml` borrows the `production` environment for its
 hold every image build. The deploy is gated by being manual-dispatch only.
 
 The same environment carries the frontend build **variables**
-`NEXT_PUBLIC_API_URL` (`https://api.app.autoauthor.app/api/v1`),
+`NEXT_PUBLIC_API_URL` (`<production-api-url>/api/v1`),
 `NEXT_PUBLIC_BETTER_AUTH_URL` (`https://app.autoauthor.app`) and, optionally,
 `NEXT_PUBLIC_SENTRY_DSN`. `build-images.yml` fails the production frontend
 build if either URL is unset, or if the API URL doesn't end in `/api/v1`.
@@ -144,7 +148,7 @@ build if either URL is unset, or if the API URL doesn't end in `/api/v1`.
 On the box, the `.env` holds the application secrets exactly as staging's does,
 plus `BETTER_AUTH_URL`, which the production overlay requires instead of
 inheriting the base file's staging default. Production is
-`https://app.autoauthor.app` with the API at `https://api.app.autoauthor.app`
+`https://app.autoauthor.app` with the API at `<production-api-url>`
 (#778: the frontend on a subdomain, the API at `api.<that subdomain>`, so the
 session cookie is shared between them). Rollback: re-run the workflow with the
 tag the run summary lists as "previously running".
@@ -171,22 +175,22 @@ the box. Setting one only in the box `.env` changes nothing the browser sees.
 
 | Variable | Description | Example |
 |----------|-------------|---------|
-| `NEXT_PUBLIC_API_URL` | Backend API URL, including the version prefix | `https://api.dev.autoauthor.app/api/v1` |
-| `NEXT_PUBLIC_BETTER_AUTH_URL` | Frontend application URL | `https://dev.autoauthor.app` |
+| `NEXT_PUBLIC_API_URL` | Backend API URL, including the version prefix | `<staging-api-url>/api/v1` |
+| `NEXT_PUBLIC_BETTER_AUTH_URL` | Frontend application URL | `<staging-url>` |
 | `NEXT_PUBLIC_SENTRY_DSN` | Frontend Sentry DSN; empty ⇒ Sentry off. A DSN is designed to be public | — |
 
 The session cookie's domain is derived from the frontend URL's host:
-`dev.autoauthor.app` yields `.dev.autoauthor.app`, which the API at
-`api.dev.autoauthor.app` also receives. **Production must not put the frontend
+`<staging-host>` yields `.<staging-host>`, which the API at
+`<staging-api-host>` also receives. **Production must not put the frontend
 on the apex with the API at `api.<apex>`** (#778). `.autoauthor.app` would also
 match the shared staging box, so an apex gets a host-only cookie that
 `api.autoauthor.app` never receives. Use a subdomain for production
-(`app.autoauthor.app` + `api.app.autoauthor.app`), or serve the API from the
+(`app.autoauthor.app` + `<production-api-host>`), or serve the API from the
 frontend's own host.
 
 ---
 
-## Application values (keys in `/opt/auto-author/.env`)
+## Application values (keys in `<app-dir>/.env`)
 
 `docker-compose.yml` passes the whole file to the backend and a fixed list of
 names to the frontend. It asserts the required ones with `${VAR:?...}`, so a
@@ -256,8 +260,8 @@ degraded — which is worse than a loud failure. Set them.
 2. Dispatch the deploy with that tag:
    `gh workflow run deploy-staging-containers.yml -f image_tag=sha-<short>`.
 3. The workflow waits for both containers to answer locally; then check
-   `https://api.dev.autoauthor.app/api/v1/health` and
-   `https://dev.autoauthor.app/api/health` from outside.
+   `<staging-api-url>/api/v1/health` and
+   `<staging-url>/api/health` from outside.
 4. `e2e-staging-tests.yml` runs after a successful deploy, with the specs from
    the commit the deploy was dispatched from (normally the deployed build; not
    after a rollback to an older tag). Wait for it before calling the deploy done.
@@ -278,12 +282,12 @@ degraded — which is worse than a loud failure. Set them.
   for bad credentials and `error: TimeoutError` when the IP allowlist or the
   cluster blocks it (the ping is cut off after 5 seconds).
 - `docker compose -f docker-compose.yml -f docker-compose.staging.yml logs --tail=100 backend`
-  in `/opt/auto-author` (export `IMAGE_TAG` and `ENVIRONMENT` first; see
+  in `<app-dir>` (export `IMAGE_TAG` and `ENVIRONMENT` first; see
   `docs/STAGING-DEPLOYMENT.md`).
 - Check which keys the box has, **without printing their values**:
   ```bash
-  cut -d= -f1 /opt/auto-author/.env    # names only
-  grep -c '^BETTER_AUTH_SECRET=.\+' /opt/auto-author/.env   # 1 = set and non-empty
+  cut -d= -f1 <app-dir>/.env    # names only
+  grep -c '^BETTER_AUTH_SECRET=.\+' <app-dir>/.env   # 1 = set and non-empty
   ```
   Never `cat` that file — it holds the database URI, the auth secret, the
   OpenAI key, and any AWS credentials, and it tends to get pasted into tickets

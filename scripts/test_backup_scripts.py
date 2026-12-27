@@ -211,12 +211,12 @@ def test_the_cron_entry_runs_the_installed_script_as_root():
              if line and not line.startswith("#") and "=" not in line.split()[0]]
     assert len(lines) == 1
     fields = lines[0].split()
-    assert fields[5] == "root" and fields[6] == "/opt/auto-author/backup/mongo_backup.sh"
+    assert fields[5] == "root" and fields[6] == "<app-dir>/backup/mongo_backup.sh"
 
 
 def test_the_production_cron_entry_points_at_the_app_not_the_landing():
-    # Production shares its box with the autoauthor.app landing page, which owns
-    # /opt/auto-author (#1339). The scripts' defaults are staging's single-app
+    # Production shares its box with the autoauthor.app landing page, so the app
+    # has its own directory (#1339). The scripts' defaults are staging's single-app
     # layout, so the production entry must override all three.
     lines = [line for line in (BACKUP / "auto-author-backup.production.cron").read_text().splitlines()
              if line and not line.startswith("#") and not line.startswith(("SHELL=", "PATH="))]
@@ -225,11 +225,20 @@ def test_the_production_cron_entry_points_at_the_app_not_the_landing():
     assert fields[:6] == ["30", "9", "*", "*", "*", "root"]
     assignments = dict(f.split("=", 1) for f in fields[6:9])
     assert assignments == {
-        "APP_ENV": "/opt/auto-author-app/.env",
-        "BACKUP_ENV": "/opt/auto-author-app/backup.env",
+        "APP_ENV": "<app-dir>/.env",
+        "BACKUP_ENV": "<app-dir>/backup.env",
         "BACKEND_CONTAINER": "auto-author-app-backend-1",
     }
-    assert fields[9] == "/usr/local/lib/auto-author-app-backup/mongo_backup.sh"
+    assert fields[9] == "<backup-scripts-dir>/mongo_backup.sh"
+
+
+@pytest.mark.parametrize("script", ["mongo_backup.sh", "restore_drill.sh"])
+def test_the_default_env_files_sit_beside_the_scripts_directory(script):
+    # Staging's layout: <app dir>/backup/<script>, with .env and backup.env in
+    # <app dir>. Relative to the script, so this public repo names no path.
+    text = (BACKUP / script).read_text()
+    assert 'APP_ENV="${APP_ENV:-$SCRIPT_DIR/../.env}"' in text
+    assert 'BACKUP_ENV="${BACKUP_ENV:-$SCRIPT_DIR/../backup.env}"' in text
 
 
 def test_the_drill_removes_the_scratch_databases_volumes():

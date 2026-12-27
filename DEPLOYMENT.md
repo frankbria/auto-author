@@ -13,7 +13,7 @@
 | Stage | Where | How it is deployed |
 |-------|-------|--------------------|
 | **Local development** | Your machine | `npm run dev` + `uvicorn --reload` (below) |
-| **Staging** | https://dev.autoauthor.app (API: https://api.dev.autoauthor.app) | `deploy-staging-containers.yml`, dispatched with an image tag (below) |
+| **Staging** | <staging-url> (API: <staging-api-url>) | `deploy-staging-containers.yml`, dispatched with an image tag (below) |
 | **Production** | Not yet provisioned | — |
 
 Staging runs on a **shared VPS** — other applications live on the same box. The
@@ -176,7 +176,7 @@ Staging runs two containers (backend on `127.0.0.1:8000`, frontend on
    gh workflow run deploy-staging-containers.yml -f image_tag=sha-<short>
    ```
 
-   The workflow joins Tailscale, copies the compose files to `/opt/auto-author`,
+   The workflow joins Tailscale, copies the compose files to `<app-dir>`,
    pulls the images, runs `docker compose up -d` with `IMAGE_TAG` and
    `ENVIRONMENT=staging`, and waits for both containers to answer. Deploys are
    serialized (`concurrency: deploy-staging`).
@@ -184,7 +184,7 @@ Staging runs two containers (backend on `127.0.0.1:8000`, frontend on
    commit the deploy was dispatched from (after a rollback to an older tag, those
    are newer than the build).
 
-Application secrets come from `/opt/auto-author/.env` on the box. Only
+Application secrets come from `<app-dir>/.env` on the box. Only
 `sync-staging-env.yml` writes to it, and only the `MONGODB_URI` key; see
 [`.github/DEPLOYMENT.md`](.github/DEPLOYMENT.md).
 
@@ -218,8 +218,8 @@ gets its quotes mangled by the dotenv reader into invalid JSON, which crashes
 `Settings()` at startup. Verify with:
 
 ```bash
-curl -s -D - -o /dev/null -X OPTIONS https://api.dev.autoauthor.app/api/v1/books \
-  -H "Origin: https://dev.autoauthor.app" \
+curl -s -D - -o /dev/null -X OPTIONS <staging-api-url>/api/v1/books \
+  -H "Origin: <staging-url>" \
   -H "Access-Control-Request-Method: POST" | grep -i access-control-allow-origin
 ```
 
@@ -238,7 +238,7 @@ lsof -i:3002 -sTCP:LISTEN        # who holds it — command, PID, user
 docker ps --format '{{.Names}} {{.Ports}}'   # is it one of our containers?
 ```
 
-If it is our container, restart it through compose (in `/opt/auto-author`, with
+If it is our container, restart it through compose (in `<app-dir>`, with
 `IMAGE_TAG` and `ENVIRONMENT` exported) rather than signalling the PID.
 
 If it belongs to something else, leave it alone and pick a different port —

@@ -26,7 +26,7 @@ No CAPTCHA and no outside service sees the visitor.
 
 ## The staging switch: `AUTH_TEST_EMAIL_DOMAINS`
 
-Our own staging checks sign up with throwaway addresses on purpose: `email-verification.spec.ts` reads its email in a mail.tm inbox. Staging's `/opt/auto-author/.env` lets named domains through:
+Our own staging checks sign up with throwaway addresses on purpose: `email-verification.spec.ts` reads its email in a mail.tm inbox. Staging's `<app-dir>/.env` lets named domains through:
 
 ```
 AUTH_TEST_EMAIL_DOMAINS=euploading.com

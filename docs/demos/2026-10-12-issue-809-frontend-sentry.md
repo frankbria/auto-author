@@ -108,11 +108,11 @@ error reports sent: 1
 Staging today. Its image is built without a Sentry address (the staging environment has no NEXT_PUBLIC_SENTRY_DSN variable), so its CSP names no Sentry host and the SDK stays off. Setting that variable is what turns this on.
 
 ```bash
-curl -sI -m 15 https://dev.autoauthor.app/auth/sign-in | grep -i '^content-security-policy' | sed -E 's/.*(connect-src[^;]*).*/\1/'
+curl -sI -m 15 <staging-url>/auth/sign-in | grep -i '^content-security-policy' | sed -E 's/.*(connect-src[^;]*).*/\1/'
 ```
 
 ```output
-connect-src 'self' https://api.dev.autoauthor.app
+connect-src 'self' <staging-api-url>
 ```
 
 The same behaviour as unit tests.

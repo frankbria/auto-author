@@ -8,7 +8,7 @@ AI-assisted long-form non-fiction writing. Next.js frontend + FastAPI backend, M
 
 Detailed per-issue changelog: [`docs/CHANGELOG.md`](docs/CHANGELOG.md). Append new entries **there**, not here.
 
-**Latest state (2026-10-10):** The 2026-10-01 SaaS launch review is the working backlog. Its issues carry a `[PX.Y]` title prefix and are worked lowest first. Every P0 is closed except two that wait on the operator: #773 (the support mailbox needs an MX record) and #782 (production deploy path, parked as draft PR #911). On that date 72 P1 and 20 P2 issues were open. **Production (#782, go-ahead 2026-11-30)** is https://app.autoauthor.app (API https://api.app.autoauthor.app) on frank-prod2-server, alongside staging; a production deploy needs the owner's yes each time. See `.github/DEPLOYMENT.md` → Production deploy. The supply-chain audit gate is baselined: `scripts/audit_gate.py` fails CI only on advisories absent from `security-baseline.json`. Adding a dependency with a new advisory means either fixing it or adding it to that file with a reason. CI gates green and enforced.
+**Latest state (2026-10-10):** The 2026-10-01 SaaS launch review is the working backlog. Its issues carry a `[PX.Y]` title prefix and are worked lowest first. Every P0 is closed except two that wait on the operator: #773 (the support mailbox needs an MX record) and #782 (production deploy path, parked as draft PR #911). On that date 72 P1 and 20 P2 issues were open. **Production (#782, go-ahead 2026-11-30)** is https://app.autoauthor.app (API <production-api-url>) on the production box, alongside staging; a production deploy needs the owner's yes each time. See `.github/DEPLOYMENT.md` → Production deploy. The supply-chain audit gate is baselined: `scripts/audit_gate.py` fails CI only on advisories absent from `security-baseline.json`. Adding a dependency with a new advisory means either fixing it or adding it to that file with a reason. CI gates green and enforced.
 
 ---
 
@@ -47,7 +47,7 @@ BYPASS_AUTH=true npx playwright test       # Playwright's webServer sets E2E_ALL
 npx playwright test --config=playwright.real-auth.config.ts   # real auth, no bypass (#843); starts its own servers on 3001/8001
 ```
 
-### Staging E2E (real auth against https://dev.autoauthor.app)
+### Staging E2E (real auth against <staging-url>)
 
 ```bash
 cd frontend
@@ -85,10 +85,10 @@ Files under 500 lines. Never hardcode secrets. Tests before implementation. WCAG
 
 ## Deployment
 
-- Staging: https://dev.autoauthor.app (frontend), https://api.dev.autoauthor.app (backend). SSH access details are in the operator's local runbook.
+- Staging: <staging-url> (frontend), <staging-api-url> (backend). SSH access details are in the operator's local runbook.
 - **Shared box — other apps run here.** Backend is on 8000, frontend on 3002, but check nginx for current truth before assuming a port is free.
 - **Containers since 2026-08-12 (#484)** — `deploy-staging-containers.yml` ships the compose files and pulls a `sha-` image tag; the tag *is* the release id; roll back by deploying an older tag. PM2 is gone (#656, #846).
-- **Application secrets live in `/opt/auto-author/.env` on the box, not in GitHub secrets.** The one workflow that writes it is `sync-staging-env.yml` (manual), and only the `MONGODB_URI` key, from the `staging` environment secret; no other GitHub secret reaches the box. See `docs/STAGING-DEPLOYMENT.md`.
+- **Application secrets live in `<app-dir>/.env` on the box, not in GitHub secrets.** The one workflow that writes it is `sync-staging-env.yml` (manual), and only the `MONGODB_URI` key, from the `staging` environment secret; no other GitHub secret reaches the box. See `docs/STAGING-DEPLOYMENT.md`.
 
 ---
 

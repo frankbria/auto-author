@@ -69,10 +69,10 @@ $ docker inspect … --format '{{.Name}} image={{.Config.Image}}'
 /auto-author-backend-1  image=…auto-author-backend:sha-bae440a
 /auto-author-frontend-1 image=…auto-author-frontend:sha-bae440a
 
-$ curl https://api.dev.autoauthor.app/api/v1/health
+$ curl <staging-api-url>/api/v1/health
 {"status":"healthy","checks":{"mongodb":"ok","config":"ok"}}   HTTP 200
 
-$ curl https://dev.autoauthor.app/api/auth/ok      → {"ok":true}  HTTP 200
+$ curl <staging-url>/api/auth/ok      → {"ok":true}  HTTP 200
 $ curl -X POST …/api/auth/sign-in/email  (bogus)   → HTTP 401
 ```
 
@@ -119,14 +119,14 @@ broke. With an account created on 1.7, the full path works end to end:
 
 ```console
 set-cookie: __Secure-better-auth.session_token=…; Max-Age=604800;
-            Domain=.dev.autoauthor.app; Path=/; HttpOnly; Secure; SameSite=Lax
+            Domain=.<staging-host>; Path=/; HttpOnly; Secure; SameSite=Lax
 
-$ POST https://api.dev.autoauthor.app/api/v1/books/  -H "Cookie: …"   → HTTP 201
-$ GET  https://api.dev.autoauthor.app/api/v1/books/  -H "Cookie: …"   → HTTP 200, 1 book
-$ GET  https://api.dev.autoauthor.app/api/v1/books/  (no cookie)      → HTTP 401
+$ POST <staging-api-url>/api/v1/books/  -H "Cookie: …"   → HTTP 201
+$ GET  <staging-api-url>/api/v1/books/  -H "Cookie: …"   → HTTP 200, 1 book
+$ GET  <staging-api-url>/api/v1/books/  (no cookie)      → HTTP 401
 ```
 
-`SameSite=Lax` (#341) survives 1.7, and `Domain=.dev.autoauthor.app` still lets the cookie reach
+`SameSite=Lax` (#341) survives 1.7, and `Domain=.<staging-host>` still lets the cookie reach
 the backend, which validates it against Atlas directly
 (`backend/app/core/better_auth_session.py`). A full browser sign-in on 1.7 with a 1.7-created
 account also passed locally in 8.3s, cookie set, dashboard reached. So "1.7 is broken" is

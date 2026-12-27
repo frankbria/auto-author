@@ -12,7 +12,7 @@ was gathered.
 
 ## AC1 — What `x-forwarded-for` actually reaches the Next.js container
 
-`/etc/nginx/sites-available/dev.autoauthor.app`, the only `location` block for
+`/etc/nginx/sites-available/<staging-host>`, the only `location` block for
 the frontend:
 
 ```
@@ -22,7 +22,7 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
-`dev.autoauthor.app` resolves straight to the box and the response carries
+`<staging-host>` resolves straight to the box and the response carries
 `server: nginx/1.24.0 (Ubuntu)` — **one proxy hop, no CDN**.
 
 `$proxy_add_x_forwarded_for` is the whole story. It does not *set* the header, it
@@ -42,7 +42,7 @@ that sets one.
 
 ## AC2 — The shared bucket, demonstrated on staging
 
-Five sign-in POSTs to `https://dev.autoauthor.app/api/auth/sign-in/email` with a
+Five sign-in POSTs to `<staging-url>/api/auth/sign-in/email` with a
 spoofed header, then one claiming a **different** address, then one clean:
 
 ```

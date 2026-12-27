@@ -8,7 +8,7 @@ This document outlines the API endpoints available for managing book metadata in
 http://localhost:8000/api/v1
 ```
 
-Replace with the API host of the environment you are calling (staging is `https://api.dev.autoauthor.app`).
+Replace with the API host of the environment you are calling (staging is `<staging-api-url>`).
 
 ## Authentication
 

@@ -17,7 +17,7 @@ LISTEN 0      511                              *:3002             *:*
 The host firewall (ufw, default-deny) already drops external 8000/3002 — the AC "OR" branch — but nothing in the repo documented it. From an off-box machine, direct port access times out while the nginx-proxied HTTPS endpoints serve normally:
 
 ```bash
-curl -sm 5 http://<staging-host>:8000/api/v1/health -o /dev/null -w "direct 8000: %{http_code}\n" || echo "direct 8000: TIMEOUT/UNREACHABLE"; curl -sm 5 http://<staging-host>:3002 -o /dev/null -w "direct 3002: %{http_code}\n" || echo "direct 3002: TIMEOUT/UNREACHABLE"; curl -sm 10 https://api.dev.autoauthor.app/api/v1/health -o /dev/null -w "via nginx api: %{http_code}\n"; curl -sm 10 https://dev.autoauthor.app -o /dev/null -w "via nginx app: %{http_code}\n"
+curl -sm 5 http://<staging-host>:8000/api/v1/health -o /dev/null -w "direct 8000: %{http_code}\n" || echo "direct 8000: TIMEOUT/UNREACHABLE"; curl -sm 5 http://<staging-host>:3002 -o /dev/null -w "direct 3002: %{http_code}\n" || echo "direct 3002: TIMEOUT/UNREACHABLE"; curl -sm 10 <staging-api-url>/api/v1/health -o /dev/null -w "via nginx api: %{http_code}\n"; curl -sm 10 <staging-url> -o /dev/null -w "via nginx app: %{http_code}\n"
 ```
 
 ```output
@@ -32,12 +32,12 @@ via nginx app: 200
 Step 1 — pin nginx to explicit 127.0.0.1 upstreams. The server /etc/hosts maps localhost to both 127.0.0.1 and ::1; with a loopback-only IPv4 bind, "proxy_pass http://localhost:..." would try ::1 first and rely on passive failover. Explicit IPv4 removes the retry noise:
 
 ```bash
-ssh staging 'sed -i "s|proxy_pass http://localhost:8000|proxy_pass http://127.0.0.1:8000|" /etc/nginx/sites-available/api.dev.autoauthor.app; sed -i "s|proxy_pass http://localhost:3002|proxy_pass http://127.0.0.1:3002|" /etc/nginx/sites-available/dev.autoauthor.app; grep -Hn proxy_pass /etc/nginx/sites-available/api.dev.autoauthor.app /etc/nginx/sites-available/dev.autoauthor.app; nginx -t && systemctl reload nginx && echo "nginx reloaded"'
+ssh staging 'sed -i "s|proxy_pass http://localhost:8000|proxy_pass http://127.0.0.1:8000|" /etc/nginx/sites-available/<staging-api-host>; sed -i "s|proxy_pass http://localhost:3002|proxy_pass http://127.0.0.1:3002|" /etc/nginx/sites-available/<staging-host>; grep -Hn proxy_pass /etc/nginx/sites-available/<staging-api-host> /etc/nginx/sites-available/<staging-host>; nginx -t && systemctl reload nginx && echo "nginx reloaded"'
 ```
 
 ```output
-/etc/nginx/sites-available/api.dev.autoauthor.app:5:        proxy_pass http://127.0.0.1:8000;
-/etc/nginx/sites-available/dev.autoauthor.app:5:        proxy_pass http://127.0.0.1:3002;
+/etc/nginx/sites-available/<staging-api-host>:5:        proxy_pass http://127.0.0.1:8000;
+/etc/nginx/sites-available/<staging-host>:5:        proxy_pass http://127.0.0.1:3002;
 2026/07/10 19:08:19 [warn] 977368#977368: "ssl_stapling" ignored, no OCSP responder URL in the certificate "/etc/letsencrypt/live/dev.podcaststudiohub.me/fullchain.pem"
 nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
 nginx: configuration file /etc/nginx/nginx.conf test is successful
@@ -47,7 +47,7 @@ nginx reloaded
 Step 2 — apply the exact PR #268 template change to the deployed ecosystem.config.js (backend --host 127.0.0.1; frontend next start -H 127.0.0.1) and restart PM2 with delete+start (args changes need a fresh start, same as the deploy workflow):
 
 ```bash
-ssh staging 'cd /opt/auto-author/current && sed -i "s|--host 0.0.0.0|--host 127.0.0.1|; s|args: .start.,|args: \"start -- -H 127.0.0.1\",|" ecosystem.config.js && grep -n "args:" ecosystem.config.js && pm2 delete auto-author-backend auto-author-frontend >/dev/null 2>&1; pm2 start ecosystem.config.js >/dev/null 2>&1 && pm2 save >/dev/null 2>&1 && echo "pm2 restarted"'
+ssh staging 'cd <app-dir>/current && sed -i "s|--host 0.0.0.0|--host 127.0.0.1|; s|args: .start.,|args: \"start -- -H 127.0.0.1\",|" ecosystem.config.js && grep -n "args:" ecosystem.config.js && pm2 delete auto-author-backend auto-author-frontend >/dev/null 2>&1; pm2 start ecosystem.config.js >/dev/null 2>&1 && pm2 save >/dev/null 2>&1 && echo "pm2 restarted"'
 ```
 
 ```output
@@ -72,7 +72,7 @@ LISTEN 0      2048                     127.0.0.1:8000       0.0.0.0:*
 The app still works end-to-end through nginx (TLS + real response bodies), deploy health checks on localhost keep working, and direct external port access remains dead:
 
 ```bash
-echo "--- via nginx (off-box) ---"; curl -sm 10 https://api.dev.autoauthor.app/api/v1/health; echo; curl -sm 15 https://dev.autoauthor.app -o /dev/null -w "frontend via nginx: %{http_code}\n"; echo "--- deploy health checks (on-box, localhost) ---"; ssh staging 'curl -sf http://localhost:8000/api/v1/health >/dev/null && echo "localhost:8000 health OK"; curl -sf http://localhost:3002 -o /dev/null && echo "localhost:3002 OK"'; echo "--- direct external (must stay unreachable) ---"; curl -sm 5 http://<staging-host>:8000/api/v1/health -o /dev/null -w "direct 8000: %{http_code}\n" || echo "direct 8000: TIMEOUT/UNREACHABLE"; curl -sm 5 http://<staging-host>:3002 -o /dev/null -w "direct 3002: %{http_code}\n" || echo "direct 3002: TIMEOUT/UNREACHABLE"
+echo "--- via nginx (off-box) ---"; curl -sm 10 <staging-api-url>/api/v1/health; echo; curl -sm 15 <staging-url> -o /dev/null -w "frontend via nginx: %{http_code}\n"; echo "--- deploy health checks (on-box, localhost) ---"; ssh staging 'curl -sf http://localhost:8000/api/v1/health >/dev/null && echo "localhost:8000 health OK"; curl -sf http://localhost:3002 -o /dev/null && echo "localhost:3002 OK"'; echo "--- direct external (must stay unreachable) ---"; curl -sm 5 http://<staging-host>:8000/api/v1/health -o /dev/null -w "direct 8000: %{http_code}\n" || echo "direct 8000: TIMEOUT/UNREACHABLE"; curl -sm 5 http://<staging-host>:3002 -o /dev/null -w "direct 3002: %{http_code}\n" || echo "direct 3002: TIMEOUT/UNREACHABLE"
 ```
 
 ```output

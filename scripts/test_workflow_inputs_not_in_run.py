@@ -250,7 +250,7 @@ def test_the_box_does_not_parse_the_tag_even_when_the_check_did_not_run(step_nam
     box.mkdir(), stubs.mkdir()
     # ssh: run the command it is handed, on a stand-in for the box.
     (stubs / "ssh").write_text(
-        f'#!/usr/bin/env bash\ncmd="${{@: -1}}"; cd {box} && bash -c "${{cmd//\\/opt\\/auto-author/{box}}}"\n'
+        f'#!/usr/bin/env bash\ncmd="${{@: -1}}"; cd {box} && bash -c "$cmd"\n'
     )
     (stubs / "docker").write_text(f'#!/usr/bin/env bash\nprintf "%s\\n" "$IMAGE_TAG" >> {box}/tags\n')
     (stubs / "curl").write_text("#!/usr/bin/env bash\nprintf 000\n")
@@ -262,7 +262,7 @@ def test_the_box_does_not_parse_the_tag_even_when_the_check_did_not_run(step_nam
 
     subprocess.run(
         ["bash", "-e", "-c", script],
-        env={"PATH": f"{stubs}:{os.environ['PATH']}", "HOME": str(tmp_path), "IMAGE_TAG": hostile},
+        env={"PATH": f"{stubs}:{os.environ['PATH']}", "HOME": str(tmp_path), "IMAGE_TAG": hostile, "APP_DIR": str(box)},
         capture_output=True,
         timeout=60,
     )

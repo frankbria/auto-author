@@ -36,7 +36,7 @@ grep -n 'MONGODB_URI=' .github/workflows/sync-staging-env.yml | head -3; grep -n
 85:          # MONGODB_URI= to the box and take staging down on the next recreate.
 153:              grep -v "^MONGODB_URI=" .env > "$tmp" || true
 154:              printf "MONGODB_URI=%s\n" "$VALUE" >> "$tmp"
-CLAUDE.md:95:- **Application secrets live in `/opt/auto-author/.env` on the box, not in GitHub secrets.** The one workfl
+CLAUDE.md:95:- **Application secrets live in `<app-dir>/.env` on the box, not in GitHub secrets.** The one workfl
 .github/DEPLOYMENT.md:19:> **The one exception is `MONGODB_URI`.** `sync-staging-env.yml` (manual
 .github/DEPLOYMENT.md:43:| `sync-staging-env.yml` | the same server-access secrets, plus `MONGODB_URI` (staging environm
 docs/STAGING-DEPLOYMENT.md:69:**One workflow writes one key of it:** `sync-staging-env.yml` (manual dispatch,

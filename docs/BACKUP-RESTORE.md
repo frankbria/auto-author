@@ -3,7 +3,7 @@
 How Auto Author's data is backed up, how to restore it whole or one book at a
 time, and the record of restore drills (#822). Staging and production follow the
 same procedure, each with its own buckets. The paths below are staging's, where the
-app owns `/opt/auto-author`; production differs only in where things live on its
+app owns `<app-dir>`; production differs only in where things live on its
 box (see [Production paths](#production-paths)).
 
 ## What is backed up, and where
@@ -12,7 +12,7 @@ box (see [Production paths](#production-paths)).
 |------|----------------|--------|-----|
 | App database (users, books, questions, answers, billing state) | MongoDB Atlas (`MONGODB_URI`, `DATABASE_NAME` in the box `.env`) | Nightly `mongodump` to the private **backups bucket** | about 24 h |
 | Uploads (book covers, avatars) | The **uploads bucket** (`AWS_S3_BUCKET` in the box `.env`) | S3 versioning on the bucket itself | 0 (every overwrite and delete keeps the old version for 30 days) |
-| Box configuration (the app `.env`: `/opt/auto-author/.env` on staging, `/opt/auto-author-app/.env` on production) | The box | Not backed up here: the workflows that write it keep five `.env.bak.*` copies; values are re-creatable from their providers | n/a |
+| Box configuration (the app `.env`: `<app-dir>/.env` on staging, `<production-app-dir>/.env` on production) | The box | Not backed up here: the workflows that write it keep five `.env.bak.*` copies; values are re-creatable from their providers | n/a |
 
 **Atlas tier and PITR.** The cluster's tier is not recorded in this repo and the
 backup does not depend on it (decision on #822, 2026-11-09). Atlas Cloud Backup
@@ -73,7 +73,7 @@ Two users, one per job, each with an inline policy and one access key.
 }
 ```
 
-`auto-author-<env>-backup` (keys in `/opt/auto-author/backup.env`, root-only;
+`auto-author-<env>-backup` (keys in `<app-dir>/backup.env`, root-only;
 the cron job uses them). It can write and read dumps but **cannot delete**, so a
 compromised box cannot erase the history; an overwrite only adds a version.
 
@@ -98,13 +98,13 @@ backups.
 `scripts/backup/mongo_backup.sh`, installed on the box as:
 
 ```bash
-install -d -m 700 /opt/auto-author/backup
-install -m 700 scripts/backup/mongo_backup.sh scripts/backup/restore_drill.sh /opt/auto-author/backup/
-install -m 600 scripts/backup/lib.sh scripts/backup/s3_object.py scripts/backup/book_bundle.py /opt/auto-author/backup/
+install -d -m 700 <app-dir>/backup
+install -m 700 scripts/backup/mongo_backup.sh scripts/backup/restore_drill.sh <app-dir>/backup/
+install -m 600 scripts/backup/lib.sh scripts/backup/s3_object.py scripts/backup/book_bundle.py <app-dir>/backup/
 install -m 644 scripts/backup/auto-author-backup.cron /etc/cron.d/auto-author-backup
 ```
 
-`/opt/auto-author/backup.env` (mode 600, root):
+`<app-dir>/backup.env` (mode 600, root):
 
 ```
 BACKUP_S3_BUCKET=<backups bucket>
@@ -126,7 +126,7 @@ Every night at 09:30 UTC (02:30 Phoenix) it:
    keeps the three newest archives on disk.
 
 Log: `/var/log/auto-author-backup.log`. A run by hand:
-`/opt/auto-author/backup/mongo_backup.sh`. Health check:
+`<app-dir>/backup/mongo_backup.sh`. Health check:
 `cat /var/backups/auto-author/last-success` should show today's (UTC) date.
 
 Nothing alerts on a failed night yet; the date in `last-success` is the signal.
@@ -134,44 +134,44 @@ Nothing alerts on a failed night yet; the date in `last-success` is the signal.
 ### Production paths
 
 Production (`app.autoauthor.app`) shares its box with the `autoauthor.app` landing
-page (#1339). The landing keeps `/opt/auto-author`, compose project `auto-author`,
-host port 3002; the app lives in **`/opt/auto-author-app`**, compose project
+page (#1339). The landing keeps its own directory, compose project `auto-author`,
+host port 3002; the app lives in **`<production-app-dir>`**, compose project
 `auto-author-app`, so its backend container is `auto-author-app-backend-1`. The
 scripts' defaults are staging's, so production's cron entry overrides `APP_ENV`,
 `BACKUP_ENV` and `BACKEND_CONTAINER`. Root runs the scripts, so on production
-they live in the root-owned `/usr/local/lib/auto-author-app-backup`, not under the deploy
+they live in the root-owned `<backup-scripts-dir>`, not under the deploy
 directory, whose owner could otherwise swap them:
 
 ```bash
-install -d -o root -g root -m 700 /usr/local/lib/auto-author-app-backup
-install -o root -g root -m 700 scripts/backup/mongo_backup.sh scripts/backup/restore_drill.sh /usr/local/lib/auto-author-app-backup/
-install -o root -g root -m 600 scripts/backup/lib.sh scripts/backup/s3_object.py scripts/backup/book_bundle.py /usr/local/lib/auto-author-app-backup/
+install -d -o root -g root -m 700 <backup-scripts-dir>
+install -o root -g root -m 700 scripts/backup/mongo_backup.sh scripts/backup/restore_drill.sh <backup-scripts-dir>/
+install -o root -g root -m 600 scripts/backup/lib.sh scripts/backup/s3_object.py scripts/backup/book_bundle.py <backup-scripts-dir>/
 install -m 644 scripts/backup/auto-author-backup.production.cron /etc/cron.d/auto-author-backup
 ```
 
-`backup.env` is `/opt/auto-author-app/backup.env`, with the production backups
+`backup.env` is `<production-app-dir>/backup.env`, with the production backups
 bucket and backup user. A run by hand, or the drill, needs the same three
 variables the cron entry sets:
 
 ```bash
-export APP_ENV=/opt/auto-author-app/.env BACKUP_ENV=/opt/auto-author-app/backup.env \
+export APP_ENV=<production-app-dir>/.env BACKUP_ENV=<production-app-dir>/backup.env \
        BACKEND_CONTAINER=auto-author-app-backend-1
-/usr/local/lib/auto-author-app-backup/mongo_backup.sh
-/usr/local/lib/auto-author-app-backup/restore_drill.sh
+<backup-scripts-dir>/mongo_backup.sh
+<backup-scripts-dir>/restore_drill.sh
 ```
 
-Never install production's scripts or `.env` into `/opt/auto-author` there: that
+Never install production's scripts or `.env` into `<app-dir>` there: that
 directory is the landing page's.
 
-These paths are the ones the box's deploy wrapper (`/usr/local/sbin/prod-deploy-auto-author`)
+These paths are the ones the box's deploy wrapper (`<deploy-wrapper>`)
 fixes. If the layout ever changes there, edit the cron entry to match before
 installing it (the container is `<project>-backend-1`).
 
 ## Full restore into a scratch database (the drill)
 
 ```bash
-/opt/auto-author/backup/restore_drill.sh            # newest dump
-/opt/auto-author/backup/restore_drill.sh <s3-key>   # a given one
+<app-dir>/backup/restore_drill.sh            # newest dump
+<app-dir>/backup/restore_drill.sh <s3-key>   # a given one
 ```
 
 It downloads the dump, restores it into a scratch `mongod` container on its own
