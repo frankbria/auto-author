@@ -232,6 +232,26 @@ def test_the_production_cron_entry_points_at_the_app_not_the_landing():
     assert fields[9] == "<backup-scripts-dir>/mongo_backup.sh"
 
 
+@pytest.mark.parametrize("cron", ["auto-author-backup.cron", "auto-author-backup.production.cron"])
+def test_the_documented_install_fills_in_every_placeholder(cron):
+    # The cron files name paths as <placeholders> so the public repo names none.
+    # Copied verbatim, cron reads `<app-dir>/...` as a redirection and the backup
+    # never runs, so the install steps must fill each one in first.
+    import re
+
+    docs = (REPO / "docs" / "BACKUP-RESTORE.md").read_text()
+    assert not re.search(rf"install [^\n]*scripts/backup/{re.escape(cron)}", docs)
+    # The sed command that renders this file: its lines up to the file's name.
+    command = re.search(rf"sed ((?:[^\n]*\\\n)*[^\n]*?)scripts/backup/{re.escape(cron)}", docs)
+    assert command, f"docs/BACKUP-RESTORE.md has no sed command rendering {cron}"
+    filled = re.findall(r"s\|(<[a-z-]+>)\|", command.group(1))
+    text = (BACKUP / cron).read_text()
+    for placeholder in filled:
+        text = text.replace(placeholder, "/path/to/dir")
+    entries = [line for line in text.splitlines() if line and not line.startswith("#")]
+    assert entries and not [line for line in entries if "<" in line]
+
+
 @pytest.mark.parametrize("script", ["mongo_backup.sh", "restore_drill.sh"])
 def test_the_default_env_files_sit_beside_the_scripts_directory(script):
     # Staging's layout: <app dir>/backup/<script>, with .env and backup.env in

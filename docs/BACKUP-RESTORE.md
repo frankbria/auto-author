@@ -101,7 +101,17 @@ backups.
 install -d -m 700 <app-dir>/backup
 install -m 700 scripts/backup/mongo_backup.sh scripts/backup/restore_drill.sh <app-dir>/backup/
 install -m 600 scripts/backup/lib.sh scripts/backup/s3_object.py scripts/backup/book_bundle.py <app-dir>/backup/
-install -m 644 scripts/backup/auto-author-backup.cron /etc/cron.d/auto-author-backup
+```
+
+The cron file in the repository names the directory as `<app-dir>`, so fill it
+in while installing; cron would read a leftover `<app-dir>` as a redirection and
+the backup would never run. With `APP_DIR` set to the box's app directory (the
+team's private ops notes name it):
+
+```bash
+sed "s|<app-dir>|$APP_DIR|g" scripts/backup/auto-author-backup.cron > /tmp/auto-author-backup.cron
+grep -v '^#' /tmp/auto-author-backup.cron | grep -n '<' && echo "placeholder left: fix before installing"
+install -m 644 /tmp/auto-author-backup.cron /etc/cron.d/auto-author-backup
 ```
 
 `<app-dir>/backup.env` (mode 600, root):
@@ -146,7 +156,17 @@ directory, whose owner could otherwise swap them:
 install -d -o root -g root -m 700 <backup-scripts-dir>
 install -o root -g root -m 700 scripts/backup/mongo_backup.sh scripts/backup/restore_drill.sh <backup-scripts-dir>/
 install -o root -g root -m 600 scripts/backup/lib.sh scripts/backup/s3_object.py scripts/backup/book_bundle.py <backup-scripts-dir>/
-install -m 644 scripts/backup/auto-author-backup.production.cron /etc/cron.d/auto-author-backup
+```
+
+Fill in the cron file's placeholders while installing it, as on staging. With
+`APP_DIR` set to `<production-app-dir>` and `SCRIPTS_DIR` to
+`<backup-scripts-dir>` (the private ops notes name both):
+
+```bash
+sed -e "s|<app-dir>|$APP_DIR|g" -e "s|<backup-scripts-dir>|$SCRIPTS_DIR|g" \
+    scripts/backup/auto-author-backup.production.cron > /tmp/auto-author-backup.cron
+grep -v '^#' /tmp/auto-author-backup.cron | grep -n '<' && echo "placeholder left: fix before installing"
+install -m 644 /tmp/auto-author-backup.cron /etc/cron.d/auto-author-backup
 ```
 
 `backup.env` is `<production-app-dir>/backup.env`, with the production backups

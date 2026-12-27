@@ -249,7 +249,7 @@ def _names_a_box(line):
 # A path on a server. Dockerfiles are exempt: their paths are inside the image,
 # as is /usr/local/lib/node_modules wherever it is written about.
 SERVER_PATH = re.compile(
-    r"(?<![\w.<>-])/(?:opt|srv|var/lib|usr/local/sbin|usr/local/lib/(?!node_modules\b))/[A-Za-z0-9._-]+"
+    r"(?<![\w.<>-])/(?:opt|srv|var/lib|usr/local/sbin|usr/local/lib(?!/node_modules\b))/[A-Za-z0-9._-]+"
 )
 
 # The product's hostnames other than the public site address. Code, config and
@@ -291,6 +291,7 @@ def test_docs_name_no_staging_api_or_analytics_host():
         ("scp files user@box:/opt/example-app/", SERVER_PATH, True),
         ("sudo -n /usr/local/sbin/example-wrapper", SERVER_PATH, True),
         ("uploads to /var/lib/example/incoming/", SERVER_PATH, True),
+        ("cp mongo_backup.sh /usr/local/lib/example-backup/", SERVER_PATH, True),
         ("RUN rm -rf /usr/local/lib/node_modules", SERVER_PATH, False),
         ("cd <app-dir>/backup", SERVER_PATH, False),
         ("the API at https://api.dev.autoauthor.app/api/v1", DOC_HOST, True),

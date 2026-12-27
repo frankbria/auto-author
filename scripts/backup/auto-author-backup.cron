@@ -1,5 +1,5 @@
 # /etc/cron.d/auto-author-backup (#822): nightly MongoDB dump to the backup bucket.
-# Installed by copying this file with <app-dir> replaced by the box's app
+# Installed with <app-dir> filled in to the box's app
 # directory (the team's private ops notes name it); see docs/BACKUP-RESTORE.md.
 # 09:30 UTC is 02:30 in Phoenix, the quietest hour. RPO is about 24 hours.
 SHELL=/bin/bash
