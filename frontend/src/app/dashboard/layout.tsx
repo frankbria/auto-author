@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useMediaQuery } from '@/hooks/use-media-query';
+import { copyrightNotice } from '@/lib/constants/legal';
 
 export default function DashboardLayout({
   children,
@@ -109,7 +110,7 @@ export default function DashboardLayout({
         {/* Footer */}
         <footer className="bg-card border-t border-border py-4 px-6">
           <div className="container mx-auto text-center text-muted-foreground text-sm">
-            <p>© {new Date().getFullYear()} Noatak Enterprises, LLC, dba Auto Author. All rights reserved.</p>
+            <p>{copyrightNotice()}</p>
           </div>
         </footer>
       </div>

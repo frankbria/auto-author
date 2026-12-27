@@ -1,4 +1,5 @@
 import "server-only";
+import { copyrightNotice } from "./constants/legal";
 
 interface PasswordResetEmailParams {
   to: string;
@@ -344,7 +345,7 @@ function generatePasswordResetHtml({
   </div>
 
   <div style="text-align: center; padding: 20px; color: #999; font-size: 12px;">
-    <p>&copy; ${new Date().getFullYear()} Auto Author. All rights reserved.</p>
+    <p>${escapeHtml(copyrightNotice())}</p>
   </div>
 </body>
 </html>
@@ -376,6 +377,6 @@ SECURITY NOTICE:
 - Auto Author support will never ask for your password
 
 ---
-© ${new Date().getFullYear()} Auto Author. All rights reserved.
+${copyrightNotice()}
 `.trim();
 }

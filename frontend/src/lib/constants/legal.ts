@@ -1,4 +1,16 @@
 /**
+ * The business that runs Auto Author, as every footer names it (owner's
+ * decision, 27 Dec 2026). /privacy and /terms say it in their own sentences;
+ * change those with the policy copy, not from here.
+ */
+export const BUSINESS_NAME = 'Noatak Enterprises, LLC, dba Bria Strategy Group';
+
+/** The copyright line in the site, dashboard and email footers, e.g. "© 2026 Noatak…". */
+export function copyrightNotice(year: number = new Date().getFullYear()): string {
+  return `© ${year} ${BUSINESS_NAME}`;
+}
+
+/**
  * The Terms of Service version a new account accepts (#789): the date /terms
  * last changed. /terms shows it as "Last updated", so change it with the copy.
  * An account whose recorded version is older is asked to accept again (#961).
