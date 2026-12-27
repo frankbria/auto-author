@@ -77,6 +77,38 @@ describe('Pricing page', () => {
     expect(card('Pro')).toHaveTextContent('$49 / month');
   });
 
+  test('says what the card statement shows, from the live answer', async () => {
+    (global.fetch as jest.Mock).mockReturnValue(new Promise(() => {}));
+    const { unmount } = render(<PricingPage />);
+    // Before the answer: the adopted line, so the card doesn't shift when it arrives.
+    expect(card('Pro')).toHaveTextContent('Appears on your card statement as LINK.COM* AUTO AUTHOR.');
+    unmount();
+
+    respondWith({
+      pro_price: { amount: '$49.00', period: 'month' },
+      card_statement: 'NEW NAME',
+      plans: {
+        free: { daily: null, monthly: null, total: 30, draft_chapters: 1, export: false },
+        pro: { daily: 50, monthly: 500, total: null, draft_chapters: null, export: true },
+      },
+    });
+    render(<PricingPage />);
+    await waitFor(() => expect(card('Pro')).toHaveTextContent('Appears on your card statement as NEW NAME.'));
+  });
+
+  test('shows no statement line when the live answer has none', async () => {
+    respondWith({
+      pro_price: { amount: '$49.00', period: 'month' },
+      card_statement: null,
+      plans: {
+        free: { daily: null, monthly: null, total: 30, draft_chapters: 1, export: false },
+        pro: { daily: 50, monthly: 500, total: null, draft_chapters: null, export: true },
+      },
+    });
+    render(<PricingPage />);
+    await waitFor(() => expect(card('Pro')).not.toHaveTextContent(/appears on your card statement/i));
+  });
+
   test('keeps the adopted plans when the endpoint fails', async () => {
     (global.fetch as jest.Mock).mockRejectedValue(new Error('offline'));
     render(<PricingPage />);

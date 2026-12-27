@@ -8,6 +8,7 @@ import {
   DEFAULT_PLANS,
   displayAmount,
   fetchPublicPlans,
+  cardStatementLine,
   freeTrialFeatures,
   proFeatures,
   type PublicPlans,
@@ -49,6 +50,7 @@ export default function PricingPlans() {
 
   const plans = live?.plans ?? DEFAULT_PLANS.plans;
   const price = live?.pro_price ?? DEFAULT_PLANS.pro_price;
+  const statement = cardStatementLine(live ? live.card_statement : DEFAULT_PLANS.card_statement);
 
   return (
     <div className="grid gap-6 md:grid-cols-2">
@@ -89,6 +91,7 @@ export default function PricingPlans() {
               <span className="text-base font-normal text-muted-foreground"> / {price.period}</span>
             </p>
           )}
+          {statement && <p className="text-sm text-muted-foreground">{statement}</p>}
           <p className="text-sm text-muted-foreground">
             Write the whole book: every chapter, and a manuscript you can take anywhere.
           </p>

@@ -18,10 +18,19 @@ export type PublicPlans = {
   /** Null when Stripe isn't configured or the price couldn't be read just now. */
   pro_price: PlanPrice | null;
   plans: PlanQuotas;
+  /** What the card statement shows, e.g. "LINK.COM* AUTO AUTHOR"; null when unset. */
+  card_statement: string | null;
 };
+
+/** The line telling a buyer what their card statement will say (owner's decision, 27 Dec 2026). */
+export function cardStatementLine(statement: string | null | undefined): string | null {
+  return statement ? `Appears on your card statement as ${statement}.` : null;
+}
 
 export const DEFAULT_PLANS: PublicPlans = {
   pro_price: { amount: '$49', period: 'month' },
+  // Every checkout is sold through Link (Managed Payments), with the account's descriptor.
+  card_statement: 'LINK.COM* AUTO AUTHOR',
   plans: {
     free: { daily: null, monthly: null, total: 30, draft_chapters: 1, export: false },
     pro: { daily: 50, monthly: 500, total: null, draft_chapters: null, export: true },
@@ -111,7 +120,8 @@ export async function fetchPublicPlans(signal?: AbortSignal): Promise<PublicPlan
     const price = body.pro_price;
     const validPrice =
       price && typeof price.amount === 'string' && typeof price.period === 'string' ? price : null;
-    return { pro_price: validPrice, plans: body.plans };
+    const statement = typeof body.card_statement === 'string' ? body.card_statement : null;
+    return { pro_price: validPrice, plans: body.plans, card_statement: statement };
   } catch {
     return null;
   }

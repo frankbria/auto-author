@@ -1,7 +1,14 @@
 /**
  * @jest-environment node
  */
-import { DEFAULT_PLANS, displayAmount, freeTrialFeatures, generationWindows, proFeatures } from '../plans';
+import {
+  cardStatementLine,
+  DEFAULT_PLANS,
+  displayAmount,
+  freeTrialFeatures,
+  generationWindows,
+  proFeatures,
+} from '../plans';
 
 const free = DEFAULT_PLANS.plans.free;
 const pro = DEFAULT_PLANS.plans.pro;
@@ -62,5 +69,16 @@ describe('plans copy', () => {
       '50 AI generations a day (500 a month)',
       'Cancel anytime',
     ]);
+  });
+});
+
+describe('cardStatementLine', () => {
+  it('uses the owner\'s exact wording', () => {
+    expect(cardStatementLine('LINK.COM* AUTO AUTHOR')).toBe('Appears on your card statement as LINK.COM* AUTO AUTHOR.');
+  });
+  it('is nothing without a descriptor', () => {
+    expect(cardStatementLine(null)).toBeNull();
+    expect(cardStatementLine(undefined)).toBeNull();
+    expect(cardStatementLine('')).toBeNull();
   });
 });

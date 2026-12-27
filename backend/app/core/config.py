@@ -303,6 +303,11 @@ class Settings(BaseSettings):
     # tax). Turn it on only once Managed Payments is activated in the Dashboard
     # and the product carries an eligible tax code, or Stripe rejects checkout.
     STRIPE_MANAGED_PAYMENTS: bool = False
+    # The Stripe account's statement descriptor, as set in the Dashboard (owner's
+    # decision, 27 Dec 2026). The pricing and billing pages tell buyers what
+    # their card statement will say; under Managed Payments Stripe prefixes it
+    # with "LINK.COM* ". Change it here when the Dashboard value changes.
+    STRIPE_STATEMENT_DESCRIPTOR: str = "AUTO AUTHOR"
 
     # Error tracking (issue #334). Unset => Sentry is inert (no events sent), so
     # CI/local/tests get no new behavior. Set the DSN secret in staging/prod to

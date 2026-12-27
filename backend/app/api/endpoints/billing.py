@@ -113,6 +113,26 @@ class RenewalDisclosure(BaseModel):
     text: str
     sha256: str
     price_id: str
+    # Shown beside the terms, never inside them: `text` is what consent hashes.
+    card_statement: Optional[str] = None
+
+
+# Stripe shows at most 22 characters of a statement descriptor.
+STATEMENT_MAX = 22
+
+
+def _card_statement() -> Optional[str]:
+    """What a buyer's card statement shows for Auto Author, or None if unset.
+
+    Under Managed Payments, Stripe sells as Link and prints "LINK.COM* " before
+    the account's descriptor, cut to Stripe's 22 characters.
+    """
+    descriptor = settings.STRIPE_STATEMENT_DESCRIPTOR.strip()
+    if not descriptor:
+        return None
+    if settings.STRIPE_MANAGED_PAYMENTS:
+        descriptor = f"LINK.COM* {descriptor}"
+    return descriptor[:STATEMENT_MAX]
 
 
 def _require_stripe_checkout() -> None:
@@ -166,6 +186,7 @@ async def _current_disclosure() -> RenewalDisclosure:
         text=text,
         sha256=hashlib.sha256(text.encode()).hexdigest(),
         price_id=price_id,
+        card_statement=_card_statement(),
     )
 
 
@@ -201,6 +222,8 @@ class PublicPlans(BaseModel):
     # the page then shows no price rather than a guessed one.
     pro_price: Optional[PlanPrice]
     plans: Dict[str, PlanQuota]
+    # What the card statement shows, e.g. "LINK.COM* AUTO AUTHOR"; None if unset.
+    card_statement: Optional[str] = None
 
 
 async def _public_pro_price() -> Optional[PlanPrice]:
@@ -229,7 +252,11 @@ async def _public_pro_price() -> Optional[PlanPrice]:
 @router.get("/plans", response_model=PublicPlans)
 async def get_public_plans():
     """The plans and the Pro price, for the public pricing page. No sign-in."""
-    return PublicPlans(pro_price=await _public_pro_price(), plans=_plan_quotas())
+    return PublicPlans(
+        pro_price=await _public_pro_price(),
+        plans=_plan_quotas(),
+        card_statement=_card_statement(),
+    )
 
 
 class CheckoutRequest(BaseModel):
