@@ -41,17 +41,26 @@ export default function SettingsPage() {
   // Sync the stored theme once per page visit — not on retries after edits.
   const themeSyncedRef = useRef(false);
   const [activeTab, setActiveTab] = useState('writing');
-  // On a phone the tab bar scrolls sideways: bring the chosen tab into it, as when a link opens Billing.
-  // Scrolled by hand rather than with scrollIntoView, which would move the page too.
+  // On a phone the tab bar scrolls sideways: bring the chosen tab into it, as when a link opens Billing,
+  // and again when the bar changes size, as when the phone is turned. Scrolled by hand rather than with
+  // scrollIntoView, which would move the page too.
   const tabListRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const list = tabListRef.current;
-    const tab = list?.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
-    if (!list || !tab || list.scrollWidth <= list.clientWidth) return;
-    if (tab.offsetLeft < list.scrollLeft) list.scrollLeft = tab.offsetLeft;
-    else if (tab.offsetLeft + tab.offsetWidth > list.scrollLeft + list.clientWidth) {
-      list.scrollLeft = tab.offsetLeft + tab.offsetWidth - list.clientWidth;
-    }
+    if (!list) return;
+    const showActiveTab = () => {
+      const tab = list.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
+      if (!tab || list.scrollWidth <= list.clientWidth) return;
+      if (tab.offsetLeft < list.scrollLeft) list.scrollLeft = tab.offsetLeft;
+      else if (tab.offsetLeft + tab.offsetWidth > list.scrollLeft + list.clientWidth) {
+        list.scrollLeft = tab.offsetLeft + tab.offsetWidth - list.clientWidth;
+      }
+    };
+    showActiveTab();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(showActiveTab);
+    observer.observe(list);
+    return () => observer.disconnect();
   }, [activeTab]);
   const [isSaving, setIsSaving] = useState(false);
   // 'loading' | 'loaded' | 'error'. Saving is only allowed after a successful load

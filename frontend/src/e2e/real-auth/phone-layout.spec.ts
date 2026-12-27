@@ -73,4 +73,14 @@ test('the chapter picker, outline page and settings tabs fit a 360px phone (#142
   await page.goto('/dashboard/settings?tab=security');
   await expect(page.getByRole('tab', { name: 'Security' })).toHaveAttribute('aria-selected', 'true');
   await fitsTheScreen(page, page.getByRole('tab', { name: 'Security' }), 'Security tab, opened by a link');
+
+  // Chosen while every tab fits (a phone on its side), then the phone is turned upright: it stays in view.
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.goto('/dashboard/settings?tab=security');
+  await expect(page.getByRole('tab', { name: 'Security' })).toHaveAttribute('aria-selected', 'true');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect.poll(async () => {
+    const box = (await page.getByRole('tab', { name: 'Security' }).boundingBox())!;
+    return box.x + box.width <= 360 && box.x >= 0;
+  }, { message: 'Security tab in view after the phone is turned upright' }).toBe(true);
 });
