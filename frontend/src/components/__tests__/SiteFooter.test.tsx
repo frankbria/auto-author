@@ -20,6 +20,13 @@ describe('SiteFooter', () => {
     expect(screen.getByRole('link', { name: /third-party notices/i })).toHaveAttribute('href', '/third-party-notices.txt');
   });
 
+  it('names the business that runs the site, with the current year', () => {
+    render(<SiteFooter />);
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(
+      `© ${new Date().getFullYear()} Noatak Enterprises, LLC, dba Bria Strategy Group`
+    );
+  });
+
   it('renders inside a contentinfo landmark', () => {
     render(<SiteFooter />);
     expect(screen.getByRole('contentinfo')).toBeInTheDocument();

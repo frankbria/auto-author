@@ -86,7 +86,8 @@ export default function PricingPlans() {
           {price && (
             <p className="text-4xl font-extrabold">
               {displayAmount(price.amount)}
-              <span className="text-base font-normal text-muted-foreground"> / {price.period}</span>
+              {/* Tax is added at checkout (owner's decision, 27 Dec 2026). */}
+              <span className="text-base font-normal text-muted-foreground"> / {price.period} plus tax</span>
             </p>
           )}
           <p className="text-sm text-muted-foreground">

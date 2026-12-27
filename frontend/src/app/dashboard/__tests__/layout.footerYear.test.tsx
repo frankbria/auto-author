@@ -1,6 +1,7 @@
 /**
- * The dashboard footer's copyright year follows the clock, as the public footer's does.
- * It said "© 2025" in every year after it was written.
+ * The dashboard footer's copyright line matches the public footer's: the year follows
+ * the clock (it said "© 2025" in every year after it was written), and it names the
+ * business as the site does (it said "dba Auto Author" until 27 Dec 2026).
  */
 import React from 'react';
 import { render, screen } from '@testing-library/react';
@@ -34,10 +35,10 @@ function footerText(): string {
   return screen.getByRole('contentinfo').textContent ?? '';
 }
 
-describe('the dashboard footer year', () => {
+describe('the dashboard footer copyright line', () => {
   it.each([2026, 2031])('shows %i when the clock says it is %i', year => {
     jest.useFakeTimers({ now: new Date(`${year}-06-15T12:00:00Z`) });
 
-    expect(footerText()).toContain(`© ${year} Noatak Enterprises, LLC, dba Auto Author. All rights reserved.`);
+    expect(footerText()).toContain(`© ${year} Noatak Enterprises, LLC, dba Bria Strategy Group`);
   });
 });

@@ -145,6 +145,23 @@ describe('sendPasswordResetEmail', () => {
     expect(body.text).toContain(`Hi ${name},`);
   });
 
+  // Owner's decision, 27 Dec 2026: the footer names the business, as the site's does.
+  it('names the business in the footer of both parts, not the product', async () => {
+    setNodeEnv('production');
+    process.env.EMAIL_SERVICE_PROVIDER = 'resend';
+    process.env.EMAIL_SERVICE_API_KEY = 'test-key';
+
+    await sendPasswordResetEmail(params);
+
+    const body = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+    const notice = `© ${new Date().getFullYear()} Noatak Enterprises, LLC, dba Bria Strategy Group`;
+    expect(body.html).toContain(`<p>${notice}</p>`);
+    expect(body.text.endsWith(notice)).toBe(true);
+    for (const part of [body.html, body.text]) {
+      expect(part).not.toContain('Auto Author. All rights reserved');
+    }
+  });
+
   // #792: the verification email goes through the same delivery path.
   describe('sendVerificationEmail', () => {
     const verification = {
