@@ -162,6 +162,9 @@ export default function BillingSettingsForm({
       if (fresh && fresh.sha256 !== disclosure.sha256) {
         setDisclosure(fresh);
         setAgreed(false);
+      } else if (fresh && fresh.card_statement !== disclosure.card_statement) {
+        // Same terms, so the consent stands; only the statement line changed.
+        setDisclosure(fresh);
       }
     }
   };

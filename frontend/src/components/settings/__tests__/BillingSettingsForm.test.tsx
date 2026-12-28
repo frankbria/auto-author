@@ -77,6 +77,20 @@ describe('BillingSettingsForm', () => {
     expect(screen.getByText(/\$12\.00 per month/)).not.toHaveTextContent('LINK.COM');
   });
 
+  it('shows a changed statement line after a failed checkout, keeping the consent', async () => {
+    render(<BillingSettingsForm plan="free" />);
+    await agree();
+    mockStartCheckout.mockRejectedValueOnce(new Error('try again'));
+    mockGetRenewalDisclosure.mockResolvedValue({ ...DISCLOSURE, card_statement: 'LINK.COM* AUTO AUTHOR' });
+    fireEvent.click(screen.getByRole('button', { name: /upgrade to pro/i }));
+
+    expect(
+      await screen.findByText('Appears on your card statement as LINK.COM* AUTO AUTHOR.')
+    ).toBeInTheDocument();
+    // The terms' hash didn't change, so the agreement still holds.
+    expect(screen.getByRole('checkbox', { name: /i agree/i })).toBeChecked();
+  });
+
   it('shows no statement line when the backend sends none', async () => {
     render(<BillingSettingsForm plan="free" />);
     await screen.findByText(/\$12\.00 per month/);
