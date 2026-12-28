@@ -43,7 +43,7 @@ export default function TermsPage() {
               By creating an account or using Auto Author (the &ldquo;Service&rdquo;),
               you agree to be bound by these Terms of Service. If you do not agree,
               do not use the Service. The Service is operated by Noatak
-              Enterprises, LLC, dba Bria Strategy Group (&ldquo;we&rdquo;,
+              Enterprises, LLC, dba Auto Author (&ldquo;we&rdquo;,
               &ldquo;us&rdquo;).
             </p>
           </section>

@@ -1,4 +1,5 @@
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/constants/contact';
+import { BUSINESS_NAME } from '@/lib/constants/legal';
 import { SUBPROCESSORS } from '@/lib/constants/subprocessors';
 import { render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -18,6 +19,13 @@ describe('Privacy Policy page', () => {
     expect(screen.getByText(/delete your account at any time/i)).toBeInTheDocument();
     const profileLink = screen.getByRole('link', { name: /profile/i });
     expect(profileLink).toHaveAttribute('href', '/profile');
+  });
+
+  it('names the business as the footers do (owner\'s decision, 27 Dec 2026)', () => {
+    const { container } = render(<PrivacyPage />);
+    const text = (container.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).toContain(`operated by ${BUSINESS_NAME}.`);
+    expect(text).not.toMatch(/bria strategy/i);
   });
 
   it('gives a contact address for data requests', () => {

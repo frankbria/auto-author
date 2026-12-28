@@ -39,6 +39,6 @@ describe('the dashboard footer copyright line', () => {
   it.each([2026, 2031])('shows %i when the clock says it is %i', year => {
     jest.useFakeTimers({ now: new Date(`${year}-06-15T12:00:00Z`) });
 
-    expect(footerText()).toContain(`© ${year} Noatak Enterprises, LLC, dba Bria Strategy Group`);
+    expect(footerText()).toContain(`© ${year} Noatak Enterprises, LLC, dba Auto Author`);
   });
 });
