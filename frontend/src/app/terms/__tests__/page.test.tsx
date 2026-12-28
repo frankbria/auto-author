@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import TermsPage from '@/app/terms/page';
-import { TERMS_VERSION } from '@/lib/constants/legal';
+import { BUSINESS_NAME, TERMS_VERSION } from '@/lib/constants/legal';
 
 describe('Terms of Service page', () => {
   it('renders the Terms of Service heading', () => {
@@ -9,6 +9,13 @@ describe('Terms of Service page', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: /terms of service/i })
     ).toBeInTheDocument();
+  });
+
+  it('names the business as the footers do (owner\'s decision, 27 Dec 2026)', () => {
+    const { container } = render(<TermsPage />);
+    const text = (container.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).toContain(`operated by ${BUSINESS_NAME} (`);
+    expect(text).not.toMatch(/bria strategy/i);
   });
 
   it('no longer carries the pending-legal-review notice (#791: counsel signed off)', () => {

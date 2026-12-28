@@ -221,4 +221,4 @@ first: feature branches, conventional commits, and CI must pass.
 
 ## License
 
-[MIT](LICENSE) © 2025 Noatak Enterprises, LLC, dba Bria Strategy Group
+[MIT](LICENSE) © 2025 Noatak Enterprises, LLC, dba Auto Author
