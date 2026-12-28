@@ -31,6 +31,8 @@ export type RenewalDisclosure = {
   text: string;
   sha256: string;
   price_id: string;
+  /** What the card statement shows, e.g. "LINK.COM* AUTO AUTHOR". Beside the terms, not in them. */
+  card_statement?: string | null;
 };
 
 /**

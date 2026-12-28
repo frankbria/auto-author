@@ -66,6 +66,37 @@ describe('BillingSettingsForm', () => {
     mockGetRenewalDisclosure.mockResolvedValue(DISCLOSURE);
   });
 
+  // --- What the card statement shows (owner's decision, 27 Dec 2026) ---
+  it('says what the card statement shows next to the Upgrade button, outside the terms', async () => {
+    mockGetRenewalDisclosure.mockResolvedValue({ ...DISCLOSURE, card_statement: 'LINK.COM* AUTO AUTHOR' });
+    render(<BillingSettingsForm plan="free" />);
+
+    const line = await screen.findByText('Appears on your card statement as LINK.COM* AUTO AUTHOR.');
+    expect(screen.getByRole('button', { name: /upgrade to pro/i }).parentElement).toContainElement(line);
+    // Not part of the hashed terms the checkbox describes.
+    expect(screen.getByText(/\$12\.00 per month/)).not.toHaveTextContent('LINK.COM');
+  });
+
+  it('shows a changed statement line after a failed checkout, keeping the consent', async () => {
+    render(<BillingSettingsForm plan="free" />);
+    await agree();
+    mockStartCheckout.mockRejectedValueOnce(new Error('try again'));
+    mockGetRenewalDisclosure.mockResolvedValue({ ...DISCLOSURE, card_statement: 'LINK.COM* AUTO AUTHOR' });
+    fireEvent.click(screen.getByRole('button', { name: /upgrade to pro/i }));
+
+    expect(
+      await screen.findByText('Appears on your card statement as LINK.COM* AUTO AUTHOR.')
+    ).toBeInTheDocument();
+    // The terms' hash didn't change, so the agreement still holds.
+    expect(screen.getByRole('checkbox', { name: /i agree/i })).toBeChecked();
+  });
+
+  it('shows no statement line when the backend sends none', async () => {
+    render(<BillingSettingsForm plan="free" />);
+    await screen.findByText(/\$12\.00 per month/);
+    expect(screen.queryByText(/appears on your card statement/i)).not.toBeInTheDocument();
+  });
+
   // --- Auto-renewal disclosure + consent (issue #770, CA ARL / ROSCA) ---
   it('shows price, interval, auto-renewal and the cancel path next to the Upgrade button', async () => {
     render(<BillingSettingsForm plan="free" />);

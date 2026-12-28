@@ -14,6 +14,7 @@ import {
   type RenewalDisclosure,
 } from '@/hooks/useBillingApi';
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/constants/contact';
+import { cardStatementLine } from '@/lib/plans';
 import { toast } from '@/lib/toast';
 import { navigateTo } from '@/lib/navigation';
 
@@ -104,6 +105,8 @@ export default function BillingSettingsForm({
     useBillingApi();
   const [quotas, setQuotas] = useState<PlanQuotas | null>(null);
   const [disclosure, setDisclosure] = useState<RenewalDisclosure | null>(null);
+  // Beside the terms, never in them: the terms' text is what consent hashes.
+  const statementLine = cardStatementLine(disclosure?.card_statement);
   const [disclosureFailed, setDisclosureFailed] = useState(false);
   const [disclosureAttempt, setDisclosureAttempt] = useState(0);
   const [agreed, setAgreed] = useState(false);
@@ -159,6 +162,9 @@ export default function BillingSettingsForm({
       if (fresh && fresh.sha256 !== disclosure.sha256) {
         setDisclosure(fresh);
         setAgreed(false);
+      } else if (fresh && fresh.card_statement !== disclosure.card_statement) {
+        // Same terms, so the consent stands; only the statement line changed.
+        setDisclosure(fresh);
       }
     }
   };
@@ -299,6 +305,7 @@ export default function BillingSettingsForm({
               >
                 {isRedirecting ? 'Redirecting…' : 'Upgrade to Pro'}
               </Button>
+              {statementLine && <p className="text-xs text-muted-foreground">{statementLine}</p>}
             </div>
             <p className="text-xs text-muted-foreground">
               Upgrades take effect after payment is confirmed by Stripe.
