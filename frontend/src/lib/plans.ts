@@ -29,8 +29,9 @@ export function cardStatementLine(statement: string | null | undefined): string 
 
 export const DEFAULT_PLANS: PublicPlans = {
   pro_price: { amount: '$49', period: 'month' },
-  // Every checkout is sold through Link (Managed Payments), with the account's descriptor.
-  card_statement: 'LINK.COM* AUTO AUTHOR',
+  // Only the backend knows the descriptor and whether Link sells (Managed
+  // Payments), so no line is shown until its answer arrives.
+  card_statement: null,
   plans: {
     free: { daily: null, monthly: null, total: 30, draft_chapters: 1, export: false },
     pro: { daily: 50, monthly: 500, total: null, draft_chapters: null, export: true },

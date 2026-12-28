@@ -80,8 +80,9 @@ describe('Pricing page', () => {
   test('says what the card statement shows, from the live answer', async () => {
     (global.fetch as jest.Mock).mockReturnValue(new Promise(() => {}));
     const { unmount } = render(<PricingPage />);
-    // Before the answer: the adopted line, so the card doesn't shift when it arrives.
-    expect(card('Pro')).toHaveTextContent('Appears on your card statement as LINK.COM* AUTO AUTHOR.');
+    // Before the answer, no line: only the backend knows the descriptor and
+    // whether Link sells, and a failed request must not show a wrong one.
+    expect(card('Pro')).not.toHaveTextContent(/appears on your card statement/i);
     unmount();
 
     respondWith({
@@ -94,6 +95,13 @@ describe('Pricing page', () => {
     });
     render(<PricingPage />);
     await waitFor(() => expect(card('Pro')).toHaveTextContent('Appears on your card statement as NEW NAME.'));
+  });
+
+  test('shows no statement line when the endpoint fails', async () => {
+    (global.fetch as jest.Mock).mockRejectedValue(new Error('offline'));
+    render(<PricingPage />);
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    expect(card('Pro')).not.toHaveTextContent(/appears on your card statement/i);
   });
 
   test('shows no statement line when the live answer has none', async () => {

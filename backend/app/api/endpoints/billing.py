@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from app.api.dependencies import audit_request, get_rate_limiter
+from app.core.card_statement import card_statement
 from app.core.config import settings
 from app.core.entitlements import (
     EXPORT_FEATURE,
@@ -117,24 +118,6 @@ class RenewalDisclosure(BaseModel):
     card_statement: Optional[str] = None
 
 
-# Stripe shows at most 22 characters of a statement descriptor.
-STATEMENT_MAX = 22
-
-
-def _card_statement() -> Optional[str]:
-    """What a buyer's card statement shows for Auto Author, or None if unset.
-
-    Under Managed Payments, Stripe sells as Link and prints "LINK.COM* " before
-    the account's descriptor, cut to Stripe's 22 characters.
-    """
-    descriptor = settings.STRIPE_STATEMENT_DESCRIPTOR.strip()
-    if not descriptor:
-        return None
-    if settings.STRIPE_MANAGED_PAYMENTS:
-        descriptor = f"LINK.COM* {descriptor}"
-    return descriptor[:STATEMENT_MAX]
-
-
 def _require_stripe_checkout() -> None:
     if not settings.STRIPE_SECRET_KEY or not settings.STRIPE_PRICE_ID_PRO:
         # Fail closed, mirroring the webhook: never talk to Stripe half-configured.
@@ -186,7 +169,7 @@ async def _current_disclosure() -> RenewalDisclosure:
         text=text,
         sha256=hashlib.sha256(text.encode()).hexdigest(),
         price_id=price_id,
-        card_statement=_card_statement(),
+        card_statement=card_statement(),
     )
 
 
@@ -255,7 +238,7 @@ async def get_public_plans():
     return PublicPlans(
         pro_price=await _public_pro_price(),
         plans=_plan_quotas(),
-        card_statement=_card_statement(),
+        card_statement=card_statement(),
     )
 
 

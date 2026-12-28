@@ -12,7 +12,7 @@ import hashlib
 
 import pytest
 
-from app.api.endpoints import billing
+from app.core.card_statement import card_statement
 from app.core.config import Settings, settings
 from tests.test_api import test_billing_checkout as checkout
 from tests.test_api import test_billing_public_plans as public_plans
@@ -45,7 +45,7 @@ def test_the_default_is_the_accounts_descriptor():
 def test_card_statement_follows_stripes_rule(monkeypatch, descriptor, managed, expected):
     monkeypatch.setattr(settings, "STRIPE_STATEMENT_DESCRIPTOR", descriptor)
     monkeypatch.setattr(settings, "STRIPE_MANAGED_PAYMENTS", managed)
-    assert billing._card_statement() == expected
+    assert card_statement() == expected
 
 
 @pytest.mark.asyncio
