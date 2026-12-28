@@ -381,4 +381,4 @@ npm test -- --clearCache
 
 ## 📄 License
 
-MIT License © 2025 Noatak Enterprises, LLC, dba Bria Strategy Group
+MIT License © 2025 Noatak Enterprises, LLC, dba Auto Author

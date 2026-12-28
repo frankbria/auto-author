@@ -23,7 +23,7 @@ describe('SiteFooter', () => {
   it('names the business that runs the site, with the current year', () => {
     render(<SiteFooter />);
     expect(screen.getByRole('contentinfo')).toHaveTextContent(
-      `© ${new Date().getFullYear()} Noatak Enterprises, LLC, dba Bria Strategy Group`
+      `© ${new Date().getFullYear()} Noatak Enterprises, LLC, dba Auto Author`
     );
   });
 
