@@ -109,9 +109,15 @@ the backup would never run. With `APP_DIR` set to the box's app directory (the
 team's private ops notes name it):
 
 ```bash
-sed "s|<app-dir>|$APP_DIR|g" scripts/backup/auto-author-backup.cron > /tmp/auto-author-backup.cron
-grep -v '^#' /tmp/auto-author-backup.cron | grep -n '<' && echo "placeholder left: fix before installing"
-install -m 644 /tmp/auto-author-backup.cron /etc/cron.d/auto-author-backup
+tmp=$(mktemp)   # private to root, never a shared name in /tmp
+if ! sed "s|<app-dir>|$APP_DIR|g" scripts/backup/auto-author-backup.cron > "$tmp"; then
+  echo "render failed: not installed"
+elif grep -v '^#' "$tmp" | grep -n '<'; then
+  echo "placeholder left: not installed"
+else
+  install -m 644 "$tmp" /etc/cron.d/auto-author-backup
+fi
+rm -f "$tmp"
 ```
 
 `<app-dir>/backup.env` (mode 600, root):
@@ -163,10 +169,16 @@ Fill in the cron file's placeholders while installing it, as on staging. With
 `<backup-scripts-dir>` (the private ops notes name both):
 
 ```bash
-sed -e "s|<app-dir>|$APP_DIR|g" -e "s|<backup-scripts-dir>|$SCRIPTS_DIR|g" \
-    scripts/backup/auto-author-backup.production.cron > /tmp/auto-author-backup.cron
-grep -v '^#' /tmp/auto-author-backup.cron | grep -n '<' && echo "placeholder left: fix before installing"
-install -m 644 /tmp/auto-author-backup.cron /etc/cron.d/auto-author-backup
+tmp=$(mktemp)   # private to root, never a shared name in /tmp
+if ! sed -e "s|<app-dir>|$APP_DIR|g" -e "s|<backup-scripts-dir>|$SCRIPTS_DIR|g" \
+    scripts/backup/auto-author-backup.production.cron > "$tmp"; then
+  echo "render failed: not installed"
+elif grep -v '^#' "$tmp" | grep -n '<'; then
+  echo "placeholder left: not installed"
+else
+  install -m 644 "$tmp" /etc/cron.d/auto-author-backup
+fi
+rm -f "$tmp"
 ```
 
 `backup.env` is `<production-app-dir>/backup.env`, with the production backups

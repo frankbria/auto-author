@@ -250,6 +250,10 @@ def test_the_documented_install_fills_in_every_placeholder(cron):
         text = text.replace(placeholder, "/path/to/dir")
     entries = [line for line in text.splitlines() if line and not line.startswith("#")]
     assert entries and not [line for line in entries if "<" in line]
+    # Rendered into a private mktemp file, never a shared, guessable /tmp name
+    # another local user could plant a root cron entry in.
+    assert "/tmp/" not in docs
+    assert docs.count("tmp=$(mktemp)") == 2
 
 
 @pytest.mark.parametrize("script", ["mongo_backup.sh", "restore_drill.sh"])
