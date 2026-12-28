@@ -184,8 +184,8 @@ def test_preflight_refuses_a_server_path_that_is_not_a_plain_absolute_path(steps
 
 def test_server_paths_come_from_production_variables(steps: list[dict]):
     text = WORKFLOW.read_text()
-    assert "DEPLOY_INBOX: ${{ vars.PRODUCTION_DEPLOY_INBOX }}" in text
-    assert "DEPLOY_WRAPPER: ${{ vars.PRODUCTION_DEPLOY_WRAPPER }}" in text
+    assert "DEPLOY_INBOX: ${{ secrets.PRODUCTION_DEPLOY_INBOX }}" in text
+    assert "DEPLOY_WRAPPER: ${{ secrets.PRODUCTION_DEPLOY_WRAPPER }}" in text
     # This repository is public: no path on the box is written into the workflow.
     for path in ("/opt/", "/var/lib/", "/usr/local/"):
         assert path not in text, path

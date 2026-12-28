@@ -110,7 +110,9 @@ team's private ops notes name it):
 
 ```bash
 tmp=$(mktemp)   # private to root, never a shared name in /tmp
-if ! sed "s|<app-dir>|$APP_DIR|g" scripts/backup/auto-author-backup.cron > "$tmp"; then
+if [[ "$APP_DIR" != /?* ]]; then
+  echo "set APP_DIR to the box's absolute app directory first: not installed"
+elif ! sed "s|<app-dir>|$APP_DIR|g" scripts/backup/auto-author-backup.cron > "$tmp"; then
   echo "render failed: not installed"
 elif grep -v '^#' "$tmp" | grep -n '<'; then
   echo "placeholder left: not installed"
@@ -170,7 +172,9 @@ Fill in the cron file's placeholders while installing it, as on staging. With
 
 ```bash
 tmp=$(mktemp)   # private to root, never a shared name in /tmp
-if ! sed -e "s|<app-dir>|$APP_DIR|g" -e "s|<backup-scripts-dir>|$SCRIPTS_DIR|g" \
+if [[ "$APP_DIR" != /?* || "$SCRIPTS_DIR" != /?* ]]; then
+  echo "set APP_DIR and SCRIPTS_DIR to absolute paths first: not installed"
+elif ! sed -e "s|<app-dir>|$APP_DIR|g" -e "s|<backup-scripts-dir>|$SCRIPTS_DIR|g" \
     scripts/backup/auto-author-backup.production.cron > "$tmp"; then
   echo "render failed: not installed"
 elif grep -v '^#' "$tmp" | grep -n '<'; then

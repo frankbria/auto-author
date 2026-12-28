@@ -23,9 +23,9 @@ name: Deploy Production (Containers)
 #     DEPLOY_USER), never root, and runs no docker command itself. `deploy` is
 #     not in the docker group. The rollout is done by the box's root-owned
 #     wrapper, which `deploy` may run with sudo, without arguments, and nothing else
-#     (its path is the `production` variable PRODUCTION_DEPLOY_WRAPPER).
+#     (its path is the `production` secret PRODUCTION_DEPLOY_WRAPPER).
 #     The workflow uploads the two compose files into the wrapper's inbox
-#     (variable PRODUCTION_DEPLOY_INBOX, subdirectory incoming/), writes the tag
+#     (secret PRODUCTION_DEPLOY_INBOX, subdirectory incoming/), writes the tag
 #     into the inbox's `tag` file and runs the wrapper, with the
 #     ghcr.io login on stdin. The wrapper:
 #       - accepts only a sha- tag;
@@ -83,8 +83,8 @@ jobs:
       name: production
     env:
       IMAGE_TAG: ${{ inputs.image_tag }}
-      DEPLOY_INBOX: ${{ vars.PRODUCTION_DEPLOY_INBOX }}
-      DEPLOY_WRAPPER: ${{ vars.PRODUCTION_DEPLOY_WRAPPER }}
+      DEPLOY_INBOX: ${{ secrets.PRODUCTION_DEPLOY_INBOX }}
+      DEPLOY_WRAPPER: ${{ secrets.PRODUCTION_DEPLOY_WRAPPER }}
 
     steps:
       # First, and before any secret is in reach. Only the immutable sha- tags
@@ -111,8 +111,8 @@ jobs:
           PRODUCTION_TS_CLIENT_ID: ${{ secrets.PRODUCTION_TS_CLIENT_ID }}
           PRODUCTION_TS_AUTH_SECRET: ${{ secrets.PRODUCTION_TS_AUTH_SECRET }}
           PRODUCTION_TS_TAGS: ${{ vars.PRODUCTION_TS_TAGS }}
-          PRODUCTION_DEPLOY_INBOX: ${{ vars.PRODUCTION_DEPLOY_INBOX }}
-          PRODUCTION_DEPLOY_WRAPPER: ${{ vars.PRODUCTION_DEPLOY_WRAPPER }}
+          PRODUCTION_DEPLOY_INBOX: ${{ secrets.PRODUCTION_DEPLOY_INBOX }}
+          PRODUCTION_DEPLOY_WRAPPER: ${{ secrets.PRODUCTION_DEPLOY_WRAPPER }}
         run: |
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::production deploys run from main only (dispatched from $GITHUB_REF)"
@@ -136,7 +136,7 @@ jobs:
           # absolute path. The wrapper's must be the exact command the box lets deploy run.
           for name in PRODUCTION_DEPLOY_INBOX PRODUCTION_DEPLOY_WRAPPER; do
             if [[ ! "${!name}" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
-              echo "::error::the 'production' variable $name must be an absolute path"
+              echo "::error::the 'production' secret $name must be an absolute path"
               exit 1
             fi
           done

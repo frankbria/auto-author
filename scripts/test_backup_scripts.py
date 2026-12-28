@@ -254,6 +254,9 @@ def test_the_documented_install_fills_in_every_placeholder(cron):
     # another local user could plant a root cron entry in.
     assert "/tmp/" not in docs
     assert docs.count("tmp=$(mktemp)") == 2
+    # An unset directory would render "/mongo_backup.sh" and pass the
+    # placeholder check, so each block refuses a non-absolute directory first.
+    assert docs.count('"$APP_DIR" != /?*') == 2 and docs.count('"$SCRIPTS_DIR" != /?*') == 1
 
 
 @pytest.mark.parametrize("script", ["mongo_backup.sh", "restore_drill.sh"])

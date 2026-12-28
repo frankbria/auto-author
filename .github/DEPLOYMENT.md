@@ -39,7 +39,7 @@ under `Settings` → `Environments` → `staging` for environment-scoped ones.
 
 | Workflow | Reads |
 |---|---|
-| `deploy-staging-containers.yml` | `TS_CLIENT_ID`, `TS_AUTH_SECRET`, `SSH_KEY`, `STAGING_KNOWN_HOSTS`, `USER`, `STAGING_TS_HOST` (falls back to `HOST`); repository variable `STAGING_APP_DIR` (the box's app directory) |
+| `deploy-staging-containers.yml` | `TS_CLIENT_ID`, `TS_AUTH_SECRET`, `SSH_KEY`, `STAGING_KNOWN_HOSTS`, `USER`, `STAGING_TS_HOST` (falls back to `HOST`); repository secret `STAGING_APP_DIR` (the box's app directory; a secret so the public logs mask it) |
 | `sync-staging-env.yml`, `set-staging-billing.yml` | the same server-access secrets and `STAGING_APP_DIR`, plus `MONGODB_URI` for the env sync (staging environment) |
 | `build-images.yml` | `GITHUB_TOKEN` (automatic); staging and production environment **variables** `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_BETTER_AUTH_URL`, `NEXT_PUBLIC_SENTRY_DSN` |
 | `e2e-staging-tests.yml` | `TEST_USER_EMAIL`, `TEST_USER_PASSWORD` (staging environment) |
@@ -69,8 +69,8 @@ secret falls back to the repository secret of the same name, and the repo-level
 | secret | `PRODUCTION_TS_CLIENT_ID` | Tailscale OAuth client id (its own client, not staging's) |
 | secret | `PRODUCTION_TS_AUTH_SECRET` | Tailscale OAuth client secret |
 | variable | `PRODUCTION_TS_TAGS` | That client's **full** tag set, comma-separated (#490: a subset is rejected) |
-| variable | `PRODUCTION_DEPLOY_INBOX` | The wrapper's inbox directory on the box (`<deploy-inbox>`) |
-| variable | `PRODUCTION_DEPLOY_WRAPPER` | The wrapper's absolute path on the box (`<deploy-wrapper>`), exactly as the box lets `deploy` run it with sudo |
+| secret | `PRODUCTION_DEPLOY_INBOX` | The wrapper's inbox directory on the box (`<deploy-inbox>`) |
+| secret | `PRODUCTION_DEPLOY_WRAPPER` | The wrapper's absolute path on the box (`<deploy-wrapper>`), exactly as the box lets `deploy` run it with sudo |
 
 This repository is public, so it names no server: box names, paths on the boxes and the staging, API and analytics hostnames are placeholders in the docs (`<app-dir>`, `<staging-api-url>` and so on), and the workflows read the paths from the variables above. The team's private ops notes hold the values. `scripts/test_no_operator_network_identifiers.py` keeps them out.
 

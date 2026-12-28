@@ -13,7 +13,7 @@ name: Deploy Staging (Containers)
 #
 # Prerequisites on the box, all one-time and all human-verified before first run:
 #   1. Docker + compose plugin installed, daemon running
-#   2. the app directory (repository variable STAGING_APP_DIR) containing docker-compose.yml, docker-compose.staging.yml
+#   2. the app directory (repository secret STAGING_APP_DIR, masked in the public logs) containing docker-compose.yml, docker-compose.staging.yml
 #      and a .env file with the secrets listed in docker-compose.yml
 #   3. Ports 8000 and 3002 free — this is a SHARED box, check before assuming
 #   4. no registry login: each run logs in with its own token (see Pull and start)
@@ -53,7 +53,7 @@ jobs:
     # GitHub pastes into the script (#816).
     env:
       IMAGE_TAG: ${{ inputs.image_tag }}
-      APP_DIR: ${{ vars.STAGING_APP_DIR }}
+      APP_DIR: ${{ secrets.STAGING_APP_DIR }}
 
     steps:
       # First, before anything reaches the box (#816). The deploy's script is a
@@ -70,13 +70,13 @@ jobs:
             exit 1
           fi
 
-      # The box's app directory is the repository variable STAGING_APP_DIR, so
+      # The box's app directory is the repository secret STAGING_APP_DIR, so
       # this public repo names no server path. It reaches the box's shell, so it
       # must be a plain absolute path; where it is used it is also quoted (%q).
       - name: Check the app directory
         run: |
           if [[ ! "$APP_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
-            echo "::error::the repository variable STAGING_APP_DIR must be set to the box's app directory, an absolute path"
+            echo "::error::the repository secret STAGING_APP_DIR must be set to the box's app directory, an absolute path"
             exit 1
           fi
 

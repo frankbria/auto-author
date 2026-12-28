@@ -50,7 +50,7 @@ jobs:
     # GitHub pastes into the script (#816).
     env:
       RECREATE: ${{ inputs.recreate }}
-      APP_DIR: ${{ vars.STAGING_APP_DIR }}
+      APP_DIR: ${{ secrets.STAGING_APP_DIR }}
 
     steps:
       # First (#816); scripts/test_workflow_inputs_not_in_run.py runs this script.
@@ -61,13 +61,13 @@ jobs:
             exit 1
           fi
 
-      # The box's app directory is the repository variable STAGING_APP_DIR, so
+      # The box's app directory is the repository secret STAGING_APP_DIR, so
       # this public repo names no server path. It reaches the box's shell, so it
       # must be a plain absolute path; where it is used it is also quoted (%q).
       - name: Check the app directory
         run: |
           if [[ ! "$APP_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
-            echo "::error::the repository variable STAGING_APP_DIR must be set to the box's app directory, an absolute path"
+            echo "::error::the repository secret STAGING_APP_DIR must be set to the box's app directory, an absolute path"
             exit 1
           fi
 

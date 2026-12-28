@@ -266,11 +266,24 @@ def test_no_box_name():
     )
 
 
+def test_server_paths_reach_workflows_only_as_secrets():
+    # Actions prints a job's env values in its public logs and masks only
+    # secrets, so a path read from a plain variable would be published again.
+    names = ("STAGING_APP_DIR", "PRODUCTION_DEPLOY_INBOX", "PRODUCTION_DEPLOY_WRAPPER")
+    hits = [
+        f"{wf.name}: vars.{name}"
+        for wf in sorted((REPO / ".github" / "workflows").glob("*.yml"))
+        for name in names
+        if f"vars.{name}" in wf.read_text()
+    ]
+    assert not hits, "Read these from secrets, not variables:\n" + "\n".join(hits)
+
+
 def test_no_path_on_a_server():
     hits = [h for h in _scan(lambda ln: bool(SERVER_PATH.search(ln))) if "Dockerfile" not in h.split(":")[0]]
     assert not hits, (
         "A path on a server is in a tracked file:\n" + "\n".join(hits)
-        + "\n\nIn a workflow, read it from a repository or environment variable "
+        + "\n\nIn a workflow, read it from a repository or environment secret "
         "(STAGING_APP_DIR, PRODUCTION_DEPLOY_INBOX, PRODUCTION_DEPLOY_WRAPPER). "
         "In docs and cron files, write a placeholder such as <app-dir>."
     )
