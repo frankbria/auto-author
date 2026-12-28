@@ -14,9 +14,13 @@ import { render } from '@testing-library/react';
 import TermsPage from '@/app/terms/page';
 import { TERMS_VERSION } from '@/lib/constants/legal';
 
+// 27 Dec 2026: the "operated by" line now names the business "dba Auto Author"
+// (owner's decision). A correction of the operator's trade name, not a change
+// to the terms, so TERMS_VERSION stays and nobody is asked to accept again;
+// only the digest moved.
 const RECORDED = {
   version: '2026-11-25',
-  digest: '94ef15005e0e74300d98cb9742b7e124e1c06dcabf83c5f72f0fcb32b4cbfaee',
+  digest: '360b65e0b31948d4b226be264afca585a2a750d05535a11eec1066ec8241df2c',
 };
 
 function termsDigest(): string {

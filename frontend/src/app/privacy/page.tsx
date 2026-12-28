@@ -44,8 +44,8 @@ export default function PrivacyPage() {
               1. Who We Are
             </h2>
             <p>
-              Auto Author is operated by Noatak Enterprises, LLC, dba Bria
-              Strategy Group. This policy explains what personal data the Service
+              Auto Author is operated by Noatak Enterprises, LLC, dba Auto
+              Author. This policy explains what personal data the Service
               collects, how we use it, and the choices you have.
             </p>
           </section>

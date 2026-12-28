@@ -154,7 +154,7 @@ describe('sendPasswordResetEmail', () => {
     await sendPasswordResetEmail(params);
 
     const body = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
-    const notice = `© ${new Date().getFullYear()} Noatak Enterprises, LLC, dba Bria Strategy Group`;
+    const notice = `© ${new Date().getFullYear()} Noatak Enterprises, LLC, dba Auto Author`;
     expect(body.html).toContain(`<p>${notice}</p>`);
     expect(body.text.endsWith(notice)).toBe(true);
     for (const part of [body.html, body.text]) {
