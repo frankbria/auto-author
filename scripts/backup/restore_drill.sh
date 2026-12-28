@@ -15,8 +15,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/backup/lib.sh
 . "$SCRIPT_DIR/lib.sh"
 
-APP_ENV="${APP_ENV:-/opt/auto-author/.env}"
-BACKUP_ENV="${BACKUP_ENV:-/opt/auto-author/backup.env}"
+# Defaults: staging's layout, where the scripts sit in <app dir>/backup/ beside
+# the app's .env and backup.env. Production sets both (its cron file).
+APP_ENV="${APP_ENV:-$SCRIPT_DIR/../.env}"
+BACKUP_ENV="${BACKUP_ENV:-$SCRIPT_DIR/../backup.env}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/auto-author}"
 MONGO_TOOLS_IMAGE="${MONGO_TOOLS_IMAGE:-mongo:8.0}"
 BACKEND_CONTAINER="${BACKEND_CONTAINER:-auto-author-backend-1}"

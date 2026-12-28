@@ -94,7 +94,7 @@ Auto Author provides several API endpoints for profile management. All endpoints
 ### Base URL
 
 ```
-https://api.dev.autoauthor.app/api/v1
+<staging-api-url>/api/v1
 ```
 
 For local development:

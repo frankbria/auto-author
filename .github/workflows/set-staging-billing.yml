@@ -2,7 +2,7 @@ name: Set Staging Billing
 
 # Points staging at a Stripe price and switches Managed Payments on or off,
 # without anyone SSHing to the box. It replaces the hand-edit of
-# /opt/auto-author/.env in the launch runbook (steps 52 to 56).
+# the box's .env in the launch runbook (steps 52 to 56).
 #
 # It writes two keys, both non-secret: STRIPE_PRICE_ID_PRO and
 # STRIPE_MANAGED_PAYMENTS. It also removes the three settings that would undo
@@ -44,7 +44,7 @@ permissions:
 
 concurrency:
   # Shared with the deploy and env-sync workflows: all three rewrite
-  # /opt/auto-author and bounce its containers.
+  # the app directory and bounce its containers.
   group: deploy-staging
   cancel-in-progress: false
 
@@ -61,6 +61,7 @@ jobs:
     env:
       PRICE_ID: ${{ inputs.price_id }}
       MANAGED_PAYMENTS: ${{ inputs.managed_payments }}
+      APP_DIR: ${{ secrets.STAGING_APP_DIR }}
 
     steps:
       # First (#816); scripts/test_workflow_inputs_not_in_run.py runs this script.
@@ -72,6 +73,16 @@ jobs:
           fi
           if [[ ! "$MANAGED_PAYMENTS" =~ ^(true|false)$ ]]; then
             echo "::error::managed_payments must be true or false"
+            exit 1
+          fi
+
+      # The box's app directory is the repository secret STAGING_APP_DIR, so
+      # this public repo names no server path. It reaches the box's shell, so it
+      # must be a plain absolute path; where it is used it is also quoted (%q).
+      - name: Check the app directory
+        run: |
+          if [[ ! "$APP_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::the repository secret STAGING_APP_DIR must be set to the box's app directory, an absolute path"
             exit 1
           fi
 
@@ -121,17 +132,17 @@ jobs:
             "docker exec -i auto-author-backend-1 python - $(printf '%q' "$PRICE_ID") $(printf '%q' "$MANAGED_PAYMENTS")" \
             < scripts/staging_billing_preflight.py
 
-      - name: Write the settings into /opt/auto-author/.env
+      - name: Write the settings into the box's .env
         run: |
           printf '%s\n%s\n' "$PRICE_ID" "$MANAGED_PAYMENTS" | ssh -i ~/.ssh/staging_key \
             -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
-            ${{ secrets.USER }}@"$STAGING_BOX" '
+            ${{ secrets.USER }}@"$STAGING_BOX" "APP_DIR=$(printf '%q' "$APP_DIR")"'
               set -euo pipefail
               IFS= read -r PRICE
               IFS= read -r MP
               [[ "$PRICE" =~ ^price_[A-Za-z0-9]{8,64}$ ]] || { echo "bad price id reached the box"; exit 1; }
               [[ "$MP" =~ ^(true|false)$ ]] || { echo "bad managed_payments reached the box"; exit 1; }
-              cd /opt/auto-author
+              cd "$APP_DIR"
 
               backup=".env.bak.$(date -u +%Y%m%dT%H%M%SZ)"
               cp -a .env "$backup"
@@ -157,11 +168,11 @@ jobs:
         run: |
           printf '%s\n%s\n' "$PRICE_ID" "$MANAGED_PAYMENTS" | ssh -i ~/.ssh/staging_key \
             -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
-            ${{ secrets.USER }}@"$STAGING_BOX" '
+            ${{ secrets.USER }}@"$STAGING_BOX" "APP_DIR=$(printf '%q' "$APP_DIR")"'
               set -euo pipefail
               IFS= read -r PRICE
               IFS= read -r MP
-              cd /opt/auto-author
+              cd "$APP_DIR"
               # The running tag, never main: this ships config, not a release.
               IMAGE_TAG=$(docker inspect --format "{{.Config.Image}}" auto-author-backend-1 | sed "s/.*://")
               [ -n "$IMAGE_TAG" ] || { echo "could not determine the running image tag"; exit 1; }
@@ -190,9 +201,9 @@ jobs:
         if: ${{ failure() && steps.apply.conclusion == 'failure' }}
         run: |
           ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
-            ${{ secrets.USER }}@"$STAGING_BOX" '
+            ${{ secrets.USER }}@"$STAGING_BOX" "APP_DIR=$(printf '%q' "$APP_DIR")"'
               set -euo pipefail
-              cd /opt/auto-author
+              cd "$APP_DIR"
               backup=$(cat .env.billing-rollback)
               cp -a "$backup" .env
               echo "Restored $backup"

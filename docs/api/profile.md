@@ -13,7 +13,7 @@ This document provides detailed information about the profile-related API endpoi
 Staging:
 
 ```
-https://api.dev.autoauthor.app/api/v1
+<staging-api-url>/api/v1
 ```
 
 For local development:

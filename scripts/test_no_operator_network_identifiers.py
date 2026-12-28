@@ -218,3 +218,112 @@ def test_only_routable_addresses_count_as_a_disclosure(address, public):
     switched off within a week.
     """
     assert _is_public(address) is public
+
+
+# --- Server details (owner's decision, 27 Dec 2026) ---------------------------
+# The repo stays public and names no server: no box names, no paths on the
+# boxes, and no staging, API or analytics hostnames in the docs. The workflows
+# read the paths from repository and environment variables; the team's private
+# ops notes hold the values.
+
+import hashlib
+
+# The boxes' machine names, as SHA-256 of the lower-cased name, so this file does
+# not re-publish what it keeps out. Every hostname-shaped token on every tracked
+# line is hashed and compared. To add a box: hash its name the same way.
+BOX_NAME_SHA256 = {
+    "88bd6312f164c4c9787cf7f3ce3a1df3259355e04c6625807948cdf0cc435f45",
+    "5b000a9bc981df48723460977b9be1f24c606ecbd1c4f8d0e8488eaf05050158",
+    "d30c129a9fd5d36f098de00711066f9566aa1922e7296e3bab783d74edb61a64",
+}
+TOKEN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def _names_a_box(line):
+    # Each hyphenated name, and each part of a dotted or hyphenated name.
+    tokens = set(TOKEN.findall(line.lower()))
+    tokens |= {part for t in tokens for part in t.split("-")}
+    return any(hashlib.sha256(t.encode()).hexdigest() in BOX_NAME_SHA256 for t in tokens)
+
+
+# A path on a server. Dockerfiles are exempt: their paths are inside the image,
+# as is /usr/local/lib/node_modules wherever it is written about.
+SERVER_PATH = re.compile(
+    r"(?<![\w.<>-])/(?:opt|srv|var/lib|usr/local/sbin|usr/local/lib(?!/node_modules\b))/[A-Za-z0-9._-]+"
+)
+
+# The product's hostnames other than the public site address. Code, config and
+# tests that need them to work keep them; the docs say "the staging API" or use
+# placeholders such as <staging-api-url>.
+DOC_HOST = re.compile(r"(?:\b|\.)(?:api\.)?dev\.autoauthor\.app\b|\bapi\.app\.autoauthor\.app\b|\bstats\.autoauthor\.app\b")
+
+
+def test_no_box_name():
+    hits = _scan(_names_a_box, skip={DISPOSABLE_EMAIL_LIST})
+    assert not hits, (
+        "A server's machine name is in a tracked file:\n" + "\n".join(hits)
+        + "\n\nSay 'the staging box' or 'the production box' instead."
+    )
+
+
+def test_server_paths_reach_workflows_only_as_secrets():
+    # Actions prints a job's env values in its public logs and masks only
+    # secrets, so a path read from a plain variable would be published again.
+    names = ("STAGING_APP_DIR", "PRODUCTION_DEPLOY_INBOX", "PRODUCTION_DEPLOY_WRAPPER")
+    hits = [
+        f"{wf.name}: vars.{name}"
+        for wf in sorted((REPO / ".github" / "workflows").glob("*.yml"))
+        for name in names
+        if f"vars.{name}" in wf.read_text()
+    ]
+    assert not hits, "Read these from secrets, not variables:\n" + "\n".join(hits)
+
+
+def test_no_path_on_a_server():
+    hits = [h for h in _scan(lambda ln: bool(SERVER_PATH.search(ln))) if "Dockerfile" not in h.split(":")[0]]
+    assert not hits, (
+        "A path on a server is in a tracked file:\n" + "\n".join(hits)
+        + "\n\nIn a workflow, read it from a repository or environment secret "
+        "(STAGING_APP_DIR, PRODUCTION_DEPLOY_INBOX, PRODUCTION_DEPLOY_WRAPPER). "
+        "In docs and cron files, write a placeholder such as <app-dir>."
+    )
+
+
+def test_docs_name_no_staging_api_or_analytics_host():
+    md = {rel for rel, _ in _tracked_text_files() if rel.endswith(".md")}
+    hits = [h for h in _scan(lambda ln: bool(DOC_HOST.search(ln))) if h.split(":")[0] in md]
+    assert not hits, (
+        "A doc names a staging, API or analytics host:\n" + "\n".join(hits)
+        + "\n\nUse words ('the staging API') or a placeholder (<staging-api-url>)."
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "rule", "fires"),
+    [
+        ("scp files user@box:/opt/example-app/", SERVER_PATH, True),
+        ("sudo -n /usr/local/sbin/example-wrapper", SERVER_PATH, True),
+        ("uploads to /var/lib/example/incoming/", SERVER_PATH, True),
+        ("cp mongo_backup.sh /usr/local/lib/example-backup/", SERVER_PATH, True),
+        ("RUN rm -rf /usr/local/lib/node_modules", SERVER_PATH, False),
+        ("cd <app-dir>/backup", SERVER_PATH, False),
+        ("the API at https://api.dev.autoauthor.app/api/v1", DOC_HOST, True),
+        ("cookie Domain=.dev.autoauthor.app", DOC_HOST, True),
+        ("analytics on stats.autoauthor.app", DOC_HOST, True),
+        ("the product is at https://app.autoauthor.app", DOC_HOST, False),
+    ],
+)
+def test_the_server_detail_rules_fire_on_their_shapes(line, rule, fires):
+    assert bool(rule.search(line)) is fires, line
+
+
+def test_the_box_name_rule_compares_hashes():
+    # A box's name never appears here; a known stand-in proves the mechanism.
+    stand_in = "example-box-01"
+    BOX_NAME_SHA256.add(hashlib.sha256(stand_in.encode()).hexdigest())
+    try:
+        assert _names_a_box(f"ssh root@{stand_in}.tailnet.example")
+        assert _names_a_box(f"Staging runs on {stand_in.upper()}.")
+        assert not _names_a_box("the staging box")
+    finally:
+        BOX_NAME_SHA256.discard(hashlib.sha256(stand_in.encode()).hexdigest())

@@ -10,16 +10,16 @@ Three acceptance criteria: the redirect the API builds is https; HSTS is sent by
 The API is asked over https for `/api/v1/books` and redirects to the same address with a trailing slash, over **http**. No `strict-transport-security` on either host. The frontend says what it is built with.
 
 ```bash
-curl -s -o /dev/null -D - --max-time 20 https://api.dev.autoauthor.app/api/v1/books | grep -i -E "^HTTP|^location|^strict-transport|^x-powered-by" | tr -d "\r"
+curl -s -o /dev/null -D - --max-time 20 <staging-api-url>/api/v1/books | grep -i -E "^HTTP|^location|^strict-transport|^x-powered-by" | tr -d "\r"
 ```
 
 ```output
 HTTP/2 307 
-location: http://api.dev.autoauthor.app/api/v1/books/
+location: http://<staging-api-host>/api/v1/books/
 ```
 
 ```bash
-curl -s -o /dev/null -D - --max-time 20 https://dev.autoauthor.app/ | grep -i -E "^HTTP|^location|^strict-transport|^x-powered-by" | tr -d "\r"
+curl -s -o /dev/null -D - --max-time 20 <staging-url>/ | grep -i -E "^HTTP|^location|^strict-transport|^x-powered-by" | tr -d "\r"
 ```
 
 ```output

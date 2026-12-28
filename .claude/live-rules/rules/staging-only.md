@@ -4,9 +4,9 @@ globs: [".github/workflows/**", "docker-compose*.yml", "frontend/Dockerfile", "b
 prompt: ["production", "deploy"]
 priority: 80
 ---
-There are two environments. Staging is https://dev.autoauthor.app on frankbria-localdev. Production
+There are two environments. Staging is <staging-url> on the staging box. Production
 (#782, owner's go-ahead 2026-11-30) is https://app.autoauthor.app with the API at
-https://api.app.autoauthor.app on frank-prod2-server, with its own GitHub `production` environment.
+<production-api-url> on the production box, with its own GitHub `production` environment.
 
 - Every per-environment mechanism covers both: `build-images.yml` builds a frontend per environment
   (`<tag>-staging`, `<tag>-production`), and each needs its environment's `NEXT_PUBLIC_*` variables.

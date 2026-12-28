@@ -134,8 +134,12 @@ def test_secrets_never_fall_back_to_staging_names():
 
 
 PREFLIGHT = "Require main and production configuration"
-WRAPPER = "sudo -n /usr/local/sbin/prod-deploy-auto-author"
-INBOX = "/var/lib/prod-deploy/auto-author"
+# Placeholders: the real paths are `production` variables, so this public repo
+# names no server path. The workflow reads them from the job's env.
+WRAPPER_PATH = "/path/to/wrapper"
+WRAPPER = f"sudo -n {WRAPPER_PATH}"
+INBOX = "/path/to/inbox"
+PATHS = {"PRODUCTION_DEPLOY_INBOX": INBOX, "PRODUCTION_DEPLOY_WRAPPER": WRAPPER_PATH}
 
 
 def test_preflight_requires_main_and_every_production_setting(steps: list[dict]):
@@ -151,6 +155,7 @@ def _run_preflight(steps: list[dict], **env: str) -> subprocess.CompletedProcess
     base = {"PATH": "/usr/bin:/bin", "GITHUB_REF": "refs/heads/main", "DEPLOY_USER": "deploy"}
     for var in re.findall(r"^\s*(PRODUCTION_[A-Z0-9_]+):", WORKFLOW.read_text(), re.M):
         base[var] = "set"
+    base.update(PATHS)
     return subprocess.run(
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", _step(steps, PREFLIGHT)["run"]],
         env={**base, **env}, capture_output=True, text=True,
@@ -169,6 +174,23 @@ def test_preflight_refuses_root_or_an_odd_login_user(steps: list[dict], user: st
     assert "::error::" in result.stdout
 
 
+@pytest.mark.parametrize("name", sorted(PATHS))
+@pytest.mark.parametrize("value", ["", "relative/path", "/path/x; id", "/path/x y", "/path/$(id)"])
+def test_preflight_refuses_a_server_path_that_is_not_a_plain_absolute_path(steps: list[dict], name: str, value: str):
+    result = _run_preflight(steps, **{name: value})
+    assert result.returncode != 0, f"accepted {name}={value!r}"
+    assert "::error::" in result.stdout
+
+
+def test_server_paths_come_from_production_variables(steps: list[dict]):
+    text = WORKFLOW.read_text()
+    assert "DEPLOY_INBOX: ${{ secrets.PRODUCTION_DEPLOY_INBOX }}" in text
+    assert "DEPLOY_WRAPPER: ${{ secrets.PRODUCTION_DEPLOY_WRAPPER }}" in text
+    # This repository is public: no path on the box is written into the workflow.
+    for path in ("/opt/", "/var/lib/", "/usr/local/"):
+        assert path not in text, path
+
+
 def test_logs_in_as_the_deploy_user_from_the_repository_variable(steps: list[dict]):
     # Not a secret: an unset environment secret would fall back to staging's
     # repository-level USER, and the value is not sensitive.
@@ -184,7 +206,7 @@ def test_ci_runs_no_docker_command_on_the_box(steps: list[dict]):
 
 def test_the_wrapper_is_the_only_privileged_call_and_takes_no_arguments(steps: list[dict]):
     sudo_lines = [line.strip() for s in steps for line in s.get("run", "").splitlines() if "sudo" in line]
-    assert sudo_lines == [f"| ssh production '{WRAPPER}' | tee \"$out\" || status=$?"], sudo_lines
+    assert sudo_lines == ['| ssh production "sudo -n $DEPLOY_WRAPPER" | tee "$out" || status=$?'], sudo_lines
 
 
 def test_ships_into_the_wrapper_inbox_then_requests_the_tag_then_deploys(steps: list[dict]):
@@ -192,9 +214,9 @@ def test_ships_into_the_wrapper_inbox_then_requests_the_tag_then_deploys(steps: 
     order = ["Setup SSH", "Ship compose files", "Request the tag", "Deploy through the box's wrapper", "Summary"]
     assert [n for n in names if n in order] == order
     ship = _step(steps, "Ship compose files")["run"]
-    assert f'docker-compose.yml docker-compose.production.yml "production:{INBOX}/incoming/"' in ship
+    assert 'docker-compose.yml docker-compose.production.yml "production:$DEPLOY_INBOX/incoming/"' in ship
     request = _step(steps, "Request the tag")["run"]
-    assert request == f"printf '%s\\n' \"$IMAGE_TAG\" | ssh production 'cat > {INBOX}/tag'"
+    assert request == "printf '%s\\n' \"$IMAGE_TAG\" | ssh production \"cat > $DEPLOY_INBOX/tag\""
 
 
 def _run_deploy(steps: list[dict], tmp_path: Path, wrapper_out: str, wrapper_rc: int = 0):
@@ -209,7 +231,7 @@ def _run_deploy(steps: list[dict], tmp_path: Path, wrapper_out: str, wrapper_rc:
     out = tmp_path / "output"
     result = subprocess.run(
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", _step(steps, "Deploy through the box's wrapper")["run"]],
-        env={"PATH": f"{stubs}:/usr/bin:/bin", "GHCR_USER": "frankbria",
+        env={"PATH": f"{stubs}:/usr/bin:/bin", "GHCR_USER": "frankbria", "DEPLOY_WRAPPER": WRAPPER_PATH,
              "GHCR_TOKEN": "placeholder-token-0000000000000000", "GITHUB_OUTPUT": str(out)},
         capture_output=True, text=True,
     )

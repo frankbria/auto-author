@@ -88,17 +88,17 @@ advanced: {
     sameSite: "lax",         // CSRF protection (issue #339)
     secure: true,            // HTTPS only; localhost is a trustworthy origin
     httpOnly: true,          // Not readable from JS
-    domain: getCookieDomain(), // ".dev.autoauthor.app" in staging; undefined (host-only) on localhost or an apex
+    domain: getCookieDomain(), // ".<staging-host>" in staging; undefined (host-only) on localhost or an apex
   },
 }
 ```
 
 **Cookie domain (issue #778):** the domain is `.${host}` of `BETTER_AUTH_URL`, so
-`dev.autoauthor.app` shares the cookie with `api.dev.autoauthor.app`. An apex host
+`<staging-host>` shares the cookie with `<staging-api-host>`. An apex host
 (`autoauthor.app`) is never widened to `.autoauthor.app`, because that domain
 matches every subdomain, including the shared staging box. An apex gets a
 host-only cookie instead, so production must either live on a subdomain
-(`app.autoauthor.app` with the API at `api.app.autoauthor.app`) or serve the API
+(`app.autoauthor.app` with the API at `<production-api-host>`) or serve the API
 from the same host.
 
 **Why `lax` and not `none`:** the backend authenticates from `request.cookies`,
@@ -108,7 +108,7 @@ session cookie and execute server-side, because CORS blocks *reading* the respon
 but not the write. `"lax"` costs nothing because every frontend→backend hop is
 same-site (same-site is computed on the registrable domain and ignores
 port/subdomain): `localhost:3000 → localhost:8000` and
-`dev.autoauthor.app → api.dev.autoauthor.app` (both `autoauthor.app`).
+`<staging-host> → <staging-api-host>` (both `autoauthor.app`).
 
 Returning to `"none"` would require a genuinely cross-site topology *and* a
 compensating control — a double-submit CSRF token or an explicit Origin allowlist

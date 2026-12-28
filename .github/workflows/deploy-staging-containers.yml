@@ -13,7 +13,7 @@ name: Deploy Staging (Containers)
 #
 # Prerequisites on the box, all one-time and all human-verified before first run:
 #   1. Docker + compose plugin installed, daemon running
-#   2. /opt/auto-author/ containing docker-compose.yml, docker-compose.staging.yml
+#   2. the app directory (repository secret STAGING_APP_DIR, masked in the public logs) containing docker-compose.yml, docker-compose.staging.yml
 #      and a .env file with the secrets listed in docker-compose.yml
 #   3. Ports 8000 and 3002 free — this is a SHARED box, check before assuming
 #   4. no registry login: each run logs in with its own token (see Pull and start)
@@ -53,6 +53,7 @@ jobs:
     # GitHub pastes into the script (#816).
     env:
       IMAGE_TAG: ${{ inputs.image_tag }}
+      APP_DIR: ${{ secrets.STAGING_APP_DIR }}
 
     steps:
       # First, before anything reaches the box (#816). The deploy's script is a
@@ -69,14 +70,21 @@ jobs:
             exit 1
           fi
 
+      # The box's app directory is the repository secret STAGING_APP_DIR, so
+      # this public repo names no server path. It reaches the box's shell, so it
+      # must be a plain absolute path; where it is used it is also quoted (%q).
+      - name: Check the app directory
+        run: |
+          if [[ ! "$APP_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::the repository secret STAGING_APP_DIR must be set to the box's app directory, an absolute path"
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The box firewalls port 22 off the public internet — UFW allows it only
-      # from the owner's home subnet and from tailscale0 — so the runner reaches
-      # it over Tailscale. This is the same pattern the codeframe deploy uses
-      # against this same host, so the tag:ci -> tag:staging-server ACL is
-      # already proven.
+      # The box firewalls port 22 off the public internet, so the runner
+      # reaches it over Tailscale (ACL tag:ci -> tag:staging-server).
       #
       # OAuth client rather than a static auth key: the node is ephemeral and
       # re-tagged per run, so there is no long-lived key to rotate or leak.
@@ -87,15 +95,13 @@ jobs:
           oauth-secret: ${{ secrets.TS_AUTH_SECRET }}
           # BOTH tags, deliberately. Tailscale requires the requested tags to
           # match the OAuth client's FULL tag set, not a subset: this client
-          # (kDnQDnzTAK…) carries tag:ci and tag:staging-server, and asking for
+          # carries tag:ci and tag:staging-server, and asking for
           # either one alone is rejected with
           #   400 "requested tags [tag:ci] are invalid or not permitted"
           # which reads like a permissions problem but is an exact-match rule.
           # Verified against the API: [tag:ci] 400, [tag:staging-server] 400,
           # [tag:ci,tag:staging-server] SUCCESS.
           #
-          # codeframe gets away with `tags: tag:ci` only because its client
-          # carries that single tag, so its request is already the full set.
           # If this client's tags change, this line must change with them.
           tags: tag:ci,tag:staging-server
 
@@ -142,7 +148,7 @@ jobs:
             if scp -i ~/.ssh/staging_key \
                  -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
                  docker-compose.yml docker-compose.staging.yml \
-                 ${{ secrets.USER }}@"$STAGING_BOX":/opt/auto-author/; then
+                 ${{ secrets.USER }}@"$STAGING_BOX":"$APP_DIR/"; then
               exit 0
             fi
             echo "Upload attempt $attempt failed; retrying in 60s..."
@@ -169,7 +175,7 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
             ${{ secrets.USER }}@"$STAGING_BOX" \
             "set -euo pipefail
-             cd /opt/auto-author
+             cd $(printf '%q' "$APP_DIR")
              export IMAGE_TAG=$(printf '%q' "$IMAGE_TAG")
              # docker-compose.yml requires ENVIRONMENT with no default (#777).
              # This workflow only ever targets staging, so it says so here.
@@ -207,7 +213,7 @@ jobs:
                sleep 5
              done
              echo 'Health check failed; recent logs:'
-             cd /opt/auto-author
+             cd $(printf '%q' "$APP_DIR")
              # \`logs\` interpolates the compose files too, so it needs the same
              # required vars as \`up\` or it aborts instead of printing anything.
              export IMAGE_TAG=$(printf '%q' "$IMAGE_TAG") ENVIRONMENT=staging

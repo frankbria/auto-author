@@ -22,17 +22,17 @@ name: Deploy Production (Containers)
 #   - CI logs in as the unprivileged `deploy` user (repository variable
 #     DEPLOY_USER), never root, and runs no docker command itself. `deploy` is
 #     not in the docker group. The rollout is done by the box's root-owned
-#     wrapper, which `deploy` may run with sudo, without arguments, and nothing else:
-#       /usr/local/sbin/prod-deploy-auto-author
-#     The workflow uploads the two compose files into
-#     /var/lib/prod-deploy/auto-author/incoming/, writes the tag into
-#     /var/lib/prod-deploy/auto-author/tag and runs the wrapper, with the
+#     wrapper, which `deploy` may run with sudo, without arguments, and nothing else
+#     (its path is the `production` secret PRODUCTION_DEPLOY_WRAPPER).
+#     The workflow uploads the two compose files into the wrapper's inbox
+#     (secret PRODUCTION_DEPLOY_INBOX, subdirectory incoming/), writes the tag
+#     into the inbox's `tag` file and runs the wrapper, with the
 #     ghcr.io login on stdin. The wrapper:
 #       - accepts only a sha- tag;
 #       - refuses an upload that differs from the reviewed copies root keeps on
 #         the box;
-#       - runs those copies with the project (auto-author-app), the path
-#         (/opt/auto-author-app) and the ports fixed;
+#       - runs those copies with the project (auto-author-app), the app
+#         directory and the ports fixed;
 #       - records the running tag, pulls, starts, runs the health check and the
 #         frontend-secret check, then prunes;
 #       - logs in to ghcr.io in a throwaway root-only docker config.
@@ -49,6 +49,9 @@ name: Deploy Production (Containers)
 #            PRODUCTION_TS_AUTH_SECRET  Tailscale OAuth client secret
 #   vars     PRODUCTION_TS_TAGS         the OAuth client's FULL tag set,
 #                                       comma-separated (an exact match is required)
+#            PRODUCTION_DEPLOY_INBOX    the wrapper's inbox directory on the box
+#            PRODUCTION_DEPLOY_WRAPPER  the wrapper's absolute path on the box
+#   Server paths are variables, not text here, because this repository is public.
 
 on:
   workflow_dispatch:
@@ -80,6 +83,8 @@ jobs:
       name: production
     env:
       IMAGE_TAG: ${{ inputs.image_tag }}
+      DEPLOY_INBOX: ${{ secrets.PRODUCTION_DEPLOY_INBOX }}
+      DEPLOY_WRAPPER: ${{ secrets.PRODUCTION_DEPLOY_WRAPPER }}
 
     steps:
       # First, and before any secret is in reach. Only the immutable sha- tags
@@ -106,6 +111,8 @@ jobs:
           PRODUCTION_TS_CLIENT_ID: ${{ secrets.PRODUCTION_TS_CLIENT_ID }}
           PRODUCTION_TS_AUTH_SECRET: ${{ secrets.PRODUCTION_TS_AUTH_SECRET }}
           PRODUCTION_TS_TAGS: ${{ vars.PRODUCTION_TS_TAGS }}
+          PRODUCTION_DEPLOY_INBOX: ${{ secrets.PRODUCTION_DEPLOY_INBOX }}
+          PRODUCTION_DEPLOY_WRAPPER: ${{ secrets.PRODUCTION_DEPLOY_WRAPPER }}
         run: |
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::production deploys run from main only (dispatched from $GITHUB_REF)"
@@ -125,6 +132,14 @@ jobs:
             echo "::error::the repository variable DEPLOY_USER must be the box's unprivileged deploy user (not root)"
             exit 1
           fi
+          # Both paths reach the box's shell unquoted, so each must be a plain
+          # absolute path. The wrapper's must be the exact command the box lets deploy run.
+          for name in PRODUCTION_DEPLOY_INBOX PRODUCTION_DEPLOY_WRAPPER; do
+            if [[ ! "${!name}" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+              echo "::error::the 'production' secret $name must be an absolute path"
+              exit 1
+            fi
+          done
           echo "production configuration present; logging in as $DEPLOY_USER"
 
       - name: Checkout repository
@@ -166,11 +181,11 @@ jobs:
           EOF
 
       # Into the wrapper's inbox, not the live directory: `deploy` cannot write
-      # /opt/auto-author-app. The wrapper compares these with its reviewed copies.
+      # the app directory. The wrapper compares these with its reviewed copies.
       - name: Ship compose files
         run: |
           for attempt in 1 2 3; do
-            if scp docker-compose.yml docker-compose.production.yml "production:/var/lib/prod-deploy/auto-author/incoming/"; then
+            if scp docker-compose.yml docker-compose.production.yml "production:$DEPLOY_INBOX/incoming/"; then
               exit 0
             fi
             echo "Upload attempt $attempt failed; retrying in 60s..."
@@ -182,7 +197,7 @@ jobs:
       # The tag travels on stdin into the one file `deploy` may write for it;
       # it was validated in the first step and the wrapper validates it again.
       - name: Request the tag
-        run: printf '%s\n' "$IMAGE_TAG" | ssh production 'cat > /var/lib/prod-deploy/auto-author/tag'
+        run: printf '%s\n' "$IMAGE_TAG" | ssh production "cat > $DEPLOY_INBOX/tag"
 
       # Record the running tag, pull, start, health check, frontend-secret check
       # (#781) and prune, all in the box's wrapper (see the header). The job's
@@ -200,7 +215,7 @@ jobs:
           out=$(mktemp)
           status=0
           printf '%s\n%s\n' "$GHCR_USER" "$GHCR_TOKEN" \
-            | ssh production 'sudo -n /usr/local/sbin/prod-deploy-auto-author' | tee "$out" || status=$?
+            | ssh production "sudo -n $DEPLOY_WRAPPER" | tee "$out" || status=$?
           previous=$(sed -n 's/^previous-tag=//p' "$out" | head -n 1)
           if [[ "$previous" =~ ^sha-[0-9a-f]{7,40}$ ]]; then
             echo "tag=$previous" >> "$GITHUB_OUTPUT"

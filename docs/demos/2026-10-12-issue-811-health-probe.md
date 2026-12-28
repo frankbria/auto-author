@@ -25,7 +25,7 @@ cd /home/frankbria/projects/worktrees/issue-811-health-probe; python3 scripts/st
 ```
 
 ```output
-healthy: https://api.dev.autoauthor.app/api/v1/health, https://dev.autoauthor.app/ and its email provider (attempt 1/3)
+healthy: <staging-api-url>/api/v1/health, <staging-url>/ and its email provider (attempt 1/3)
 exit 0
 attempt 1/1 failed: http://127.0.0.1:9/api/v1/health -> None '<urlopen error [Errno 111] Connection refused>'
 exit 1

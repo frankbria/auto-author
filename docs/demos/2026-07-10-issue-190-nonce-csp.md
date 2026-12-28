@@ -15,7 +15,7 @@ style-src 'self' 'unsafe-inline' https://fonts.googleapis.com
 font-src 'self' https://fonts.gstatic.com https://r2cdn.perplexity.ai data:
 img-src 'self' data: https: blob:
 media-src 'self'
-connect-src 'self' https://clerk.auto-author.dev https://*.clerk.accounts.dev https://api.auto-author.dev https://api.dev.autoauthor.app https://clerk-telemetry.com https://dev.autoauthor.app http://localhost:8000 https://localhost:8000 wss:
+connect-src 'self' https://clerk.auto-author.dev https://*.clerk.accounts.dev https://api.auto-author.dev <staging-api-url> https://clerk-telemetry.com <staging-url> http://localhost:8000 https://localhost:8000 wss:
 frame-src 'self' https://*.clerk.accounts.dev
 worker-src 'self' blob:
 object-src 'none'
@@ -58,14 +58,14 @@ two requests, two nonces: DIFFERENT (as designed)
 script tags: 19 total, 19 carry the nonce, 0 without
 ```
 
-This local build bakes the CI/dev API URL, so connect-src keeps localhost:8000 — exactly what the CI E2E prod build needs. A real deploy bakes NEXT_PUBLIC_API_URL=https://api.dev.autoauthor.app/... at build time (deploy-staging.yml sets it), and the same builder then emits no localhost and no wss: (AC3). Running the real buildCsp from the branch with the staging deploy's inputs:
+This local build bakes the CI/dev API URL, so connect-src keeps localhost:8000 — exactly what the CI E2E prod build needs. A real deploy bakes NEXT_PUBLIC_API_URL=<staging-api-url>/... at build time (deploy-staging.yml sets it), and the same builder then emits no localhost and no wss: (AC3). Running the real buildCsp from the branch with the staging deploy's inputs:
 
 ```bash
-cd /home/frankbria/projects/auto-author/frontend && npx tsx -e "import { buildCsp } from \"./src/lib/csp\"; const csp = buildCsp(\"DEMO\", { isDev: false, apiUrl: \"https://api.dev.autoauthor.app/api/v1\" }); console.log(csp.split(\"; \").find(d => d.startsWith(\"connect-src\"))); console.log(\"contains localhost:\", csp.includes(\"localhost\")); console.log(\"contains wss::\", csp.includes(\"wss:\")); console.log(\"contains clerk:\", /clerk/i.test(csp));"
+cd /home/frankbria/projects/auto-author/frontend && npx tsx -e "import { buildCsp } from \"./src/lib/csp\"; const csp = buildCsp(\"DEMO\", { isDev: false, apiUrl: \"<staging-api-url>/api/v1\" }); console.log(csp.split(\"; \").find(d => d.startsWith(\"connect-src\"))); console.log(\"contains localhost:\", csp.includes(\"localhost\")); console.log(\"contains wss::\", csp.includes(\"wss:\")); console.log(\"contains clerk:\", /clerk/i.test(csp));"
 ```
 
 ```output
-connect-src 'self' https://api.dev.autoauthor.app
+connect-src 'self' <staging-api-url>
 contains localhost: false
 contains wss:: false
 contains clerk: false

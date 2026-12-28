@@ -168,7 +168,7 @@ Verified rather than assumed, so `"none"` is not needed anywhere:
     signature over the raw body**, not by a cookie.
 - Every frontend→backend hop is same-site (same-site is the registrable domain and
   ignores port/subdomain): `localhost:3000 → localhost:8000`, and
-  `dev.autoauthor.app → api.dev.autoauthor.app` (both `autoauthor.app`).
+  `<staging-host> → <staging-api-host>` (both `autoauthor.app`).
 
 ---
 
@@ -191,7 +191,7 @@ RuntimeError: Application startup blocked: BACKEND_CORS_ORIGINS contains a wildc
 ('*'). Combined with cookie authentication this reflects arbitrary origins back on
 credentialed requests. List explicit origins instead.
 
-$ BACKEND_CORS_ORIGINS='https://dev.autoauthor.app' ENVIRONMENT=production ...
+$ BACKEND_CORS_ORIGINS='<staging-url>' ENVIRONMENT=production ...
 APP IMPORTED — startup proceeds normally
 ```
 

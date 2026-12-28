@@ -24,7 +24,7 @@ curl -s -o /dev/null -D - --max-time 20 "$BASE/api/v1/health/live" | grep -i '^c
 All four documentation routes answer 200, and the policy allows script and style from jsdelivr and inline.
 
 ```bash
-/tmp/claude-1000/-home-frankbria-projects-auto-author/37b63b79-18ca-4958-9013-d3974f437927/scratchpad/demo815/ask.sh https://api.dev.autoauthor.app
+/tmp/claude-1000/-home-frankbria-projects-auto-author/37b63b79-18ca-4958-9013-d3974f437927/scratchpad/demo815/ask.sh <staging-api-url>
 ```
 
 ```output

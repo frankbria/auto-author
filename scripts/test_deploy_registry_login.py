@@ -71,7 +71,7 @@ def _run(deploy, tmp_path, login_works=True, mktemp_works=True):
     (stubs / "ssh").write_text(
         "#!/usr/bin/env bash\n"
         f'printf "%s\\n" "$*" >> {ssh_log}\n'
-        f'cmd="${{@: -1}}"; cd {box} && HOME={home} bash -c "${{cmd//\\/opt\\/auto-author/{box}}}"\n'
+        f'cmd="${{@: -1}}"; cd {box} && HOME={home} bash -c "$cmd"\n'
     )
     (stubs / "docker").write_text(
         "#!/usr/bin/env bash\n"
@@ -95,6 +95,8 @@ def _run(deploy, tmp_path, login_works=True, mktemp_works=True):
             "IMAGE_TAG": "sha-3931169",
             "GHCR_TOKEN": TOKEN,
             "GHCR_USER": "frankbria",
+            # The box's app directory (the STAGING_APP_DIR secret); here, the stand-in.
+            "APP_DIR": str(box),
         },
         capture_output=True,
         text=True,

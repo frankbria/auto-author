@@ -1,6 +1,6 @@
 # Staging E2E Tests
 
-Comprehensive end-to-end tests that run against the staging environment (`https://dev.autoauthor.app`) with real Better-auth authentication.
+Comprehensive end-to-end tests that run against the staging environment (`<staging-url>`) with real Better-auth authentication.
 
 ## Purpose
 
@@ -61,7 +61,7 @@ account password and update both this file and the secret
 A new account must open the verification link mailed to it before it can sign
 in (#792), so the address has to be a mailbox you can read.
 
-Creating your own throwaway account on https://dev.autoauthor.app also works for
+Creating your own throwaway account on <staging-url> also works for
 most specs, but the suite shares one account across all tests in a worker, so use
 a dedicated one rather than an account you care about.
 
@@ -277,7 +277,7 @@ alert text, which covers the common cases without a trace.
 
 **"Test timeout"**
 - Check staging server is running
-- Verify network connectivity to https://dev.autoauthor.app
+- Verify network connectivity to <staging-url>
 - Increase timeout in test if operation is legitimately slow
 
 **"Element not found"**

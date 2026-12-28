@@ -141,7 +141,7 @@ CI runs this after each staging deploy, with the staging test account in `STAGIN
 ```bash
 cd backend
 uv sync --extra load
-uv run locust -f tests/load/staging_smoke.py StagingSmokeUser --headless --host=https://dev.autoauthor.app
+uv run locust -f tests/load/staging_smoke.py StagingSmokeUser --headless --host=<staging-url>
 ```
 
 ## Troubleshooting

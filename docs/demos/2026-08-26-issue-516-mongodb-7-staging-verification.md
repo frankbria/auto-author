@@ -58,7 +58,7 @@ the attribution. `bae440a` still satisfies the AC ("at or after `8b2a447c`") whi
 ## AC2 — Real login succeeds, `/api/v1/books` returns ✅
 
 ```console
-$ curl -X POST https://dev.autoauthor.app/api/auth/sign-in/email -d '{bogus creds}'
+$ curl -X POST <staging-url>/api/auth/sign-in/email -d '{bogus creds}'
 HTTP 401   (during the outage this was HTTP 500)
 ```
 
@@ -105,7 +105,7 @@ Filed as **#551**; it is a staging-latency defect, not a finding of #516.
 ## AC4 — Backend `/health` dependency checks green against Atlas ✅
 
 ```console
-$ curl https://api.dev.autoauthor.app/api/v1/health
+$ curl <staging-api-url>/api/v1/health
 {"status":"healthy","checks":{"mongodb":"ok","config":"ok"}}   HTTP 200
 ```
 

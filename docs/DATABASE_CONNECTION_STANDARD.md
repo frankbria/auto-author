@@ -32,8 +32,8 @@ selects its database explicitly (see "How it works"). So it can only do harm.
 
 | Context | Variable | Contains |
 |---|---|---|
-| `/opt/auto-author/.env` on the box | `MONGODB_URI` | Connection URI, **no** DB name |
-| `/opt/auto-author/.env` on the box | `DATABASE_NAME` | Database name only |
+| `<app-dir>/.env` on the box | `MONGODB_URI` | Connection URI, **no** DB name |
+| `<app-dir>/.env` on the box | `DATABASE_NAME` | Database name only |
 | Backend container env | `MONGODB_URI`, `DATABASE_NAME` | Passed through by compose |
 | Frontend container env | `DATABASE_URL`, `DATABASE_NAME` | `DATABASE_URL` is `MONGODB_URI` remapped |
 | Python | `settings.MONGODB_URI` / `settings.DATABASE_NAME` | Read from env |
@@ -48,12 +48,12 @@ is empty (`backend/app/core/config.py:53`). New configuration should set
 
 Staging runs the container deploy (`.github/workflows/deploy-staging-containers.yml`),
 which ships the compose files and runs `docker compose up`. **It writes no env
-file.** The values come from `/opt/auto-author/.env`, maintained by hand on the
+file.** The values come from `<app-dir>/.env`, maintained by hand on the
 server.
 
 The `MONGODB_URI` **`staging` environment secret is authoritative** — changing it
 does change what staging connects with. `sync-staging-env.yml` (#545) reads that
-secret, writes it into `/opt/auto-author/.env`, recreates both containers and
+secret, writes it into `<app-dir>/.env`, recreates both containers and
 verifies the credential with a real Mongo ping. Run that workflow rather than
 editing the box by hand where you can; hand-editing is the fallback for when the
 workflow itself cannot run.
@@ -116,14 +116,14 @@ of these. `@` → `%40`, `/` → `%2F`, `%` → `%25`, `:` → `%3A`.
 1. Rotate the user in Atlas. **The old password dies immediately** — the running
    containers start failing on their next reconnect, not at the next deploy.
 2. Percent-encode the new password into the URI.
-3. Edit `MONGODB_URI` in `/opt/auto-author/.env` on the box.
+3. Edit `MONGODB_URI` in `<app-dir>/.env` on the box.
 4. Recreate the containers. Set `IMAGE_TAG` first — the staging overlay pins
    `image: ...:${IMAGE_TAG:?}`, and the tag is a per-deploy release id the
    workflow exports inline rather than writing to `.env`, so without it compose
    aborts during interpolation and the new password is never loaded. Reusing the
    running tag keeps this an env-only change:
    ```bash
-   cd /opt/auto-author
+   cd <app-dir>
    export IMAGE_TAG="$(docker ps --format '{{.Image}}' | sed -n 's#.*auto-author-backend:##p' | head -1)"
    echo "$IMAGE_TAG"   # expect sha-xxxxxxx; if empty, pass the tag explicitly
    export ENVIRONMENT=staging   # compose requires it (#777)
@@ -167,7 +167,7 @@ The live deploy reads the box's `.env`. Confirm there before debugging further.
 
 ```bash
 # On the box — key names and shape, password masked
-sed -E 's|(//[^:]+:)[^@]+@|\1****@|' /opt/auto-author/.env | grep -E 'MONGODB_URI|DATABASE_NAME'
+sed -E 's|(//[^:]+:)[^@]+@|\1****@|' <app-dir>/.env | grep -E 'MONGODB_URI|DATABASE_NAME'
 
 # Code still selects the DB explicitly
 grep -n "DATABASE_NAME" backend/app/db/base.py frontend/src/lib/auth.ts
@@ -183,7 +183,7 @@ is a bug per this document.
 MONGODB_URI=mongodb://localhost:27017
 DATABASE_NAME=auto_author_dev
 
-# Staging (in /opt/auto-author/.env on the box)
+# Staging (in <app-dir>/.env on the box)
 MONGODB_URI=mongodb+srv://staging_user:pa%24%24word@cluster.mongodb.net/
 DATABASE_NAME=auto_author_staging
 
