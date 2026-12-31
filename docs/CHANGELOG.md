@@ -2,6 +2,9 @@
 
 Per-issue implementation log, moved here from `CLAUDE.md` on 2026-07-24 to keep that file small. Newest entries first (some dates appear out of order — entries were appended as work landed).
 
+### 2026-12-31
+- **glob 14.0.7 → 14.0.9 for GHSA-hp5p-9wvv-f553 (Dependabot alert 231)**: medium, an incomplete fix for an earlier advisory: in a bundled build, absolute ignore patterns were dropped when the root path contains braces and `windowsPathsNoEscape` is set. It affected 14.0.6 and 14.0.7. The frontend lockfile had one affected copy, used by `@sentry/bundler-plugins` at build time and by jest (`@jest/core`, `@jest/reporters`, `jest-config`, `jest-runtime`, test-exclude) at test time; nothing in the served app uses it. This is a lockfile-only change: `npm update glob --package-lock-only --before=2026-12-27T02:00:00Z` picks 14.0.9 (published 8 Dec with SLSA provenance) and stays on the 14 line. Only glob moved: its new minimum `minimatch ^11.0.8` is already met by 11.0.28. package.json and the overrides are unchanged. `npm audit signatures` verified every installed package.
+
 ### 2026-12-30
 - **minimatch 11.0.10 → 11.0.28 for GHSA-p9q2-3w37-w9wr (Dependabot alert 230)**: medium, superlinear compile-time CPU use in `mergeRows`, affecting 11.0.0 to 11.0.24. The frontend lockfile had one affected copy, used by `@sentry/bundler-plugins`' glob 14 at build time, by `@typescript-eslint/typescript-estree`, and by test-exclude through the existing override. All three match patterns we write, never user input in the served app. This is a lockfile-only change: `npm update minimatch --package-lock-only --before=2026-12-27T02:00:00Z` picks the newest fixed release at least three days old. Its two dependencies move to the minimums 11.0.28 asks for (brace-expansion 5.1.2 → 5.1.6, `@isaacs/nonrecursive-glob-match` 1.1.0 → 1.1.13). package.json and the overrides are unchanged. `npm audit signatures` verified every installed package.
 
