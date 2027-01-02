@@ -156,6 +156,39 @@ updates:
       - dependency-name: "eslint"
         update-types: ["version-update:semver-major"]
 
+  # The phone app (mobile/, Expo). Expo pins every expo-* package, react and
+  # react-native to one SDK, so a major (an SDK upgrade) is done on purpose with
+  # `npx expo install --fix`, never by a bot bumping one package at a time.
+  # better-auth and its Expo client move with the web app's better-auth, on their own.
+  - package-ecosystem: "npm"
+    directory: "/mobile"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 14
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 7
+    groups:
+      security-updates:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+        exclude-patterns: ["better-auth", "@better-auth/*"]
+      mobile-dev:
+        dependency-type: "development"
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      mobile-prod:
+        dependency-type: "production"
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+        exclude-patterns: ["better-auth", "@better-auth/*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: "uv"
     directory: "/backend"
     schedule:
