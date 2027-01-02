@@ -320,6 +320,13 @@ Doing step 2 before step 1 makes Stripe reject every checkout (the API returns 5
    loading a page: no lines for the window means the requests never reached
    the box.
 
+   The API vhost takes request bodies up to `client_max_body_size 21m`, just
+   over the app's largest accepted body (a 20 MB voice recording), set by the
+   manual **Staging nginx Body Size** workflow (`staging-nginx-body-size.yml`;
+   dry run by default). Without it nginx's 1 MB default answers its own HTML
+   413 to voice answers past about two minutes and to covers over 1 MB, before
+   the app sees them. The app keeps its own limit on each route.
+
    The frontend `location /` **must** carry
    `proxy_set_header X-Real-IP $remote_addr;`. better-auth buckets its sign-in
    rate limit (3 per 10s) by client IP and reads `x-real-ip` first (#602); with

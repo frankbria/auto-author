@@ -72,6 +72,9 @@ VALIDATED = {
     ("staging-nginx-access-log.yml", "access-log"): {
         "APPLY": (["true", "false"], ["yes", "1", "True", "true; id", "true\nfalse"]),
     },
+    ("staging-nginx-body-size.yml", "body-size"): {
+        "APPLY": (["true", "false"], ["yes", "1", "True", "true; id", "true\nfalse"]),
+    },
 }
 
 

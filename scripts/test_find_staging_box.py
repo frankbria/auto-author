@@ -96,4 +96,6 @@ def test_the_workflows_ssh_to_the_found_address_only(workflow):
     assert 'STAGING_BOX=' in text and '>> "$GITHUB_ENV"' in text
     # Every ssh/scp target is the found address, never the raw secret.
     assert not re.search(r"@\$\{\{\s*secrets\.(STAGING_TS_HOST|HOST)", text), workflow
-    assert len(re.findall(r'@"\$STAGING_BOX"', text)) >= 2, workflow
+    # One found-address target per ssh/scp call, however many calls the workflow makes.
+    calls = len(re.findall(r"\b(?:ssh|scp) -i ", text))
+    assert len(re.findall(r'@"\$STAGING_BOX"', text)) >= calls >= 1, workflow
