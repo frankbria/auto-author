@@ -18,9 +18,11 @@ import { TERMS_VERSION } from '@/lib/constants/legal';
 // (owner's decision). A correction of the operator's trade name, not a change
 // to the terms, so TERMS_VERSION stays and nobody is asked to accept again;
 // only the digest moved.
+// 2 Jan 2027: section 10 now gives the business postal address (owner's
+// request). A mailing address, not a change to the terms: again only the digest moved.
 const RECORDED = {
   version: '2026-11-25',
-  digest: '360b65e0b31948d4b226be264afca585a2a750d05535a11eec1066ec8241df2c',
+  digest: '18396dcd6c6d73a9789bff901d1ed0d5c62261937f281d63e1308ae142ebf6d1',
 };
 
 function termsDigest(): string {

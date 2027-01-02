@@ -1,5 +1,5 @@
 import "server-only";
-import { copyrightNotice } from "./constants/legal";
+import { BUSINESS_POSTAL_ADDRESS, copyrightNotice } from "./constants/legal";
 
 interface PasswordResetEmailParams {
   to: string;
@@ -144,8 +144,8 @@ export async function sendVerificationEmail({
   await deliver({
     to,
     subject: "Verify your email address",
-    htmlContent: `<p>Open this link to finish creating your Auto Author account:</p><p><a href="${verifyUrl}">Verify my email address</a></p><p>${closing}</p>`,
-    textContent: `Open this link to finish creating your Auto Author account:\n${verifyUrl}\n\n${closing}`,
+    htmlContent: `<p>Open this link to finish creating your Auto Author account:</p><p><a href="${verifyUrl}">Verify my email address</a></p><p>${closing}</p>\n<div style="color: #999; font-size: 12px;">\n    ${footerHtml()}\n</div>`,
+    textContent: `Open this link to finish creating your Auto Author account:\n${verifyUrl}\n\n${closing}\n\n---\n${footerText()}`,
     kind: "Verification",
     url: verifyUrl,
   });
@@ -297,6 +297,16 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (char) => entities[char]);
 }
 
+/** Every email's footer: the copyright line, then the business's postal address. */
+function footerHtml(): string {
+  const address = BUSINESS_POSTAL_ADDRESS.map(escapeHtml).join("<br>");
+  return `<p>${escapeHtml(copyrightNotice())}</p>\n    <p>${address}</p>`;
+}
+
+function footerText(): string {
+  return [copyrightNotice(), ...BUSINESS_POSTAL_ADDRESS].join("\n");
+}
+
 function generatePasswordResetHtml({
   name,
   resetUrl,
@@ -345,7 +355,7 @@ function generatePasswordResetHtml({
   </div>
 
   <div style="text-align: center; padding: 20px; color: #999; font-size: 12px;">
-    <p>${escapeHtml(copyrightNotice())}</p>
+    ${footerHtml()}
   </div>
 </body>
 </html>
@@ -377,6 +387,6 @@ SECURITY NOTICE:
 - Auto Author support will never ask for your password
 
 ---
-${copyrightNotice()}
+${footerText()}
 `.trim();
 }

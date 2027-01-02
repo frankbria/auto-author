@@ -1,5 +1,5 @@
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/constants/contact';
-import { BUSINESS_NAME } from '@/lib/constants/legal';
+import { BUSINESS_NAME, BUSINESS_POSTAL_ADDRESS } from '@/lib/constants/legal';
 import { SUBPROCESSORS } from '@/lib/constants/subprocessors';
 import { render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -33,6 +33,20 @@ describe('Privacy Policy page', () => {
     expect(
       screen.getByRole('link', { name: SUPPORT_EMAIL })
     ).toHaveAttribute('href', SUPPORT_MAILTO);
+  });
+
+  // Owner's request, 2 Jan 2027: section 13 gives the postal address as a mailing option.
+  it('gives the business postal address in section 13, line for line', () => {
+    render(<PrivacyPage />);
+    const section = screen
+      .getByRole('heading', { level: 2, name: /13\. contact/i })
+      .closest('section')!;
+    const address = section.querySelector('address');
+    expect(address).not.toBeNull();
+    expect(Array.from(address!.children, (line) => line.textContent)).toEqual([
+      ...BUSINESS_POSTAL_ADDRESS,
+    ]);
+    expect(section).toHaveTextContent(/or write to us at:/i);
   });
 
   it('no longer carries the pending-legal-review notice (#791: counsel signed off)', () => {

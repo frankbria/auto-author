@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import TermsPage from '@/app/terms/page';
-import { BUSINESS_NAME, TERMS_VERSION } from '@/lib/constants/legal';
+import { BUSINESS_NAME, BUSINESS_POSTAL_ADDRESS, TERMS_VERSION } from '@/lib/constants/legal';
 
 describe('Terms of Service page', () => {
   it('renders the Terms of Service heading', () => {
@@ -72,6 +72,20 @@ describe('Terms of Service page', () => {
     render(<TermsPage />);
     const shown = screen.getByText(/last updated:/i).textContent!.replace(/last updated:\s*/i, '');
     expect(new Date(`${shown} UTC`).toISOString().slice(0, 10)).toBe(TERMS_VERSION);
+  });
+
+  // Owner's request, 2 Jan 2027: section 10 gives the postal address as a mailing option.
+  it('gives the business postal address in section 10, line for line', () => {
+    render(<TermsPage />);
+    const section = screen
+      .getByRole('heading', { level: 2, name: /10\. contact/i })
+      .closest('section')!;
+    const address = section.querySelector('address');
+    expect(address).not.toBeNull();
+    expect(Array.from(address!.children, (line) => line.textContent)).toEqual([
+      ...BUSINESS_POSTAL_ADDRESS,
+    ]);
+    expect(section).toHaveTextContent(/or write to us at:/i);
   });
 
   it('provides the #main-content landmark (skip-link target)', () => {
