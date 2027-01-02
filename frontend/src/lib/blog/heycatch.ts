@@ -101,7 +101,9 @@ export function createHeyCatchClient(config: HeyCatchConfig, options: ClientOpti
       articles.push(...batch);
       if (articles.length >= body.total || body.articles.length === 0) return { ok: true, value: articles };
     }
-    return { ok: true, value: articles };
+    // Out of pages before `total`: an incomplete list must not count as the
+    // whole one, or the sync would unpublish everything past the cap.
+    return { ok: false, reason: 'error' };
   }
 
   async function getArticle(slug: string): Promise<Result<HeyCatchArticle>> {

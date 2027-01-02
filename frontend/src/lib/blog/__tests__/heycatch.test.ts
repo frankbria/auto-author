@@ -194,3 +194,17 @@ describe('the HeyCatch client', () => {
     expect(retryAfterMs('Fri, 01 Jan 2027 00:00:00 GMT', now)).toBe(0);
   });
 });
+
+describe('a listing longer than the page cap', () => {
+  test('is a failure, not a shortened list the sync could unpublish from', async () => {
+    const fetch = listApi(5001);
+    const res = await createHeyCatchClient(ON, { fetch }).listAll();
+    expect(res).toEqual({ ok: false, reason: 'error' });
+    expect(fetch).toHaveBeenCalledTimes(100);
+  });
+
+  test('exactly at the cap is still complete', async () => {
+    const res = await createHeyCatchClient(ON, { fetch: listApi(5000) }).listAll();
+    expect(res.ok && res.value.length).toBe(5000);
+  });
+});
