@@ -1,4 +1,5 @@
 import { emailProvider, sendPasswordResetEmail, sendVerificationEmail } from '../email';
+import { BUSINESS_POSTAL_ADDRESS } from '../constants/legal';
 
 /**
  * #332 — password reset must never silently no-op and report fake success.
@@ -156,10 +157,26 @@ describe('sendPasswordResetEmail', () => {
     const body = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
     const notice = `© ${new Date().getFullYear()} Noatak Enterprises, LLC, dba Auto Author`;
     expect(body.html).toContain(`<p>${notice}</p>`);
-    expect(body.text.endsWith(notice)).toBe(true);
+    expect(body.text).toContain(`\n${notice}\n`);
     for (const part of [body.html, body.text]) {
       expect(part).not.toContain('Auto Author. All rights reserved');
     }
+  });
+
+  // Owner's request, 2 Jan 2027: the postal address sits under the copyright line.
+  it('puts the business postal address under the copyright line in both parts', async () => {
+    setNodeEnv('production');
+    process.env.EMAIL_SERVICE_PROVIDER = 'resend';
+    process.env.EMAIL_SERVICE_API_KEY = 'test-key';
+
+    await sendPasswordResetEmail(params);
+
+    const body = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+    const notice = `© ${new Date().getFullYear()} Noatak Enterprises, LLC, dba Auto Author`;
+    expect(body.html).toMatch(
+      new RegExp(`<p>${notice}</p>\\s*<p>${BUSINESS_POSTAL_ADDRESS.join('<br>')}</p>`)
+    );
+    expect(body.text.endsWith([notice, ...BUSINESS_POSTAL_ADDRESS].join('\n'))).toBe(true);
   });
 
   // #792: the verification email goes through the same delivery path.
@@ -194,6 +211,21 @@ describe('sendPasswordResetEmail', () => {
       expect(body.subject).toMatch(/verify your email/i);
       expect(body.text).toContain(verification.verifyUrl);
       expect(body.html).toContain(verification.verifyUrl);
+    });
+
+    // Owner's request, 2 Jan 2027: every email carries the copyright line and postal address.
+    it('ends both parts with the copyright line and the business postal address', async () => {
+      setNodeEnv('production');
+      process.env.EMAIL_SERVICE_PROVIDER = 'resend';
+      process.env.EMAIL_SERVICE_API_KEY = 'test-key';
+
+      await sendVerificationEmail(verification);
+
+      const body = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+      const notice = `© ${new Date().getFullYear()} Noatak Enterprises, LLC, dba Auto Author`;
+      expect(body.html).toContain(`<p>${notice}</p>`);
+      expect(body.html).toContain(`<p>${BUSINESS_POSTAL_ADDRESS.join('<br>')}</p>`);
+      expect(body.text.endsWith([notice, ...BUSINESS_POSTAL_ADDRESS].join('\n'))).toBe(true);
     });
 
     it('dumps the link to the console in development with no provider', async () => {

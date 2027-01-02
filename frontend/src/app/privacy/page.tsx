@@ -2,6 +2,7 @@ import Link from 'next/link';
 import SiteFooter from '@/components/SiteFooter';
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/constants/contact';
 import { SUBPROCESSORS } from '@/lib/constants/subprocessors';
+import { BUSINESS_POSTAL_ADDRESS } from '@/lib/constants/legal';
 
 export const metadata = {
   title: 'Privacy Policy · Auto Author',
@@ -13,7 +14,9 @@ export const metadata = {
 // nobody legal has read it. What is recorded must match it (app/db/milestones.py). References the account-deletion /
 // cascade-delete path (#179) and the 18-month deactivated record (#954):
 // deleting your account deletes your books at once and keeps the account and
-// billing record.
+// billing record. The postal address in section 13 was added on 2 Jan 2027 by
+// the owner's request (from BUSINESS_POSTAL_ADDRESS); counsel has not read it,
+// and it changes no policy, so "Last updated" stays.
 const LAST_UPDATED = 'December 21, 2026';
 
 export default function PrivacyPage() {
@@ -400,6 +403,14 @@ export default function PrivacyPage() {
               </Link>
               .
             </p>
+            <p className="mt-2">Or write to us at:</p>
+            <address className="not-italic">
+              {BUSINESS_POSTAL_ADDRESS.map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
+            </address>
           </section>
         </div>
       </main>

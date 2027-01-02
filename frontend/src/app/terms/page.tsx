@@ -1,7 +1,10 @@
 import Link from 'next/link';
 import SiteFooter from '@/components/SiteFooter';
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/constants/contact';
-import { TERMS_LAST_UPDATED as LAST_UPDATED } from '@/lib/constants/legal';
+import {
+  BUSINESS_POSTAL_ADDRESS,
+  TERMS_LAST_UPDATED as LAST_UPDATED,
+} from '@/lib/constants/legal';
 
 export const metadata = {
   title: 'Terms of Service · Auto Author',
@@ -9,7 +12,9 @@ export const metadata = {
 };
 
 // Counsel signed off on this copy (#791); section 9 changed by owner decision
-// on #961. Static server component; owns its own
+// on #961. The postal address in section 10 was added on 2 Jan 2027 by the
+// owner's request (from BUSINESS_POSTAL_ADDRESS); it is not a terms change, so
+// TERMS_VERSION stays and nobody is asked to accept again. Static server component; owns its own
 // <main id="main-content"> so the layout skip-link resolves here.
 
 export default function TermsPage() {
@@ -199,6 +204,14 @@ export default function TermsPage() {
               </Link>
               .
             </p>
+            <p className="mt-2">Or write to us at:</p>
+            <address className="not-italic">
+              {BUSINESS_POSTAL_ADDRESS.map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
+            </address>
           </section>
         </div>
       </main>

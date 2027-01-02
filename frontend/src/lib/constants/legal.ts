@@ -5,6 +5,19 @@
  */
 export const BUSINESS_NAME = 'Noatak Enterprises, LLC, dba Auto Author';
 
+/**
+ * The business's postal address, one entry per line, as the owner gave it on
+ * 2 Jan 2027. /privacy §13 and /terms §10 give it as a mailing option, and
+ * every email's footer carries it under the copyright line. Change it here.
+ */
+export const BUSINESS_POSTAL_ADDRESS: readonly string[] = [
+  'Noatak Enterprises, LLC',
+  '2501 W Happy Valley Rd Suite 4',
+  '#1054',
+  'Phoenix, AZ 85085',
+  'United States',
+];
+
 /** The copyright line in the site, dashboard and email footers, e.g. "© 2026 Noatak…". */
 export function copyrightNotice(year: number = new Date().getFullYear()): string {
   return `© ${year} ${BUSINESS_NAME}`;
