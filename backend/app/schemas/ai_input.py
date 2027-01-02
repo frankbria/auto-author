@@ -12,7 +12,9 @@ from pydantic import AfterValidator, BaseModel, Field
 
 MAX_QA_PAIRS = 100  # as many answers as one batch save takes
 MAX_QUESTION_CHARS = 1000  # the cap a generated question already has
-MAX_ANSWER_CHARS = 10_000
+# Ten minutes of fast speech is about 1,700 words, 10,000 characters; twice that
+# leaves room for a voice answer and a long typed one (mobile slice 04).
+MAX_ANSWER_CHARS = 20_000
 MAX_QA_TOTAL_CHARS = 100_000
 # A rewrite comes back about as long as it went in, and the long-output class
 # allows 8,000 completion tokens by default. Measured with the gpt-4o tokenizer,

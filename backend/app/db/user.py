@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, List
 from .audit_log import audit_after_write
 from .usage import delete_usage
+from .transcriptions import delete_transcriptions
 from app.core.reporting import report_failure
 
 logger = logging.getLogger(__name__)
@@ -364,6 +365,7 @@ async def _finish_deletion(doc: Dict) -> None:
             report_failure("delete-files", error)
 
     await delete_usage(auth_id)  # usage counters are the account's too (#957)
+    await delete_transcriptions(auth_id)  # voice upload records (mobile slice 04)
     await delete_better_auth_identity(auth_id)
 
 

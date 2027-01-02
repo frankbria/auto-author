@@ -1,7 +1,7 @@
 import asyncio
 
 from fastapi import APIRouter, Depends, Response, status
-from app.api.endpoints import users, account_export, milestones, webhooks, books, book_cover, chapters, chapter_questions, chapter_content, chapter_ai, book_summary, book_toc, book_questions, export, billing
+from app.api.endpoints import users, account_export, milestones, webhooks, books, book_cover, chapters, chapter_questions, chapter_content, chapter_ai, transcriptions, book_summary, book_toc, book_questions, export, billing
 from app.core.config import settings, is_production_env
 from app.core.security import require_current_terms
 from app.db.base import get_database
@@ -26,6 +26,7 @@ router.include_router(books.router, prefix="/books", tags=["books"], dependencie
 router.include_router(book_cover.router, prefix="/books", tags=["book-cover"], dependencies=terms)
 router.include_router(chapters.router, prefix="/books", tags=["chapters"], dependencies=terms)
 router.include_router(chapter_questions.router, prefix="/books", tags=["chapter-questions"], dependencies=terms)
+router.include_router(transcriptions.router, prefix="/books", tags=["transcriptions"], dependencies=terms)
 router.include_router(chapter_content.router, prefix="/books", tags=["chapter-content"], dependencies=terms)
 router.include_router(chapter_ai.router, prefix="/books", tags=["chapter-ai"], dependencies=terms)
 router.include_router(book_summary.router, prefix="/books", tags=["book-summary"], dependencies=terms)
