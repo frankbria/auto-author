@@ -1,0 +1,77 @@
+{
+  "name": "mobile",
+  "version": "1.0.0",
+  "main": "expo-router/entry",
+  "dependencies": {
+    "@better-auth/expo": "1.7.32",
+    "@expo-google-fonts/nunito-sans": "^0.4.2",
+    "@expo/vector-icons": "^15.0.2",
+    "better-auth": "1.7.32",
+    "expo": "~58.1.5",
+    "expo-constants": "~58.0.16",
+    "expo-font": "~58.0.12",
+    "expo-linking": "~58.0.18",
+    "expo-network": "~58.0.6",
+    "expo-router": "~58.1.2",
+    "expo-secure-store": "~58.0.4",
+    "expo-status-bar": "~58.0.6",
+    "expo-web-browser": "~58.1.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0"
+  },
+  "devDependencies": {
+    "@testing-library/react-native": "^14.2.0",
+    "@types/jest": "30.0.0",
+    "@types/react": "~19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "~58.0.4",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.18",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "lint": "expo lint",
+    "typecheck": "tsc --noEmit",
+    "test": "jest"
+  },
+  "private": true,
+  "overrides": {
+    "glob@>=9 <14": "^14.0.7",
+    "jsdom": {
+      "parse5": "^8.1.1"
+    },
+    "@types/jsdom": {
+      "parse5": "^8.1.1"
+    },
+    "test-exclude": {
+      "minimatch": "^11.0.10"
+    },
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.10"
+    }
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "moduleNameMapper": {
+      "^@/(.*)$": "<rootDir>/src/$1"
+    },
+    "collectCoverageFrom": [
+      "src/lib/**/*.{ts,tsx}",
+      "!src/lib/auth-client.ts",
+      "servers.ts"
+    ],
+    "coverageThreshold": {
+      "global": {
+        "lines": 85,
+        "statements": 85,
+        "branches": 75,
+        "functions": 85
+      }
+    }
+  }
+}

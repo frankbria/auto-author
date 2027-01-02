@@ -8,6 +8,7 @@ jest.mock('better-auth', () => ({
 }));
 jest.mock('better-auth/adapters/mongodb', () => ({ mongodbAdapter: jest.fn() }));
 jest.mock('better-auth/plugins', () => ({ twoFactor: jest.fn() }));
+jest.mock('@better-auth/expo', () => ({ expo: jest.fn(() => ({ id: 'expo' })) }));
 jest.mock('mongodb', () => ({
   MongoClient: jest.fn(() => ({ connect: jest.fn(), db: jest.fn(() => ({})) })),
 }));

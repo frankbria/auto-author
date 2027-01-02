@@ -576,3 +576,67 @@ def test_every_entry_in_the_real_baseline_says_why():
     assert {"pypi", "npm"} <= baseline.keys(), "this guard is not reading the real baseline"
     for advisory, reason in entries.items():
         assert isinstance(reason, str) and len(reason) > 40, f"{advisory}: {reason!r}"
+
+
+# --- several npm trees (frontend/ and mobile/) ----------------------------------
+
+
+def _npm_tree_file(tmp_path, name, ghsa):
+    path = tmp_path / name
+    path.write_text(
+        json.dumps(
+            _npm_report(
+                glob={
+                    "name": "glob",
+                    "severity": "moderate",
+                    "via": [{"url": f"https://github.com/advisories/{ghsa}", "severity": "moderate"}],
+                }
+            )
+        )
+    )
+    return str(path)
+
+
+def test_main_judges_every_npm_tree_against_one_baseline(tmp_path, capsys):
+    web = _npm_tree_file(tmp_path, "web.json", "GHSA-web")
+    app = _npm_tree_file(tmp_path, "app.json", "GHSA-app")
+    baseline = tmp_path / "b.json"
+    baseline.write_text(json.dumps({"npm": {"GHSA-web": "why", "GHSA-app": "why"}}))
+
+    rc = main(["--npm-audit", web, "--npm-audit", app, "--baseline", str(baseline)])
+
+    assert rc == 0, capsys.readouterr().out
+
+
+def test_main_a_new_advisory_in_the_second_tree_fails(tmp_path, capsys):
+    web = _npm_tree_file(tmp_path, "web.json", "GHSA-web")
+    app = _npm_tree_file(tmp_path, "app.json", "GHSA-app")
+    baseline = tmp_path / "b.json"
+    baseline.write_text(json.dumps({"npm": {"GHSA-web": "why"}}))
+
+    rc = main(["--npm-audit", web, "--npm-audit", app, "--baseline", str(baseline)])
+
+    assert rc == 1
+    assert "GHSA-app" in capsys.readouterr().out
+
+
+def test_main_an_entry_found_only_in_the_second_tree_is_not_resolved(tmp_path, capsys):
+    web = _npm_tree_file(tmp_path, "web.json", "GHSA-shared")
+    app = _npm_tree_file(tmp_path, "app.json", "GHSA-app")
+    baseline = tmp_path / "b.json"
+    baseline.write_text(json.dumps({"npm": {"GHSA-shared": "why", "GHSA-app": "why"}}))
+
+    rc = main(["--npm-audit", web, "--npm-audit", app, "--baseline", str(baseline)])
+
+    assert rc == 0, capsys.readouterr().out
+
+
+def test_main_rejects_a_truncated_second_npm_report(tmp_path, capsys):
+    web = _npm_tree_file(tmp_path, "web.json", "GHSA-web")
+    bad = tmp_path / "bad.json"
+    bad.write_text("{}")
+
+    rc = main(["--npm-audit", web, "--npm-audit", str(bad), "--baseline", str(tmp_path / "b.json")])
+
+    assert rc == 1
+    assert "truncated" in capsys.readouterr().out

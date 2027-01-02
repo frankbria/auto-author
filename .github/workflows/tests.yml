@@ -70,6 +70,13 @@ jobs:
         working-directory: frontend
         run: npm run typecheck:tests
 
+      # The phone app's sign-in against the real better-auth, which jest can't
+      # load: web sign-in unchanged, the app's cookie one FastAPI accepts,
+      # two-step sign-in, redirects to the app scheme refused. ~3s.
+      - name: Phone app sign-in against better-auth
+        working-directory: frontend
+        run: npm run test:auth-mobile
+
       - name: Run unit tests with coverage threshold
         working-directory: frontend
         env:
@@ -267,14 +274,15 @@ jobs:
         run: |
           unscanned=$(find . -name package-lock.json \
             -not -path './node_modules/*' -not -path '*/node_modules/*' \
-            -not -path './frontend/package-lock.json')
+            -not -path './frontend/package-lock.json' \
+            -not -path './mobile/package-lock.json')
           if [ -n "$unscanned" ]; then
             echo "::error::npm lockfile(s) outside the audited tree — neither npm audit nor Dependabot version updates cover these:"
             echo "$unscanned"
             echo "Delete them if orphaned, or add the directory to BOTH this job and .github/dependabot.yml."
             exit 1
           fi
-          echo "OK: frontend/package-lock.json is the only npm lockfile."
+          echo "OK: frontend/ and mobile/ hold the only npm lockfiles."
 
       # npm audit resolves straight from the lockfile — no `npm ci` needed.
       #
@@ -284,28 +292,35 @@ jobs:
       # slips through and hands audit_gate.py a truncated document, which it
       # correctly rejects, turning a required check red for no real reason.
       # Treat "output has no `vulnerabilities` key" as the retry signal instead.
+      # One report per npm tree: frontend/ (the web app) and mobile/ (the phone app).
       - name: Run npm audit
-        working-directory: frontend
         run: |
-          for attempt in 1 2 3; do
-            rc=0
-            npm audit --json > /tmp/npm-audit.json || rc=$?
-            if [ "$rc" -gt 1 ]; then echo "::error::npm audit failed with exit $rc"; exit "$rc"; fi
-            if jq -e 'has("vulnerabilities")' /tmp/npm-audit.json >/dev/null 2>&1; then
-              echo "npm audit returned well-formed output on attempt $attempt"
-              exit 0
+          for tree in frontend mobile; do
+            ok=
+            for attempt in 1 2 3; do
+              rc=0
+              (cd "$tree" && npm audit --json) > "/tmp/npm-audit-$tree.json" || rc=$?
+              if [ "$rc" -gt 1 ]; then echo "::error::npm audit in $tree failed with exit $rc"; exit "$rc"; fi
+              if jq -e 'has("vulnerabilities")' "/tmp/npm-audit-$tree.json" >/dev/null 2>&1; then
+                echo "npm audit in $tree returned well-formed output on attempt $attempt"
+                ok=1
+                break
+              fi
+              echo "::warning::npm audit output for $tree has no 'vulnerabilities' key on attempt $attempt (registry audit endpoint erroring); retrying"
+              sleep $((attempt * 10))
+            done
+            if [ -z "$ok" ]; then
+              echo "::error::npm audit for $tree returned malformed output on 3 consecutive attempts — the registry audit endpoint is failing, not this repo"
+              exit 1
             fi
-            echo "::warning::npm audit output has no 'vulnerabilities' key on attempt $attempt (registry audit endpoint erroring); retrying"
-            sleep $((attempt * 10))
           done
-          echo "::error::npm audit returned malformed output on 3 consecutive attempts — the registry audit endpoint is failing, not this repo"
-          exit 1
 
       - name: Check advisories against the baseline
         run: |
           python scripts/audit_gate.py \
             --pip-audit /tmp/pip-audit.json \
-            --npm-audit /tmp/npm-audit.json \
+            --npm-audit /tmp/npm-audit-frontend.json \
+            --npm-audit /tmp/npm-audit-mobile.json \
             --min-severity moderate \
             --baseline security-baseline.json | tee /tmp/audit-report.txt
           rc=${PIPESTATUS[0]}

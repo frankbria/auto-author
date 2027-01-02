@@ -3,6 +3,7 @@ import 'server-only'
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { twoFactor } from "better-auth/plugins";
+import { expo } from "@better-auth/expo";
 import { MongoClient, Db } from "mongodb";
 
 import { createAuthMiddleware } from "better-auth/api";
@@ -12,6 +13,7 @@ import { getIpAddressConfig } from "./auth-ip";
 import { RATE_LIMIT, takeResend } from "./auth-rate-limit";
 import { stampTermsAcceptance, termsAcceptance, termsAcceptanceFields } from "./auth-terms";
 import { endOtherSessionsOnSecondFactorChange, forgetTrustedDevices } from "./auth-second-factor";
+import { MOBILE_TRUSTED_ORIGINS } from "./auth-mobile";
 
 const mongoUrl = process.env.DATABASE_URL || "mongodb://localhost:27017/auto_author";
 const dbName = process.env.DATABASE_NAME || "auto_author";
@@ -39,7 +41,11 @@ function createAuthInstance(database: Db) {
     // TOTP two-factor authentication (#64). The MongoDB adapter creates the
     // twoFactor collection on demand — no migration step required.
     // termsAcceptance: an existing account accepts a new Terms version (#961).
-    plugins: [twoFactor(), termsAcceptance()],
+    // expo(): the phone app (mobile/) signs in with the same accounts; its
+    // scheme is trusted below. It changes nothing for a request that carries
+    // an Origin header, which every browser request does.
+    plugins: [twoFactor(), termsAcceptance(), expo()],
+    trustedOrigins: MOBILE_TRUSTED_ORIGINS,
     // One users collection (#1263): the backend keeps its profile, plan and
     // billing fields on the document better-auth creates here. The adapter
     // only ever $sets fields, so it leaves those alone. Every new account

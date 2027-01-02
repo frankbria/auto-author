@@ -178,7 +178,12 @@ def _read(path: str | None, required_key: str) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pip-audit", help="pip-audit --format=json output")
-    parser.add_argument("--npm-audit", help="npm audit --json output")
+    parser.add_argument(
+        "--npm-audit",
+        action="append",
+        help="npm audit --json output; repeat once per npm tree (frontend/, mobile/), "
+        "so one baseline is judged against every tree at once",
+    )
     parser.add_argument("--baseline", required=True, help="security-baseline.json")
     parser.add_argument(
         "--min-severity",
@@ -196,7 +201,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # JSONDecodeError is a ValueError, so malformed and truncated both land here.
         findings = parse_pip_audit(_read(args.pip_audit, "dependencies"))
-        findings += parse_npm_audit(_read(args.npm_audit, "vulnerabilities"), args.min_severity)
+        for npm_report in args.npm_audit or []:
+            findings += parse_npm_audit(_read(npm_report, "vulnerabilities"), args.min_severity)
+        # One advisory in two trees is one finding.
+        findings = _dedupe(findings)
     except (ValueError, OSError) as exc:
         print(f"FAIL — could not read audit output: {exc}")
         return 1

@@ -24,9 +24,11 @@
     "test:e2e:staging:debug": "playwright test --config=tests/e2e/staging/playwright.config.ts --debug",
     "typecheck": "tsc --noEmit",
     "typecheck:tests": "node scripts/typecheck-tests.mjs",
-    "check:specs": "node scripts/check-spec-coverage.mjs"
+    "check:specs": "node scripts/check-spec-coverage.mjs",
+    "test:auth-mobile": "node --test scripts/auth-mobile.integration.test.mjs"
   },
   "dependencies": {
+    "@better-auth/expo": "1.7.32",
     "@heycatch/sdk": "0.8.6",
     "@hookform/resolvers": "^7.0.29",
     "@hugeicons/core-free-icons": "^4.5.1",
