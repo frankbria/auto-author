@@ -90,6 +90,11 @@ describe('buildToc', () => {
     expect(buildToc(html).before).toBe('');
   });
 
+  test('goes above the content when another section starts before any list', () => {
+    const html = '<h2>Key takeaways</h2><h2 id="a">A</h2><ul><li>part of A</li></ul>';
+    expect(buildToc(html)).toEqual({ entries: [{ id: 'a', text: 'A' }], before: '', after: html });
+  });
+
   test('is empty when no heading qualifies', () => {
     expect(buildToc('<h2>Key takeaways</h2><ul><li>x</li></ul><h2 id="faq">FAQ</h2>').entries).toEqual([]);
   });

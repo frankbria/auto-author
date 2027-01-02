@@ -21,6 +21,8 @@ export interface BlogServiceOptions {
   maxDetailFetchesPerSync?: number;
   /** How long /blog waits for a sync before answering; the sync then finishes on its own. */
   syncWaitMs?: number;
+  /** How long an article whose detail fetch failed sits out, so it can't starve the rest. */
+  failedRetryMs?: number;
   log?: (message: string) => void;
 }
 
@@ -39,6 +41,8 @@ export function createBlogService(options: BlogServiceOptions) {
   const syncWaitMs = options.syncWaitMs ?? 2_000;
   let lastSync = 0;
   let syncing: Promise<void> | null = null;
+  const failedRetryMs = options.failedRetryMs ?? 10 * 60_000;
+  const failedAt = new Map<string, number>();
   let lastLogged: string | null = null;
 
   // One line when the state changes, not one per request. Never the key, never a URL.
@@ -116,10 +120,17 @@ export function createBlogService(options: BlogServiceOptions) {
           prior && prior.published_state && prior.content_html && prior.source_revision === sourceRevision(summary) &&
           prior.hero_image_source === (summary.hero_image_url || summary.featured_image || '');
         if (current) continue;
+        const failed = failedAt.get(summary.slug);
+        if (failed !== undefined && now().getTime() - failed < failedRetryMs) continue;
         if (detailFetches >= maxDetail) continue;
         detailFetches += 1;
         const res = await options.client.getArticle(summary.slug);
-        if (res.ok) await saveArticle(store, res.value);
+        if (res.ok) {
+          failedAt.delete(summary.slug);
+          await saveArticle(store, res.value);
+        } else {
+          failedAt.set(summary.slug, now().getTime());
+        }
       }
       await store.unpublishAllExcept(list.map((a) => a.slug), now());
     });

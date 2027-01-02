@@ -32,6 +32,8 @@ export function buildToc(sanitizedHtml: string): TocLayout {
     {
       onopentag(name, attribs) {
         if (name === 'h2') {
+          // A new section before any list: the Key takeaways heading had none.
+          if (takeawaysSeen && takeawaysList === null) takeawaysSeen = false;
           h2 = { id: attribs.id ?? null, text: '', depth: openTags };
         } else if (
           takeawaysSeen &&

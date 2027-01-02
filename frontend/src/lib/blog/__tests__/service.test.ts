@@ -357,3 +357,36 @@ describe('keeping the copy current (review findings on #1525)', () => {
     expect(memory.articles.get('slow')).toMatchObject({ slug: 'slow' });
   });
 });
+
+describe('a detail fetch that keeps failing', () => {
+  test('sits out for a while, so articles after it still sync', async () => {
+    let clock = new Date('2027-01-02T12:00:00Z').getTime();
+    const articles = [article('broken-1'), article('broken-2'), article('fine')];
+    const inner = heycatch(articles);
+    const fetch = jest.fn(async (url: string, init?: RequestInit) =>
+      new URL(url).pathname.startsWith('/v1/articles/broken') ? json({ error: 'x' }, 500) : inner(url, init)
+    );
+    const memory = createMemoryBlogStore();
+    const service = createBlogService({
+      enabled: true,
+      client: createHeyCatchClient({ enabled: true, apiKey: KEY }, { fetch }),
+      store: async () => memory,
+      syncIntervalMs: 0,
+      maxDetailFetchesPerSync: 2,
+      failedRetryMs: 60_000,
+      now: () => new Date(clock),
+      log: () => undefined,
+    });
+
+    await service.listArticles(); // spends both fetches on the broken ones
+    expect(memory.articles.has('fine')).toBe(false);
+    await service.listArticles(); // they sit out; "fine" gets its turn
+    expect(memory.articles.has('fine')).toBe(true);
+
+    const tried = () => fetch.mock.calls.filter(([url]) => new URL(url).pathname === '/v1/articles/broken-1').length;
+    expect(tried()).toBe(1);
+    clock += 61_000;
+    await service.listArticles(); // retried once the wait is over
+    expect(tried()).toBe(2);
+  });
+});
