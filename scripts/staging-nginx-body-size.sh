@@ -52,13 +52,15 @@ main() {
   echo "--- server_name / client_max_body_size lines in it ---"
   run grep -nE '^[[:space:]]*(server_name|client_max_body_size)[[:space:]]' "$target" || true
 
+  # Set already only in the shape this script writes: the line right after every
+  # server_name line naming the site. Any other client_max_body_size (another
+  # size, or only in some other block of this file) is left for a human.
+  if run cat "$target" | already_set; then
+    echo "Already set: client_max_body_size $BODY_SIZE after every server_name naming $SITE"
+    return 0
+  fi
   if run grep -Eq '^[[:space:]]*client_max_body_size[[:space:]]' "$target"; then
-    if ! run grep -E '^[[:space:]]*client_max_body_size[[:space:]]' "$target" \
-        | grep -Evq "^[[:space:]]*client_max_body_size[[:space:]]+$(escape "$BODY_SIZE")[[:space:]]*;"; then
-      echo "Already set: client_max_body_size $BODY_SIZE"
-      return 0
-    fi
-    echo "::error::$target already has a client_max_body_size line that is not $BODY_SIZE; left for a human to look at"
+    echo "::error::$target already has a client_max_body_size line, not after every server_name naming $SITE as $BODY_SIZE; left for a human to look at"
     return 1
   fi
 
@@ -142,6 +144,25 @@ insert_body_size() {
         print substr($0, 1, RLENGTH) "client_max_body_size " ENVIRON["SIZE"] ";"
       }
     }'
+}
+
+# True when every server_name line naming the site is followed by exactly
+# `client_max_body_size <size>;`, at least one such line exists, and the file has
+# no other client_max_body_size line.
+already_set() {
+  PAT="$(site_pattern)" SIZE="$BODY_SIZE" awk '
+    BEGIN { want = "client_max_body_size " ENVIRON["SIZE"] ";"; sites = 0; ok = 1; others = 0; expect = 0 }
+    {
+      line = $0; sub(/#.*/, "", line); gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+      if (expect) {
+        expect = 0
+        if (line == want) { matched++; next }
+        ok = 0
+      }
+      if (line ~ /^client_max_body_size[[:space:]]/) others++
+      if ($0 ~ ENVIRON["PAT"]) { sites++; expect = 1 }
+    }
+    END { if (expect) ok = 0; exit !(sites > 0 && ok && others == 0) }'
 }
 
 # Everything runs from inside main, so a command that reads stdin can't swallow

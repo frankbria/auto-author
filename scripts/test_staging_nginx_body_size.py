@@ -193,3 +193,28 @@ def test_an_unknown_mode_is_refused(box):
     assert run(box, "remove").returncode == 2
     assert run(box, "verify").returncode == 2
     assert conf(box) == SITE_CONF
+
+
+def test_the_size_in_only_the_frontend_block_is_not_taken_for_done(box):
+    site = box / "nginx" / "sites-available" / "auto-author"
+    site.write_text(SITE_CONF.replace("# the frontend\n", "\n    client_max_body_size 21m;\n"))
+    before = site.read_text()
+
+    result = run(box, "apply")
+
+    assert result.returncode != 0
+    assert "Already set" not in result.stdout
+    assert "left for a human" in result.stdout
+    assert site.read_text() == before
+
+
+def test_the_size_after_only_one_of_the_api_blocks_is_not_taken_for_done(box):
+    site = box / "nginx" / "sites-available" / "auto-author"
+    site.write_text(SITE_CONF.replace("# the API\n", "\n    client_max_body_size 21m;\n"))
+    before = site.read_text()
+
+    result = run(box, "apply")
+
+    assert result.returncode != 0
+    assert "Already set" not in result.stdout
+    assert site.read_text() == before

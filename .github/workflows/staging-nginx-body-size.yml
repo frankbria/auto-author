@@ -42,8 +42,8 @@ jobs:
     # GitHub pastes into the script (#816).
     env:
       APPLY: ${{ inputs.apply }}
-      # The transcription route: no sign-in, so the app answers 401 once the body reaches it.
-      PROBE_URL: https://api.dev.autoauthor.app/api/v1/books/probe/chapters/probe/questions/probe/transcriptions?upload_id=00000000-0000-4000-8000-000000000000
+      # The staging environment's API base (…/api/v1), as the frontend build gets it.
+      API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
     steps:
       # First (#816); scripts/test_workflow_inputs_not_in_run.py runs this script.
       - name: Check the apply flag
@@ -53,11 +53,17 @@ jobs:
             exit 1
           fi
 
+      # The transcription route: no sign-in, so the app answers 401 once the body reaches it.
       - name: What a 2 MB body gets now
         run: |
+          if [[ ! "$API_URL" =~ ^https://[^/[:space:]]+/api/v1/?$ ]]; then
+            echo "::error::the staging environment's NEXT_PUBLIC_API_URL must be https://<host>/api/v1"
+            exit 1
+          fi
+          echo "PROBE_URL=${API_URL%/}/books/probe/chapters/probe/questions/probe/transcriptions?upload_id=00000000-0000-4000-8000-000000000000" >> "$GITHUB_ENV"
           head -c 2097152 /dev/zero > /tmp/body.bin
           code=$(curl -sS -o /dev/null --max-time 30 -w '%{http_code}' -X POST \
-            -H 'Content-Type: audio/mp4' --data-binary @/tmp/body.bin "$PROBE_URL")
+            -H 'Content-Type: audio/mp4' --data-binary @/tmp/body.bin "${API_URL%/}/books/probe/chapters/probe/questions/probe/transcriptions?upload_id=00000000-0000-4000-8000-000000000000")
           echo "before: HTTP $code (413 = stopped at nginx, 401 = reached the app)"
 
       # Same access path as the deploy: the box is reached over Tailscale. Both
