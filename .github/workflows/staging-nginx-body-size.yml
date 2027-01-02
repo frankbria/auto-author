@@ -1,0 +1,128 @@
+name: Staging nginx Body Size
+# Lets the api.dev.autoauthor.app vhost on the staging box take request bodies
+# up to what the app accepts (mobile slice 04). Without it nginx's 1 MB default
+# answers its own 413 to any phone voice answer past about two minutes, and to
+# any cover image over 1 MB, before the app sees the request.
+#
+# nginx on the box is hand-configured and shared with other apps, so this is a
+# manual workflow with a dry run as its default, like staging-nginx-access-log
+# (#1223). The edit itself, and every reason it refuses, is in
+# scripts/staging-nginx-body-size.sh (tested by
+# scripts/test_staging_nginx_body_size.py). Both runs first send a 2 MB body
+# from this runner without signing in; with apply on, the run then checks that
+# the same request reaches the app (401) instead of stopping at nginx (413):
+# the outcome, not "the file was written".
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Change nginx. Off: report what would change, and change nothing.'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # Its own group: it reloads nginx but never touches the app directory or the
+  # containers the deploy group guards.
+  group: staging-nginx
+  cancel-in-progress: false
+
+jobs:
+  body-size:
+    name: Raise the api.dev.autoauthor.app body limit on staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: staging
+      url: https://dev.autoauthor.app
+    # The dispatch input reaches every script as a variable, never as text
+    # GitHub pastes into the script (#816).
+    env:
+      APPLY: ${{ inputs.apply }}
+      # The staging environment's API base (…/api/v1), as the frontend build gets it.
+      API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+    steps:
+      # First (#816); scripts/test_workflow_inputs_not_in_run.py runs this script.
+      - name: Check the apply flag
+        run: |
+          if [[ ! "$APPLY" =~ ^(true|false)$ ]]; then
+            echo "::error::apply must be true or false"
+            exit 1
+          fi
+
+      # The transcription route: no sign-in, so the app answers 401 once the body reaches it.
+      - name: What a 2 MB body gets now
+        run: |
+          if [[ ! "$API_URL" =~ ^https://[^/[:space:]]+/api/v1/?$ ]]; then
+            echo "::error::the staging environment's NEXT_PUBLIC_API_URL must be https://<host>/api/v1"
+            exit 1
+          fi
+          echo "PROBE_URL=${API_URL%/}/books/probe/chapters/probe/questions/probe/transcriptions?upload_id=00000000-0000-4000-8000-000000000000" >> "$GITHUB_ENV"
+          head -c 2097152 /dev/zero > /tmp/body.bin
+          code=$(curl -sS -o /dev/null --max-time 30 -w '%{http_code}' -X POST \
+            -H 'Content-Type: audio/mp4' --data-binary @/tmp/body.bin "${API_URL%/}/books/probe/chapters/probe/questions/probe/transcriptions?upload_id=00000000-0000-4000-8000-000000000000")
+          echo "before: HTTP $code (413 = stopped at nginx, 401 = reached the app)"
+
+      # Same access path as the deploy: the box is reached over Tailscale. Both
+      # tags are required — Tailscale matches the OAuth client's FULL tag set.
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_AUTH_SECRET }}
+          tags: tag:ci,tag:staging-server
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Find the box on the tailnet
+        env:
+          CONFIGURED_HOST: ${{ secrets.STAGING_TS_HOST || secrets.HOST }}
+        run: |
+          box=$(scripts/find-staging-box.sh "$CONFIGURED_HOST")
+          echo "::add-mask::$box"
+          echo "STAGING_BOX=$box" >> "$GITHUB_ENV"
+
+      - name: Setup SSH
+        env:
+          STAGING_KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_KEY }}" > ~/.ssh/staging_key
+          chmod 600 ~/.ssh/staging_key
+          # Pinned host key (#859); see sync-staging-env.yml.
+          if [ -z "$STAGING_KNOWN_HOSTS" ]; then
+            echo "::error::STAGING_KNOWN_HOSTS is empty; refusing to SSH without a pinned host key"
+            exit 1
+          fi
+          printf '%s\n' "$STAGING_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Raise the limit (or report what would change)
+        run: |
+          # The flag was checked in the first step; only these two words reach the box.
+          if [ "$APPLY" = true ]; then mode=apply; else mode=dry-run; fi
+          ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=yes -o HostKeyAlias=auto-author-staging -o ConnectTimeout=30 \
+            ${{ secrets.USER }}@"$STAGING_BOX" "bash -s -- $mode" < scripts/staging-nginx-body-size.sh
+
+      - name: Check a 2 MB body now reaches the app
+        if: ${{ inputs.apply }}
+        run: |
+          code=$(curl -sS -o /dev/null --max-time 30 -w '%{http_code}' -X POST \
+            -H 'Content-Type: audio/mp4' --data-binary @/tmp/body.bin "$PROBE_URL")
+          echo "after: HTTP $code"
+          if [ "$code" != 401 ]; then
+            echo "::error::expected 401 from the app, got $code"
+            exit 1
+          fi
+
+      - name: Summary
+        if: always()
+        run: |
+          { echo '## Staging nginx body size (mobile slice 04)';
+            echo "- applied: $APPLY";
+            echo "- result: ${{ job.status }}";
+          } >> "$GITHUB_STEP_SUMMARY"
