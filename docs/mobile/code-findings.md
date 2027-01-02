@@ -52,7 +52,7 @@ Everything here was read from the code on `origin/main`, not assumed. File paths
 | Chapters and their state | `GET /books/{id}/chapters/metadata` | `chapters.py:120` |
 | Table of contents | `GET /books/{id}/toc` | `book_toc.py:252` |
 | A chapter's questions | `GET /books/{id}/chapters/{cid}/questions` | `chapter_questions.py:158` |
-| Read / save one answer | `GET`, `PUT .../questions/{qid}/response` | `chapter_questions.py:260`, `:371` |
+| Save / read one answer | `PUT`, `GET .../questions/{qid}/response` | `chapter_questions.py:260`, `:371` |
 | Save several answers (offline catch-up) | `POST .../questions/responses/batch` | `chapter_questions.py:861` |
 | Interview progress | `GET .../question-progress` | `chapter_questions.py:675` |
 | Make the chapter draft | `POST .../generate-draft` | `chapter_ai.py:70` |
