@@ -59,11 +59,15 @@ const customJestConfig = {
 // `/node_modules/...` entry — so adding a custom "don't ignore X" pattern can
 // never un-ignore a package on its own. Patch next's entry instead. Needed so
 // `@better-auth/core` (ESM-only) can be imported by tests; see auth-ip.test.ts.
+// htmlparser2 and its dom* / entities packages are ESM-only too (the blog's
+// sanitiser and table of contents); Node 24.9+ could require() them natively,
+// but transforming keeps the suite runnable on older local Nodes.
+const TRANSFORMED_ESM = ['@better-auth/', 'htmlparser2/', 'domhandler/', 'domutils/', 'dom-serializer/', 'entities/', 'domelementtype/']
 module.exports = async () => {
   const config = await createJestConfig(customJestConfig)()
   const patched = config.transformIgnorePatterns.map((pattern) =>
     pattern.startsWith('/node_modules/(?!.pnpm)')
-      ? pattern.replace('(?!.pnpm)', '(?!.pnpm)(?!@better-auth/)')
+      ? pattern.replace('(?!.pnpm)', `(?!.pnpm)(?!(?:${TRANSFORMED_ESM.join('|')}))`)
       : pattern
   )
   if (patched.every((pattern, i) => pattern === config.transformIgnorePatterns[i])) {

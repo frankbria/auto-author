@@ -11,6 +11,9 @@ jest.mock('@/components/marketing/Analytics', () => ({
   default: () => null,
 }));
 
+// The header's Blog link is worked out on the server; the blog's own tests cover it.
+jest.mock('@/lib/blog/next', () => ({ hasBlogArticles: jest.fn().mockResolvedValue(false) }));
+
 const card = (name: string) =>
   screen.getByRole('heading', { level: 2, name }).closest('section') as HTMLElement;
 
@@ -25,7 +28,7 @@ describe('Pricing page', () => {
 
   test('shows the adopted plans before the live answer arrives', async () => {
     (global.fetch as jest.Mock).mockReturnValue(new Promise(() => {}));
-    render(<PricingPage />);
+    render(await PricingPage());
 
     const trial = card('Free trial');
     expect(within(trial).getByText('$0')).toBeInTheDocument();
@@ -42,7 +45,7 @@ describe('Pricing page', () => {
 
   test('asks the public plans endpoint without credentials', async () => {
     respondWith(null, false);
-    render(<PricingPage />);
+    render(await PricingPage());
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
     expect(url).toMatch(/\/billing\/plans$/);
@@ -57,7 +60,7 @@ describe('Pricing page', () => {
         pro: { daily: 60, monthly: 600, total: null, draft_chapters: null, export: true },
       },
     });
-    render(<PricingPage />);
+    render(await PricingPage());
     await waitFor(() => expect(card('Pro')).toHaveTextContent('$59 / 3 months plus tax'));
     expect(within(card('Pro')).getByText('60 AI generations a day (600 a month)')).toBeInTheDocument();
     expect(within(card('Free trial')).getByText("40 AI generations in total, which don't reset")).toBeInTheDocument();
@@ -72,14 +75,14 @@ describe('Pricing page', () => {
         pro: { daily: 50, monthly: 500, total: null, draft_chapters: null, export: true },
       },
     });
-    render(<PricingPage />);
+    render(await PricingPage());
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
     expect(card('Pro')).toHaveTextContent('$49 / month plus tax');
   });
 
   test('says what the card statement shows, from the live answer', async () => {
     (global.fetch as jest.Mock).mockReturnValue(new Promise(() => {}));
-    const { unmount } = render(<PricingPage />);
+    const { unmount } = render(await PricingPage());
     // Before the answer, no line: only the backend knows the descriptor and
     // whether Link sells, and a failed request must not show a wrong one.
     expect(card('Pro')).not.toHaveTextContent(/appears on your card statement/i);
@@ -93,13 +96,13 @@ describe('Pricing page', () => {
         pro: { daily: 50, monthly: 500, total: null, draft_chapters: null, export: true },
       },
     });
-    render(<PricingPage />);
+    render(await PricingPage());
     await waitFor(() => expect(card('Pro')).toHaveTextContent('Appears on your card statement as NEW NAME.'));
   });
 
   test('shows no statement line when the endpoint fails', async () => {
     (global.fetch as jest.Mock).mockRejectedValue(new Error('offline'));
-    render(<PricingPage />);
+    render(await PricingPage());
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
     expect(card('Pro')).not.toHaveTextContent(/appears on your card statement/i);
   });
@@ -113,20 +116,20 @@ describe('Pricing page', () => {
         pro: { daily: 50, monthly: 500, total: null, draft_chapters: null, export: true },
       },
     });
-    render(<PricingPage />);
+    render(await PricingPage());
     await waitFor(() => expect(card('Pro')).not.toHaveTextContent(/appears on your card statement/i));
   });
 
   test('keeps the adopted plans when the endpoint fails', async () => {
     (global.fetch as jest.Mock).mockRejectedValue(new Error('offline'));
-    render(<PricingPage />);
+    render(await PricingPage());
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
     expect(card('Pro')).toHaveTextContent('$49 / month plus tax');
   });
 
-  test('sends both plans to sign-up and calls the free tier a trial, never a plan', () => {
+  test('sends both plans to sign-up and calls the free tier a trial, never a plan', async () => {
     (global.fetch as jest.Mock).mockReturnValue(new Promise(() => {}));
-    const { container } = render(<PricingPage />);
+    const { container } = render(await PricingPage());
     for (const name of ['Start free trial', 'Start with the free trial']) {
       for (const link of screen.getAllByRole('link', { name })) {
         expect(link).toHaveAttribute('href', '/auth/sign-up');

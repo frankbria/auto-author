@@ -22,6 +22,13 @@ const FIRST_PARTY = [
   'GOATCOUNTER_URL',
 ];
 
+// Sent to a third party, but with no personal data: the server asks for content
+// and the request carries only the key (no visitor, cookie, IP or header of
+// theirs). HeyCatch serves the /blog articles; heycatch.test.ts pins that the key
+// is its only parameter. Start sending it anything about a person and it becomes
+// a subprocessor entry instead.
+const NO_PERSONAL_DATA = ['HEYCATCH_API_KEY'];
+
 const BACKEND_APP = join(FRONTEND_ROOT, '..', 'backend/app');
 
 const backendSettings = [
@@ -62,13 +69,12 @@ describe('subprocessor inventory (#788)', () => {
   });
 
   it('maps every credential in config/env to a named subprocessor', () => {
-    expect(credentials.filter((key) => !claimed.includes(key) && !FIRST_PARTY.includes(key))).toEqual(
-      []
-    );
+    const exempt = [...FIRST_PARTY, ...NO_PERSONAL_DATA];
+    expect(credentials.filter((key) => !claimed.includes(key) && !exempt.includes(key))).toEqual([]);
   });
 
   it('claims no setting that no longer exists', () => {
-    expect([...claimed, ...FIRST_PARTY].filter((key) => !configured.includes(key))).toEqual([]);
+    expect([...claimed, ...FIRST_PARTY, ...NO_PERSONAL_DATA].filter((key) => !configured.includes(key))).toEqual([]);
   });
 
   it('gives every entry a name, a purpose and the data it receives', () => {

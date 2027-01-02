@@ -115,6 +115,14 @@ services:
       # build reads, not only these.
       NEXT_PUBLIC_SENTRY_DSN:
       NEXT_PUBLIC_ENVIRONMENT:
+      # HeyCatch blog (/blog). The key is server-side only (no NEXT_PUBLIC_).
+      # HEYCATCH_ENABLED=false, or no key at all, stops every call to HeyCatch
+      # and /blog serves only the stored copy (Mongo blog_articles).
+      HEYCATCH_API_KEY:
+      HEYCATCH_ENABLED:
+      # Origin for the blog's canonicals, sitemap and robots; unset means the
+      # production site, which staging wants too.
+      SITE_ORIGIN:
       # Retry tuning for better-auth's Mongo connect (frontend/src/lib/auth.ts).
       MONGO_MAX_RETRY_ATTEMPTS:
       MONGO_BASE_RETRY_DELAY_MS:

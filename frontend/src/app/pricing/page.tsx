@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import SiteFooter from '@/components/SiteFooter';
 import MarketingHeader from '@/components/marketing/MarketingHeader';
+import { hasBlogArticles } from '@/lib/blog/next';
 import PricingPlans from '@/components/marketing/PricingPlans';
 import Analytics from '@/components/marketing/Analytics';
 
@@ -14,10 +15,10 @@ export const metadata: Metadata = {
 // Public pricing page. The numbers on the cards come from GET /billing/plans
 // (the same settings and Stripe price the app enforces and charges); the copy
 // follows the positioning adopted on 2026-10-28. No yearly plan, by decision.
-export default function PricingPage() {
+export default async function PricingPage() {
   return (
     <div className="marketing min-h-screen flex flex-col bg-background text-foreground">
-      <MarketingHeader />
+      <MarketingHeader showBlogLink={await hasBlogArticles()} />
       <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 py-12">
         <div className="mx-auto mb-10 max-w-2xl space-y-3 text-center">
           <h1 className="text-4xl font-extrabold tracking-tight text-ink sm:text-5xl">Pricing</h1>
