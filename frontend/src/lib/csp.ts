@@ -8,6 +8,9 @@
 
 const FALLBACK_API_URL = 'http://localhost:8000/api/v1'; // same fallback as bookClient.ts
 
+/** Where HeyCatch's page analytics send events. */
+export const HEYCATCH_INGEST_ORIGIN = 'https://in.heycatch.ai';
+
 export interface CspOptions {
   isDev: boolean;
   apiUrl?: string;
@@ -46,7 +49,9 @@ export function buildCsp(
   // The public pages' analytics script posts its count to its own origin
   // (navigator.sendBeacon). The script itself loads under the nonce and needs
   // no script-src host; its image fallback is covered by img-src https:.
-  const extraConnect = [apiOrigin, sentryOrigin, analyticsOrigin ?? '']
+  // HeyCatch's page analytics (lib/heycatch-analytics.ts) send events to its
+  // ingest host; the SDK is bundled, so no script directive needs it.
+  const extraConnect = [apiOrigin, sentryOrigin, analyticsOrigin ?? '', HEYCATCH_INGEST_ORIGIN]
     .filter(Boolean)
     .map((o) => ` ${o}`)
     .join('');

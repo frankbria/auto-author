@@ -17,7 +17,7 @@ export const metadata = {
 // billing record. The postal address in section 13 was added on 2 Jan 2027 by
 // the owner's request (from BUSINESS_POSTAL_ADDRESS); counsel has not read it,
 // and it changes no policy, so "Last updated" stays.
-const LAST_UPDATED = 'December 21, 2026';
+const LAST_UPDATED = 'January 2, 2027';
 
 export default function PrivacyPage() {
   return (
@@ -80,6 +80,15 @@ export default function PrivacyPage() {
                 information needed to operate and secure the Service.
               </li>
               <li>
+                <strong>Website analytics</strong> — on our public pages only
+                (such as the home, pricing, blog, sign-in and sign-up pages, and
+                not once you are signed in to your account), the pages you view
+                and the links and buttons you click, the page you came from,
+                your browser and device type, your approximate location (worked
+                out from your IP address), and a random identifier stored in
+                your browser so that repeat visits can be counted.
+              </li>
+              <li>
                 <strong>Progress milestones</strong> — the dates on which you
                 first created a book, saw and used an AI draft, reached a limit
                 of the free trial (and which one), and started a checkout, if
@@ -112,8 +121,9 @@ export default function PrivacyPage() {
                 secure, prevent abuse, keep the audit log described below,
                 diagnose errors, handle complaints and payment disputes after
                 an account is closed (section 8), and count how many people
-                reach each step from sign-up to payment, so that we can improve
-                the Service.
+                reach each step from sign-up to payment, and understand how
+                visitors use our public pages, so that we can improve the
+                Service.
               </li>
               <li>
                 <strong>Legal obligation</strong> — to keep billing and tax
@@ -218,6 +228,15 @@ export default function PrivacyPage() {
               choose to trust a device during two-factor sign-in, a cookie that
               remembers that device. We do not use advertising or analytics
               cookies.
+            </p>
+            <p className="mt-3">
+              On our public pages, our analytics provider HeyCatch keeps a
+              random identifier in your browser&rsquo;s local storage so that
+              repeat visits can be counted. It is not used once you are signed
+              in to your account, and it is not used for advertising. If your
+              browser sends a Global Privacy Control or Do Not Track signal, we
+              do not send these analytics. You can also remove the identifier
+              by clearing this site&rsquo;s data in your browser.
             </p>
             <p className="mt-3">
               The Service also keeps some data in your browser&rsquo;s local

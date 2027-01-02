@@ -25,8 +25,9 @@ const FIRST_PARTY = [
 // Sent to a third party, but with no personal data: the server asks for content
 // and the request carries only the key (no visitor, cookie, IP or header of
 // theirs). HeyCatch serves the /blog articles; heycatch.test.ts pins that the key
-// is its only parameter. Start sending it anything about a person and it becomes
-// a subprocessor entry instead.
+// is its only parameter. HeyCatch's page analytics, which do carry visitor data,
+// are a separate subprocessor entry with no setting of their own. Start sending
+// this key's requests anything about a person and it belongs there too.
 const NO_PERSONAL_DATA = ['HEYCATCH_API_KEY'];
 
 const BACKEND_APP = join(FRONTEND_ROOT, '..', 'backend/app');
