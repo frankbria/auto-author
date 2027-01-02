@@ -12,7 +12,7 @@ export interface SignedInUser {
 }
 
 interface SessionState {
-  /** True until the stored session has been checked, and while a sign-out runs. */
+  /** True until the stored session is first checked, and while a sign-out runs. */
   checking: boolean;
   user: SignedInUser | null;
   api: ApiClient;
@@ -42,6 +42,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // While a sign-out runs, the app shows neither screen: signing in again
   // before the stored keys are deleted would have the new session deleted too.
   const [signingOut, setSigningOut] = useState(false);
+  // Only the first session check blocks the app. better-auth refreshes the
+  // session after sign-in steps (isPending flips again), and blocking then
+  // would unmount the two-step screen mid sign-in.
+  const [hydrated, setHydrated] = useState(false);
+  if (!hydrated && !isPending) setHydrated(true);
 
   const signOut = useCallback(() => {
     if (running) return running;
@@ -66,7 +71,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => (!signedOut && userEmail ? { name: userName ?? '', email: userEmail } : null),
     [signedOut, userName, userEmail],
   );
-  const value = useMemo(() => ({ checking: isPending || signingOut, user, api, signOut }), [isPending, signingOut, user, api, signOut]);
+  const value = useMemo(() => ({ checking: !hydrated || signingOut, user, api, signOut }), [hydrated, signingOut, user, api, signOut]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
