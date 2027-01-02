@@ -48,7 +48,7 @@ async function call(auth, path, { headers = {}, body, cookies, method = body ? '
   if (cookies) h.set('cookie', cookies);
   const res = await auth.handler(new Request(`${BASE}/api/auth${path}`, { method, headers: h, body: body && JSON.stringify(body) }));
   const text = await res.text();
-  return { status: res.status, json: text ? JSON.parse(text) : null, setCookies: res.headers.getSetCookie() };
+  return { status: res.status, json: text ? JSON.parse(text) : null, setCookies: res.headers.getSetCookie(), location: res.headers.get('location') };
 }
 
 /** name=value pairs from Set-Cookie lines, as the Expo client stores and resends them. */
@@ -157,6 +157,14 @@ test('a redirect back to the app scheme is refused', async () => {
   ]) {
     const res = await call(auth, path, { headers: WEB, body });
     assert.equal(res.status, 400, path);
+  }
+  // The emailed links are GETs with the address in the query: refused before
+  // the token is even looked at, so no redirect can carry a cookie to the app.
+  for (const path of ['/verify-email?token=any&callbackURL=autoauthor%3A%2F%2Fsigned-in', '/reset-password/any?callbackURL=%20autoauthor://reset']) {
+    const res = await call(auth, path);
+    assert.equal(res.status, 400, path);
+    assert.equal(res.location, null, path);
+    assert.equal(res.json?.message, 'Invalid redirect address', path);
   }
   const web = await call(auth, '/send-verification-email', { headers: WEB, body: { email: 'redirect@example.test', callbackURL: '/dashboard' } });
   assert.equal(web.status, 200);
