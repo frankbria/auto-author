@@ -10,6 +10,7 @@ also removed with the account.
 """
 
 import logging
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Tuple
 
@@ -20,8 +21,10 @@ from .base import get_collection
 logger = logging.getLogger(__name__)
 
 KEEP_FOR = timedelta(hours=24)
-# A claim older than this belongs to a request that died (the provider call is
-# bounded well under it), so a retry may take it over.
+# A claim older than this belongs to a request that died: a live one is bounded
+# well under it (the upload's deadline plus the provider's timeout), so a retry
+# may take it over. Each claim also carries a token, so a request whose claim
+# was taken over can neither finish nor release the new owner's.
 STALE_AFTER = timedelta(minutes=15)
 
 NEW, DONE, WORKING, OTHER_QUESTION = "new", "done", "working", "other_question"
@@ -48,23 +51,26 @@ async def claim_upload(
 ) -> Tuple[str, Optional[Dict[str, Any]]]:
     """Claim ``upload_id`` for this request.
 
-    Returns ``(NEW, None)`` when this request should transcribe, ``(DONE, record)``
+    Returns ``(NEW, {"token": ...})`` when this request should transcribe (pass
+    the token to finish or release the claim), ``(DONE, record)``
     when it was transcribed already, ``(WORKING, record)`` while another request
     is on it, and ``(OTHER_QUESTION, record)`` when the id was used for another
     question.
     """
     coll = await _collection()
     now = datetime.now(timezone.utc)
+    token = uuid.uuid4().hex
     try:
         await coll.insert_one({
             "_id": _key(user_id, upload_id),
             "user_id": user_id,
             "question_id": question_id,
             "status": WORKING,
+            "token": token,
             "started_at": now,
             "expires_at": now + KEEP_FOR,
         })
-        return NEW, None
+        return NEW, {"token": token}
     except DuplicateKeyError:
         pass
 
@@ -81,28 +87,31 @@ async def claim_upload(
     if started is not None and now - started > STALE_AFTER:
         taken = await coll.find_one_and_update(
             {"_id": record["_id"], "status": WORKING, "started_at": record["started_at"]},
-            {"$set": {"started_at": now, "expires_at": now + KEEP_FOR}},
+            {"$set": {"started_at": now, "expires_at": now + KEEP_FOR, "token": token}},
         )
         if taken is not None:
-            return NEW, None
+            return NEW, {"token": token}
     return WORKING, record
 
 
-async def finish_upload(user_id: str, upload_id: str, text: str, seconds: int) -> None:
-    """Keep the transcript for retries of the same upload."""
+async def finish_upload(user_id: str, upload_id: str, token: str, text: str, seconds: int) -> bool:
+    """Keep the transcript for retries of the same upload. False when the claim
+    is no longer this request's."""
     coll = await _collection()
     now = datetime.now(timezone.utc)
-    await coll.update_one(
-        {"_id": _key(user_id, upload_id)},
+    result = await coll.update_one(
+        {"_id": _key(user_id, upload_id), "status": WORKING, "token": token},
         {"$set": {"status": DONE, "text": text, "seconds": seconds,
-                  "finished_at": now, "expires_at": now + KEEP_FOR}},
+                  "finished_at": now, "expires_at": now + KEEP_FOR},
+         "$unset": {"token": ""}},
     )
+    return result.modified_count == 1
 
 
-async def release_upload(user_id: str, upload_id: str) -> None:
-    """Give up a claim that failed, so a retry transcribes afresh."""
+async def release_upload(user_id: str, upload_id: str, token: str) -> None:
+    """Give up this request's failed claim, so a retry transcribes afresh."""
     coll = await _collection()
-    await coll.delete_one({"_id": _key(user_id, upload_id), "status": WORKING})
+    await coll.delete_one({"_id": _key(user_id, upload_id), "status": WORKING, "token": token})
 
 
 async def delete_transcriptions(user_id: str) -> None:

@@ -6,6 +6,8 @@ with 409 and the current answer when the stored one has changed. A save that
 leaves the field out overwrites, as the web app's saves always have.
 """
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from bson import ObjectId
 
@@ -140,3 +142,22 @@ async def test_a_ten_minute_voice_answer_fits(answer):
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["response"]["word_count"] >= 1700
+
+
+async def test_the_stamp_moves_on_even_when_the_clock_has_not(answer):
+    """Two saves in one millisecond (here: a stored stamp ahead of the clock)
+    still get different stamps, so a save based on the first is refused."""
+    client, url, _ = answer
+    await _save(client, url, "By the sea.")
+    ahead = (datetime.now(timezone.utc) + timedelta(hours=1)).replace(microsecond=0, tzinfo=None)
+    await (await get_collection("question_responses")).update_one(
+        {"user_id": USER}, {"$set": {"updated_at": ahead}},
+    )
+    read = (await client.get(url)).json()["response"]["updated_at"]
+
+    landed = await _save(client, url, "By the sea, in a small town.", expected_updated_at=read)
+    stale = await _save(client, url, "Inland.", expected_updated_at=read)
+
+    assert landed.status_code == 200, landed.text
+    assert landed.json()["response"]["updated_at"] != read
+    assert stale.status_code == 409, stale.text

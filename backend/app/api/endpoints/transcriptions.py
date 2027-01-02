@@ -24,6 +24,7 @@ What this route promises:
   the caller's and the question one of theirs in that chapter.
 """
 
+import asyncio
 import logging
 import math
 import os
@@ -61,6 +62,10 @@ router = APIRouter()
 # The recorder stops at the limit; an encoder's last frame can run a little past it.
 LENGTH_TOLERANCE_SECONDS = 1
 IN_PROGRESS_RETRY_SECONDS = 5
+# The whole upload must arrive within this; with the provider's timeout it
+# stays well inside the time after which a retry may take a claim over
+# (app/db/transcriptions.py STALE_AFTER).
+RECEIVE_DEADLINE_SECONDS = 300
 # Per person: a generous interview session, well short of a runaway client.
 TRANSCRIPTIONS_PER_HOUR = 30
 
@@ -265,12 +270,21 @@ async def transcribe_answer(
             headers={"Retry-After": str(IN_PROGRESS_RETRY_SECONDS)},
         )
 
+    token = record["token"]
     path: Optional[str] = None
     charged: List[str] = []
     seconds = 0
     finished = False
     try:
-        path = await _receive(request, request_id)
+        try:
+            async with asyncio.timeout(RECEIVE_DEADLINE_SECONDS):
+                path = await _receive(request, request_id)
+        except TimeoutError:
+            raise _refusal(
+                ErrorCode.RECORDING_UNREADABLE,
+                "The recording took too long to upload. Try again on a steadier connection.",
+                status.HTTP_408_REQUEST_TIMEOUT, request_id,
+            ) from None
         try:
             with open(path, "rb") as fh:
                 info = probe(fh)
@@ -317,7 +331,10 @@ async def transcribe_answer(
                 seconds += extra
                 left = None if left is None else left - extra
 
-        await finish_upload(user_id, upload_id, transcript.text, seconds)
+        if not await finish_upload(user_id, upload_id, token, transcript.text, seconds):
+            # A retry took the claim over: it answers for this upload now. This
+            # request still returns what the provider gave it, already charged.
+            logger.warning("Voice upload claim was taken over before it finished")
         finished = True
         logger.info(
             "Voice answer transcribed: format=%s seconds=%s rate=%s",
@@ -333,7 +350,7 @@ async def transcribe_answer(
         if not finished:
             await _refund(user_id, charged, seconds)
             try:
-                await release_upload(user_id, upload_id)
+                await release_upload(user_id, upload_id, token)
             except Exception as error:
                 logger.error("Could not release a voice upload claim", exc_info=True)
                 report_failure("transcription-release", error)

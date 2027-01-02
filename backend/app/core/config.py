@@ -226,7 +226,9 @@ class Settings(BaseSettings):
     TRANSCRIPTION_MAX_UPLOAD_BYTES: int = Field(default=20 * 1024 * 1024, gt=0, le=25 * 1024 * 1024)
     TRANSCRIPTION_PRO_DAILY_SECONDS: int = 60 * 60
     TRANSCRIPTION_TRIAL_TOTAL_SECONDS: int = 90 * 60
-    TRANSCRIPTION_TIMEOUT_SECONDS: float = Field(default=180, gt=0, le=600)
+    # With the upload's 300-second deadline this stays under the 15 minutes
+    # after which a retry may take a claim over (app/db/transcriptions.py).
+    TRANSCRIPTION_TIMEOUT_SECONDS: float = Field(default=180, gt=0, le=540)
 
     # Plan/entitlement enforcement (issue #174, P0.2). When True, AI endpoints
     # check the caller's plan against app.core.entitlements before running. Free

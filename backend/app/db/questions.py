@@ -1,7 +1,7 @@
 # backend/app/db/questions.py
 
 from typing import List, Optional, Dict, Any, Iterable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from bson import ObjectId
 from bson.errors import InvalidId
 from pymongo import ReturnDocument
@@ -409,8 +409,13 @@ async def save_question_response(
         expected = response_data.expected_updated_at
         if expected.tzinfo is not None:
             expected = expected.astimezone(timezone.utc).replace(tzinfo=None)
+        expected = _to_millis(expected)
+        # The token must move on every conditional save, even two in one
+        # millisecond; otherwise a save based on the older answer still matches.
+        advanced = max(now.replace(tzinfo=None), expected + timedelta(milliseconds=1))
+        response_dict["updated_at"] = response_dict["last_edited_at"] = advanced.replace(tzinfo=timezone.utc)
         doc = await responses_collection.find_one_and_update(
-            {**key, "updated_at": _to_millis(expected)},
+            {**key, "updated_at": expected},
             {"$set": response_dict, "$push": _edit_history_push(word_count)},
             return_document=ReturnDocument.AFTER,
         )
