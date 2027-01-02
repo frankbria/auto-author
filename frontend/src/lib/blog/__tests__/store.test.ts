@@ -18,6 +18,7 @@ function stored(slug: string, overrides: Partial<StoredArticle> = {}): StoredArt
     meta_description: `About ${slug}`,
     published: '2026-12-01',
     updated: '2026-12-02',
+    source_revision: '2026-12-02',
     read_time: 5,
     language: 'en',
     content_html: `<p>${slug}</p>`,

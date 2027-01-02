@@ -1,7 +1,27 @@
 // The one switch for HeyCatch, and the site origin the blog's absolute URLs use.
 
+const PRODUCTION_ORIGIN = 'https://app.autoauthor.app';
+
+/**
+ * The origin for canonicals, the sitemap and robots: SITE_ORIGIN from the
+ * environment, else the production site. Staging leaves it unset on purpose, so
+ * its pages canonicalise to the live ones. Anything but a bare http(s) origin is
+ * ignored rather than trusted.
+ */
+export function readSiteOrigin(value: string | undefined = process.env.SITE_ORIGIN): string {
+  const raw = (value ?? '').trim();
+  if (!raw) return PRODUCTION_ORIGIN;
+  try {
+    const url = new URL(raw);
+    const bare = (url.pathname === '/' || url.pathname === '') && !url.search && !url.hash && !url.username;
+    return /^https?:$/.test(url.protocol) && bare ? url.origin : PRODUCTION_ORIGIN;
+  } catch {
+    return PRODUCTION_ORIGIN;
+  }
+}
+
 /** Production origin for canonicals and the sitemap (the public site's host). */
-export const SITE_ORIGIN = 'https://app.autoauthor.app';
+export const SITE_ORIGIN = readSiteOrigin();
 /** The site's own language; an article in another one gets `lang` on its wrapper. */
 export const SITE_LANGUAGE = 'en';
 /** The marketing engine's blog, linked once from /blog. */

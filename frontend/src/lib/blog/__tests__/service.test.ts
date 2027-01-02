@@ -37,6 +37,7 @@ function stored(slug: string, overrides: Partial<StoredArticle> = {}): StoredArt
     meta_description: '',
     published: '2026-11-01',
     updated: '2026-11-02',
+    source_revision: '2026-11-02',
     read_time: 3,
     language: 'en',
     content_html: '<p>stored</p>',
@@ -301,5 +302,58 @@ describe('hero images', () => {
     const fetchImage = jest.fn();
     await setup({ articles: [article('plain')], fetchImage }).service.listArticles();
     expect(fetchImage).not.toHaveBeenCalled();
+  });
+});
+
+describe('keeping the copy current (review findings on #1525)', () => {
+  const detailCalls = (fetch: jest.Mock) => fetch.mock.calls.filter(([url]) => new URL(url).pathname !== '/v1/articles').length;
+
+  test('a second revision on the same day is still picked up', async () => {
+    const articles = [article('same-day', { updated_at: '2026-12-20T09:00:00Z', title: 'First' })];
+    const { service, memory, fetch } = setup({ articles });
+    await service.listArticles();
+    articles[0] = article('same-day', { updated_at: '2026-12-20T15:30:00Z', title: 'Corrected' });
+    await service.listArticles();
+    expect(detailCalls(fetch)).toBe(2);
+    expect(memory.articles.get('same-day')).toMatchObject({ title: 'Corrected', source_revision: '2026-12-20T15:30:00Z' });
+  });
+
+  test('an article with no updated stamp is fetched once, not on every sync', async () => {
+    const { service, fetch } = setup({ articles: [article('undated', { updated: undefined })] });
+    await service.listArticles();
+    await service.listArticles();
+    await service.listArticles();
+    expect(detailCalls(fetch)).toBe(1);
+  });
+
+  test('a slow HeyCatch detail fetch does not hold /blog up; the copy catches up afterwards', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const inner = heycatch([article('slow')]);
+    const fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      if (new URL(url).pathname !== '/v1/articles') await gate;
+      return inner(url, init);
+    });
+    const memory = createMemoryBlogStore();
+    const service = createBlogService({
+      enabled: true,
+      client: createHeyCatchClient({ enabled: true, apiKey: KEY }, { fetch, timeoutMs: 10_000 }),
+      store: async () => memory,
+      syncIntervalMs: 0,
+      syncWaitMs: 20,
+      log: () => undefined,
+    });
+
+    expect((await service.listArticles()).map((a) => a.slug)).toEqual(['slow']);
+    expect(memory.articles.size).toBe(0);
+    // A second request while the first sync is still running starts no second one.
+    await service.listArticles();
+    expect(detailCalls(fetch)).toBe(1);
+
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(memory.articles.get('slow')).toMatchObject({ slug: 'slow' });
   });
 });

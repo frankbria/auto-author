@@ -37,6 +37,8 @@ export interface StoredArticle {
   meta_description: string;
   published: string;
   updated: string;
+  /** HeyCatch's own revision stamp, untruncated, so a same-day edit is still seen. */
+  source_revision: string;
   read_time: number | null;
   language: string;
   content_html: string;

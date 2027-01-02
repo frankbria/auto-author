@@ -19,17 +19,26 @@ export interface BlogServiceOptions {
   syncIntervalMs?: number;
   /** Detail fetches one sync may make; the rest follow on later syncs. */
   maxDetailFetchesPerSync?: number;
+  /** How long /blog waits for a sync before answering; the sync then finishes on its own. */
+  syncWaitMs?: number;
   log?: (message: string) => void;
 }
 
 const MAX_SLUG_LENGTH = 300;
+
+/** The revision HeyCatch reports for an article, full precision, the same from a list entry or a detail. */
+export function sourceRevision(a: HeyCatchSummary): string {
+  return a.updated_at || a.updated || a.published_at || a.published || '';
+}
 
 export function createBlogService(options: BlogServiceOptions) {
   const now = options.now ?? (() => new Date());
   const syncIntervalMs = options.syncIntervalMs ?? 60_000;
   const maxDetail = options.maxDetailFetchesPerSync ?? 20;
   const log = options.log ?? ((m: string) => console.warn(m));
+  const syncWaitMs = options.syncWaitMs ?? 2_000;
   let lastSync = 0;
+  let syncing: Promise<void> | null = null;
   let lastLogged: string | null = null;
 
   // One line when the state changes, not one per request. Never the key, never a URL.
@@ -63,6 +72,7 @@ export function createBlogService(options: BlogServiceOptions) {
       meta_description: article.meta_description ?? '',
       published,
       updated,
+      source_revision: sourceRevision(article),
       read_time: typeof article.read_time === 'number' ? article.read_time : null,
       language: article.language || 'en',
       content_html: article.content_html ?? prior?.content_html ?? '',
@@ -102,9 +112,8 @@ export function createBlogService(options: BlogServiceOptions) {
       let detailFetches = 0;
       for (const summary of list) {
         const prior = await store.get(summary.slug);
-        const updated = summary.updated || summary.updated_at?.slice(0, 10) || '';
         const current =
-          prior && prior.published_state && prior.content_html && prior.updated === updated &&
+          prior && prior.published_state && prior.content_html && prior.source_revision === sourceRevision(summary) &&
           prior.hero_image_source === (summary.hero_image_url || summary.featured_image || '');
         if (current) continue;
         if (detailFetches >= maxDetail) continue;
@@ -122,10 +131,17 @@ export function createBlogService(options: BlogServiceOptions) {
       const res = await options.client.listAll();
       if (res.ok) {
         note(null);
-        if (now().getTime() - lastSync >= syncIntervalMs) {
+        if (!syncing && now().getTime() - lastSync >= syncIntervalMs) {
           lastSync = now().getTime();
-          await sync(res.value);
+          syncing = sync(res.value)
+            .catch(() => undefined)
+            .finally(() => {
+              syncing = null;
+            });
         }
+        // The listing is already in hand: wait briefly for the copy to catch up,
+        // never for a slow HeyCatch detail fetch (the sync carries on regardless).
+        if (syncing) await Promise.race([syncing, delay(syncWaitMs)]);
         return res.value.map((a) => ({
           slug: a.slug,
           title: a.title,
@@ -181,6 +197,7 @@ function sameContent(a: StoredArticle, b: StoredArticle): boolean {
     a.meta_description === b.meta_description &&
     a.published === b.published &&
     a.updated === b.updated &&
+    a.source_revision === b.source_revision &&
     a.read_time === b.read_time &&
     a.language === b.language &&
     a.content_html === b.content_html &&
@@ -188,4 +205,11 @@ function sameContent(a: StoredArticle, b: StoredArticle): boolean {
     a.has_hero_image === b.has_hero_image &&
     JSON.stringify(a.jsonLd) === JSON.stringify(b.jsonLd)
   );
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    (timer as { unref?: () => void }).unref?.();
+  });
 }

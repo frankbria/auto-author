@@ -2,6 +2,7 @@
 import { serializeJsonLd } from '../jsonld';
 import { sanitizeArticleHtml } from '../sanitize';
 import { buildToc } from '../toc';
+import { readSiteOrigin } from '../config';
 import { decodeSlug, formatDate, formatReadTime, languageAttributes } from '../format';
 
 describe('sanitizeArticleHtml', () => {
@@ -168,4 +169,23 @@ describe('formatting', () => {
     expect(decodeSlug('a%20b')).toBe('a b');
     expect(decodeSlug('100%')).toBe('100%');
   });
+});
+
+describe('the site origin (SITE_ORIGIN)', () => {
+  test('unset or blank: the production site, which staging keeps', () => {
+    expect(readSiteOrigin(undefined)).toBe('https://app.autoauthor.app');
+    expect(readSiteOrigin('  ')).toBe('https://app.autoauthor.app');
+  });
+
+  test('a bare origin is used, with any trailing slash dropped', () => {
+    expect(readSiteOrigin('https://example.test/')).toBe('https://example.test');
+    expect(readSiteOrigin('http://localhost:3000')).toBe('http://localhost:3000');
+  });
+
+  test.each(['not a url', 'javascript:alert(1)', 'https://example.test/path', 'https://example.test/?q=1', 'ftp://example.test'])(
+    'ignores %p',
+    (value) => {
+      expect(readSiteOrigin(value)).toBe('https://app.autoauthor.app');
+    }
+  );
 });

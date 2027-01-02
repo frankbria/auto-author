@@ -49,6 +49,7 @@ const ARTICLE: StoredArticle = {
   meta_description: 'A hidden description for search engines only.',
   published: '2026-12-10',
   updated: '2026-12-12',
+  source_revision: '2026-12-12',
   read_time: 7,
   language: 'en',
   content_html:
