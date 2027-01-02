@@ -1,0 +1,109 @@
+/* Article typography for HeyCatch content_html, in the public site's palette. */
+
+.blog-content {
+  color: #1F3B3A;
+  line-height: 1.75;
+}
+
+.blog-content h2 {
+  margin: 2.25rem 0 0.75rem;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.3;
+  scroll-margin-top: 1.5rem;
+}
+
+.blog-content h3 {
+  margin: 1.75rem 0 0.5rem;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.blog-content h4,
+.blog-content h5,
+.blog-content h6 {
+  margin: 1.5rem 0 0.5rem;
+  font-weight: 700;
+}
+
+.blog-content p,
+.blog-content ul,
+.blog-content ol,
+.blog-content pre,
+.blog-content blockquote,
+.blog-content table {
+  margin: 0 0 1.1rem;
+}
+
+.blog-content ul {
+  list-style: disc;
+  padding-inline-start: 1.5rem;
+}
+
+.blog-content ol {
+  list-style: decimal;
+  padding-inline-start: 1.5rem;
+}
+
+.blog-content li + li {
+  margin-top: 0.35rem;
+}
+
+.blog-content a {
+  font-weight: 600;
+  color: #9A3412;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.blog-content blockquote {
+  border-inline-start: 4px solid var(--border);
+  padding-inline-start: 1rem;
+  font-style: italic;
+}
+
+.blog-content code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+
+.blog-content pre {
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  padding: 1rem;
+}
+
+.blog-content table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.blog-content th,
+.blog-content td {
+  border: 1px solid var(--border);
+  padding: 0.5rem 0.75rem;
+  text-align: start;
+  vertical-align: top;
+}
+
+.blog-content th {
+  font-weight: 700;
+}
+
+.blog-toc {
+  margin: 1.5rem 0 2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+}
+
+.blog-toc h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.blog-toc ol {
+  margin: 0;
+}

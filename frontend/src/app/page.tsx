@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import SiteFooter from '@/components/SiteFooter';
 import MarketingHeader from '@/components/marketing/MarketingHeader';
+import { hasBlogArticles } from '@/lib/blog/next';
 import Analytics from '@/components/marketing/Analytics';
 import HeroIllustration from '@/components/marketing/HeroIllustration';
 import ScreenshotGallery from '@/components/marketing/ScreenshotGallery';
@@ -69,10 +70,10 @@ const CTA =
   'rounded-full bg-cta px-7 py-3.5 font-bold text-white shadow-[0_10px_24px_-12px_rgb(154_52_18/70%)] hover:bg-cta-deep';
 const SECONDARY = 'rounded-full border-2 border-ink px-7 py-3 font-bold text-ink hover:bg-sage';
 
-export default function Home() {
+export default async function Home() {
   return (
     <div className="marketing min-h-screen flex flex-col bg-background text-foreground">
-      <MarketingHeader />
+      <MarketingHeader showBlogLink={await hasBlogArticles()} />
       <main id="main-content" tabIndex={-1} className="w-full flex-1">
         <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:py-20 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
           <div className="min-w-0 text-center lg:text-left">

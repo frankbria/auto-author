@@ -10,8 +10,16 @@ import LogoMark from '@/components/brand/LogoMark';
 // the session is known it shows the signed-out links, so a visitor never waits
 // on a spinner to read the page (#584's loader is gone with the old home page).
 // `trialLink={false}` is for the sign-up page, where that button would lead to
-// the page the visitor is already on.
-export default function MarketingHeader({ trialLink = true }: { trialLink?: boolean }) {
+// the page the visitor is already on. `showBlogLink` is worked out on the server
+// by the page (src/lib/blog/next.ts hasBlogArticles): the Blog link stays hidden
+// while /blog has nothing to list.
+export default function MarketingHeader({
+  trialLink = true,
+  showBlogLink = false,
+}: {
+  trialLink?: boolean;
+  showBlogLink?: boolean;
+}) {
   const { data: session } = useSession();
   const signedIn = Boolean(session?.user);
 
@@ -26,6 +34,11 @@ export default function MarketingHeader({ trialLink = true }: { trialLink?: bool
           <Link href="/pricing" className="inline-flex items-center font-semibold text-muted-ink hover:text-ink hover:underline max-md:min-h-11 max-md:min-w-11 max-md:justify-center">
             Pricing
           </Link>
+          {showBlogLink && (
+            <Link href="/blog" className="inline-flex items-center font-semibold text-muted-ink hover:text-ink hover:underline max-md:min-h-11 max-md:min-w-11 max-md:justify-center">
+              Blog
+            </Link>
+          )}
           {signedIn ? (
             <>
               <button

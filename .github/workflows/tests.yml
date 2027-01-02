@@ -21,6 +21,18 @@ jobs:
     name: Frontend Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # A real Mongo for the blog's stored-copy tests (src/lib/blog/__tests__/store.test.ts),
+    # which fail here rather than skip when TEST_MONGO_URI is missing.
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1})'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
       - name: Checkout repository
@@ -60,6 +72,8 @@ jobs:
 
       - name: Run unit tests with coverage threshold
         working-directory: frontend
+        env:
+          TEST_MONGO_URI: mongodb://localhost:27017
         run: npm test -- --coverage --coverageThreshold='{"global":{"lines":85,"statements":85,"branches":75,"functions":85}}'
         # One run (#852): the gate used to be a second full pass of the suite.
         # Enforced (#118): gate is green at baseline, so a coverage regression must fail CI.
