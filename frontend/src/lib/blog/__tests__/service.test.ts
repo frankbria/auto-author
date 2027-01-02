@@ -390,3 +390,39 @@ describe('a detail fetch that keeps failing', () => {
     expect(tried()).toBe(2);
   });
 });
+
+describe('a hero image that failed to copy', () => {
+  test('is retried on a later sync once the wait is over', async () => {
+    let clock = new Date('2027-01-02T12:00:00Z').getTime();
+    const png = new Uint8Array([1, 2, 3]);
+    const fetchImage = jest
+      .fn<Promise<{ contentType: string; data: Uint8Array } | null>, [string]>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ contentType: 'image/png', data: png });
+    const memory = createMemoryBlogStore();
+    const service = createBlogService({
+      enabled: true,
+      client: createHeyCatchClient(
+        { enabled: true, apiKey: KEY },
+        { fetch: heycatch([article('pic', { hero_image_url: 'https://cdn.heycatch.ai/p.png' })]) }
+      ),
+      store: async () => memory,
+      fetchImage,
+      syncIntervalMs: 0,
+      failedRetryMs: 60_000,
+      now: () => new Date(clock),
+      log: () => undefined,
+    });
+
+    await service.listArticles();
+    expect(memory.articles.get('pic')?.has_hero_image).toBe(false);
+    await service.listArticles(); // still inside the wait: no second download
+    expect(fetchImage).toHaveBeenCalledTimes(1);
+
+    clock += 61_000;
+    await service.listArticles();
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+    expect(memory.articles.get('pic')?.has_hero_image).toBe(true);
+    expect(memory.images.get('pic')?.data).toEqual(png);
+  });
+});

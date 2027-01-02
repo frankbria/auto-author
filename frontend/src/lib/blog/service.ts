@@ -116,9 +116,12 @@ export function createBlogService(options: BlogServiceOptions) {
       let detailFetches = 0;
       for (const summary of list) {
         const prior = await store.get(summary.slug);
+        const heroSource = summary.hero_image_url || summary.featured_image || '';
         const current =
           prior && prior.published_state && prior.content_html && prior.source_revision === sourceRevision(summary) &&
-          prior.hero_image_source === (summary.hero_image_url || summary.featured_image || '');
+          prior.hero_image_source === heroSource &&
+          // A hero image we failed to copy is retried, not taken as done.
+          (!heroSource || prior.has_hero_image);
         if (current) continue;
         const failed = failedAt.get(summary.slug);
         if (failed !== undefined && now().getTime() - failed < failedRetryMs) continue;
@@ -126,8 +129,10 @@ export function createBlogService(options: BlogServiceOptions) {
         detailFetches += 1;
         const res = await options.client.getArticle(summary.slug);
         if (res.ok) {
-          failedAt.delete(summary.slug);
-          await saveArticle(store, res.value);
+          const saved = await saveArticle(store, res.value);
+          // Saved without its image: retry after the wait, like a failed fetch.
+          if (saved.hero_image_source && !saved.has_hero_image) failedAt.set(summary.slug, now().getTime());
+          else failedAt.delete(summary.slug);
         } else {
           failedAt.set(summary.slug, now().getTime());
         }
