@@ -61,26 +61,79 @@ function currentPage(): PageContext | null {
   return { hostname, pathname, origin, navigator: window.navigator as PageContext['navigator'], storage };
 }
 
+const AUTH_PAGE = /^\/auth\/sign-(in|up)\/?$/;
+
 /**
- * Calls init only on an analytics host, for a browser with no GPC or DNT signal.
- * A first load on a page that isn't public starts opted out, so nothing is sent
- * or stored until the visitor reaches a public page.
+ * Whether the visitor is signed out, asked of our own better-auth endpoint
+ * (answers `null` without a session). Anything else, including an error or a
+ * timeout, counts as signed in, so nothing is captured when we can't tell.
  */
-export function startAnalytics(sdk: Sdk = analytics, page: PageContext | null = currentPage()): AnalyticsController {
+export async function isSignedOut(fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  try {
+    const res = await fetchImpl('/api/auth/get-session', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return false;
+    return (await res.json()) === null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Calls init only on an analytics host, for a browser with no GPC or DNT signal,
+ * always opted out: nothing is sent or stored until the visitor is on a public
+ * page and the session check says they are signed out. The check runs again on
+ * every navigation to a public page, so a visitor who signs in stops being
+ * counted on the public pages too (the privacy policy: not once signed in).
+ */
+export function startAnalytics(
+  sdk: Sdk = analytics,
+  page: PageContext | null = currentPage(),
+  signedOut: () => Promise<boolean> = isSignedOut
+): AnalyticsController {
   if (!page || !isAnalyticsHost(page.hostname) || sendsPrivacySignal(page.navigator)) {
     return { started: false, navigate: () => {} };
   }
 
-  let capturing = isPublicPath(page.pathname);
   clearStoredChoice(page.storage);
   sdk.init({
     projectKey: HEYCATCH_PROJECT_KEY,
     install: { framework: 'nextjs', frameworkVersion: '16', agent: 'claude-code' },
     site: 'landing',
     persistence: 'localStorage',
-    optOutCapturingByDefault: !capturing,
+    optOutCapturingByDefault: true,
     beforeSend,
   });
+
+  let capturing = false;
+  let currentPath = page.pathname;
+  // Only the latest page's answer counts: a slow check for a page the visitor
+  // has already left must not switch capture back on.
+  let latest = 0;
+  const setCapturing = (on: boolean) => {
+    if (on === capturing) return;
+    capturing = on;
+    if (on) sdk.optInCapturing();
+    else sdk.optOutCapturing();
+  };
+  const visit = (pathname: string) => {
+    const visitId = ++latest;
+    const leftAuthPage = AUTH_PAGE.test(currentPath) && pathname !== currentPath;
+    currentPath = pathname;
+    // Signing in happens on the sign-in and sign-up pages, and the next page may
+    // be a public one: stop at once and let the check decide, so a page view
+    // from a just-signed-in visitor can't slip out before the answer.
+    if (!isPublicPath(pathname) || leftAuthPage) setCapturing(false);
+    if (!isPublicPath(pathname)) return;
+    void signedOut().then((out) => {
+      if (visitId === latest) setCapturing(out);
+    });
+  };
+
+  visit(page.pathname);
 
   return {
     started: true,
@@ -91,11 +144,7 @@ export function startAnalytics(sdk: Sdk = analytics, page: PageContext | null = 
       } catch {
         return;
       }
-      const shouldCapture = isPublicPath(pathname);
-      if (shouldCapture === capturing) return;
-      capturing = shouldCapture;
-      if (shouldCapture) sdk.optInCapturing();
-      else sdk.optOutCapturing();
+      visit(pathname);
     },
   };
 }
