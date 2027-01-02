@@ -153,13 +153,28 @@ describe('Privacy Policy page', () => {
     expect(section(/information we collect/i)).toHaveTextContent(
       'Progress milestones — the dates on which you first created a book, saw and used an AI draft, reached a limit of the free trial (and which one), and started a checkout, if these happen in your first 30 days.'
     );
-    expect(section(/lawful bas/i)).toHaveTextContent(
-      'count how many people reach each step from sign-up to payment, so that we can improve the Service.'
-    );
     expect(section(/data retention and deletion/i)).toHaveTextContent(
       'Progress milestones are deleted 180 days after you sign up, or at once if you delete your account.'
     );
-    expect(screen.getByText('Last updated: December 21, 2026')).toBeInTheDocument();
+  });
+
+  it('carries the owner-approved website analytics wording, word for word (HeyCatch)', () => {
+    render(<PrivacyPage />);
+    expect(section(/information we collect/i)).toHaveTextContent(
+      'Website analytics — on our public pages only (such as the home, pricing, blog, sign-in and sign-up pages, and not once you are signed in to your account), the pages you view and the links and buttons you click, the page you came from, your browser and device type, your approximate location (worked out from your IP address), and a random identifier stored in your browser so that repeat visits can be counted.'
+    );
+    expect(section(/lawful bas/i)).toHaveTextContent(
+      'count how many people reach each step from sign-up to payment, and understand how visitors use our public pages, so that we can improve the Service.'
+    );
+    expect(section(/cookies and local storage/i)).toHaveTextContent(
+      'On our public pages, our analytics provider HeyCatch keeps a random identifier in your browser’s local storage so that repeat visits can be counted. It is not used once you are signed in to your account, and it is not used for advertising. If your browser sends a Global Privacy Control or Do Not Track signal, we do not send these analytics. You can also remove the identifier by clearing this site’s data in your browser.'
+    );
+    expect(section(/cookies and local storage/i)).toHaveTextContent('We do not use advertising or analytics cookies.');
+    const table = screen.getByRole('table', { name: /subprocessors/i });
+    expect(within(table).getByRole('row', { name: /^HeyCatch/ })).toHaveTextContent(
+      'Website analytics on our public pages (not inside your account)'
+    );
+    expect(screen.getByText('Last updated: January 2, 2027')).toBeInTheDocument();
   });
 
   it('says which plan records we keep ourselves (#1449)', () => {

@@ -62,6 +62,14 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     envKeys: ['CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'],
   },
   {
+    // Its project key is publishable and inlined in instrumentation-client.ts,
+    // so no setting switches it on; the host list there does.
+    name: 'HeyCatch',
+    purpose: 'Website analytics on our public pages (not inside your account)',
+    data: 'The pages you view and what you click on our public pages, the page you came from, your browser and device type, your IP address and the approximate location worked out from it, and a random identifier stored in your browser',
+    envKeys: [],
+  },
+  {
     name: 'Your browser’s speech service (for example Google in Chrome, Apple in Safari)',
     purpose: 'Turning speech into text when you use voice input',
     data: 'The audio you dictate, sent by your browser directly to its vendor rather than to us',

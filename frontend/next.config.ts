@@ -1,6 +1,19 @@
 import type { NextConfig } from "next";
 import path from "node:path";
 
+// HeyCatch's built-in short-link platforms: /<char> → utm_source=<platform>.
+const HEYCATCH_SHORT_LINK_PLATFORMS: Record<string, string> = {
+  x: "x",
+  f: "facebook",
+  i: "instagram",
+  r: "reddit",
+  l: "linkedin",
+  t: "tiktok",
+  y: "youtube",
+  h: "threads",
+  p: "pinterest",
+};
+
 const nextConfig: NextConfig = {
   // Next generates AGENTS.md and CLAUDE.md on every `next dev` start (#611).
   // Turned off rather than ignored: this repo already has a considered root
@@ -79,6 +92,20 @@ const nextConfig: NextConfig = {
 
   async redirects() {
     return [
+      // HeyCatch short links (its guide, step 4): /a-/z and /0-/9 send a visitor
+      // to the home page with the channel in utm_* tags, which the analytics keep.
+      // No real route is one character long; if one is ever added, leave its
+      // character out of both the list and the pattern.
+      ...Object.entries(HEYCATCH_SHORT_LINK_PLATFORMS).map(([char, platform]) => ({
+        source: `/${char}`,
+        destination: `/?utm_source=${platform}&utm_campaign=heycatch&utm_content=${char}`,
+        statusCode: 302 as const,
+      })),
+      {
+        source: '/:char([a-z0-9])',
+        destination: '/?utm_campaign=heycatch&utm_content=:char',
+        statusCode: 302 as const,
+      },
       {
         source: '/sign-in',
         destination: '/sign-in/',

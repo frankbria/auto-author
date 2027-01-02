@@ -27,6 +27,7 @@
     "check:specs": "node scripts/check-spec-coverage.mjs"
   },
   "dependencies": {
+    "@heycatch/sdk": "0.8.6",
     "@hookform/resolvers": "^7.0.29",
     "@hugeicons/core-free-icons": "^4.5.1",
     "@hugeicons/react": "^1.1.11",

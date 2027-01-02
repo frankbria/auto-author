@@ -70,7 +70,7 @@ describe('buildCsp — production', () => {
 
   it('falls back to connect-src self only when the API URL is unparseable', () => {
     const broken = buildCsp(NONCE, { isDev: false, apiUrl: 'not a url' });
-    expect(directive(broken, 'connect-src')).toBe("connect-src 'self'");
+    expect(directive(broken, 'connect-src')).toBe("connect-src 'self' https://in.heycatch.ai");
   });
 
   it('keeps the hardening directives', () => {
@@ -111,7 +111,16 @@ describe('buildCsp — Sentry connect-src (#334)', () => {
 
   it('ignores an unparseable DSN (no origin added, no throw)', () => {
     const csp = buildCsp(NONCE, { ...PROD, sentryDsn: 'not a dsn' });
-    expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://api.dev.autoauthor.app");
+    expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://api.dev.autoauthor.app https://in.heycatch.ai");
+  });
+});
+
+describe('buildCsp — HeyCatch analytics', () => {
+  it('lets the browser send events to HeyCatch, in connect-src and no other directive', () => {
+    const csp = buildCsp('n', { isDev: false, apiUrl: 'https://api.dev.autoauthor.app/api/v1' });
+    expect(directive(csp, 'connect-src')).toContain(' https://in.heycatch.ai');
+    const elsewhere = csp.split(';').filter((d) => !d.trim().startsWith('connect-src'));
+    expect(elsewhere.join(';')).not.toContain('heycatch');
   });
 });
 
@@ -119,7 +128,7 @@ describe('buildCsp — analytics connect-src', () => {
   it('adds the GoatCounter origin to connect-src, and nowhere else, when analytics is on', () => {
     const csp = buildCsp(NONCE, { ...PROD, analyticsOrigin: 'https://stats.autoauthor.app' });
     expect(directive(csp, 'connect-src')).toBe(
-      "connect-src 'self' https://api.dev.autoauthor.app https://stats.autoauthor.app"
+      "connect-src 'self' https://api.dev.autoauthor.app https://stats.autoauthor.app https://in.heycatch.ai"
     );
     // The script loads under the nonce (strict-dynamic ignores host lists).
     expect(directive(csp, 'script-src')).not.toContain('stats.autoauthor.app');
@@ -128,7 +137,7 @@ describe('buildCsp — analytics connect-src', () => {
   it('adds nothing when analytics is off', () => {
     for (const analyticsOrigin of [undefined, null]) {
       const csp = buildCsp(NONCE, { ...PROD, analyticsOrigin });
-      expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://api.dev.autoauthor.app");
+      expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://api.dev.autoauthor.app https://in.heycatch.ai");
     }
   });
 });
