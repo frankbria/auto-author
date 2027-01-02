@@ -66,17 +66,19 @@ export function cleanUrl(value: string): string {
   return url.toString();
 }
 
-const URL_KEYS = ['$current_url', '$referrer', '$initial_referrer', '$initial_current_url'];
-const PATH_KEYS = ['$pathname', '$initial_pathname', '$prev_pageview_pathname'];
-
+/**
+ * Cleans every address in a property bag, whatever its key: the transport adds
+ * address-carrying keys of its own ($current_url, $referrer, $initial_*,
+ * $session_entry_url, …), so any string that is an absolute http(s) address is
+ * cleaned, and any key ending in "pathname" is cut at ? or #.
+ */
 function cleanBag(bag: unknown): void {
   if (!bag || typeof bag !== 'object') return;
   const record = bag as Record<string, unknown>;
-  for (const key of URL_KEYS) {
-    if (typeof record[key] === 'string') record[key] = cleanUrl(record[key] as string);
-  }
-  for (const key of PATH_KEYS) {
-    if (typeof record[key] === 'string') record[key] = (record[key] as string).split(/[?#]/, 1)[0];
+  for (const [key, value] of Object.entries(record)) {
+    if (typeof value !== 'string') continue;
+    if (/^https?:\/\//i.test(value)) record[key] = cleanUrl(value);
+    else if (/pathname$/i.test(key)) record[key] = value.split(/[?#]/, 1)[0];
   }
 }
 

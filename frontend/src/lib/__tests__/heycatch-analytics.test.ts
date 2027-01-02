@@ -120,6 +120,28 @@ describe('beforeSend', () => {
     expect(kept.$set).toEqual({ $current_url: 'https://app.autoauthor.app/' });
   });
 
+  it('cleans an address under any key, such as the session entry URL staging showed leaking', () => {
+    const kept = beforeSend({
+      event: '$pageview',
+      properties: {
+        $current_url: 'https://app.autoauthor.app/',
+        $session_entry_url: 'https://app.autoauthor.app/?utm_source=x&ref=secret#frag',
+        $session_entry_referrer: 'https://mail.example/?id=1',
+        $session_entry_pathname: '/?ref=secret',
+        some_future_url: 'http://app.autoauthor.app/auth/sign-in?redirect=%2Fdashboard',
+        $title: 'Pricing? Yes #1',
+      },
+    })!;
+    expect(kept.properties).toEqual({
+      $current_url: 'https://app.autoauthor.app/',
+      $session_entry_url: 'https://app.autoauthor.app/?utm_source=x',
+      $session_entry_referrer: 'https://mail.example/',
+      $session_entry_pathname: '/',
+      some_future_url: 'http://app.autoauthor.app/auth/sign-in',
+      $title: 'Pricing? Yes #1',
+    });
+  });
+
   it('judges the page by $pathname when there is no $current_url', () => {
     expect(beforeSend({ event: '$pageleave', properties: { $pathname: '/pricing' } })).not.toBeNull();
     expect(beforeSend({ event: '$pageleave', properties: { $pathname: '/profile' } })).toBeNull();
