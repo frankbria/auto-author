@@ -8,7 +8,7 @@ dependencies = [
     # Core FastAPI dependencies
     "fastapi==0.168.3",
     "uvicorn==0.58.0",
-    "python-multipart==0.0.36",
+    "python-multipart==0.0.37",
     # Database
     "pymongo==4.20.3",
     # Configuration and environment
@@ -16,14 +16,14 @@ dependencies = [
     "pydantic[email]==2.14.4",
     "pydantic-settings==2.16.4",
     # AI and external APIs
-    "openai==3.73.0",
+    "openai==3.74.1",
     "requests==2.34.2",
     # Authentication is better-auth (TypeScript) end to end: the backend only
     # validates session cookies, so it needs no JWT or password-hashing library.
     # python-jose (zero importers, dragged in ecdsa/rsa/pyasn1) and passlib
     # (helpers had no production callers) were removed in #342.
     # AWS SDK for transcription and S3
-    "boto3==1.45.3",
+    "boto3==1.45.5",
     # Image processing and storage
     "cloudinary==1.48.0",
     "pillow==13.0.0",
