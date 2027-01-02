@@ -127,6 +127,12 @@ class QuestionResponseCreate(QuestionResponseBase):
     question_id: Optional[str] = None  # Made optional since it can come from URL path
     # Capped on the way in only (#800): an answer saved before the cap must still read back.
     response_text: str = Field(..., min_length=1, max_length=MAX_ANSWER_CHARS)
+    # A conditional save (mobile slice 04): the ``updated_at`` of the answer this
+    # one was based on, as a read or save returned it, or null for "there was no
+    # answer yet". If the stored answer has changed since, the save is refused
+    # with 409 and the current answer. Left out, the save overwrites, as the web
+    # app's saves do.
+    expected_updated_at: Optional[datetime] = None
 
 
 class QuestionResponse(QuestionResponseBase):

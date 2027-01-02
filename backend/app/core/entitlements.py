@@ -189,6 +189,24 @@ def ai_trial_total_for_plan(plan: Optional[str]) -> int:
     return settings.AI_QUOTA_FREE_TOTAL if (plan or DEFAULT_PLAN) == "free" else 0
 
 
+def transcription_caps_for_plan(plan: Optional[str]) -> Optional[list[tuple[str, int]]]:
+    """``[(period, seconds)]`` of voice transcription ``plan`` may use (mobile slice 04).
+
+    ``period`` is ``day`` (resets at midnight UTC) or ``trial`` (never resets).
+    Pro has a daily allowance and the trial a lifetime one (ADR 2027-01-02);
+    a limit <= 0 turns that window off. ``None``: no allowance at all, for
+    ``restricted`` and any unknown plan, like :func:`ai_quota_for_plan`.
+    """
+    from app.core.config import settings
+
+    plan = plan or DEFAULT_PLAN
+    if plan == "free":
+        return [("trial", settings.TRANSCRIPTION_TRIAL_TOTAL_SECONDS)]
+    if plan == "pro":
+        return [("day", settings.TRANSCRIPTION_PRO_DAILY_SECONDS)]
+    return None
+
+
 def draft_chapter_cap_for_plan(plan: Optional[str]) -> int:
     """How many distinct chapters ``plan`` may get an AI draft for (0 = no cap)."""
     from app.core.config import settings

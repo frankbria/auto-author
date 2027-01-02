@@ -42,8 +42,11 @@ async def ensure_usage_indexes() -> None:
         logger.error("Failed to create user_id index on usage_counters", exc_info=True)
 
 
-async def increment_usage(user_id: str, period_key: str, ttl_seconds: Optional[int]) -> int:
-    """Atomically bump the counter for ``user_id`` in ``period_key`` and return the new total.
+async def increment_usage(
+    user_id: str, period_key: str, ttl_seconds: Optional[int], amount: int = 1
+) -> int:
+    """Atomically add ``amount`` to the counter for ``user_id`` in ``period_key``
+    and return the new total. Transcription minutes add seconds (mobile slice 04).
 
     ``period_key`` is a stable per-window bucket (e.g. ``day:2026-07-03``). The doc
     expires ``ttl_seconds`` after first creation so old buckets self-clean. A
@@ -58,19 +61,19 @@ async def increment_usage(user_id: str, period_key: str, ttl_seconds: Optional[i
         )
     doc = await coll.find_one_and_update(
         {"_id": f"{user_id}:{period_key}"},
-        {"$inc": {"count": 1}, "$setOnInsert": on_insert},
+        {"$inc": {"count": amount}, "$setOnInsert": on_insert},
         upsert=True,
         return_document=ReturnDocument.AFTER,
     )
     return doc["count"]
 
 
-async def refund_usage(user_id: str, period_key: str) -> None:
-    """Hand back one unit charged by ``increment_usage``: the request it was
-    charged for never reached the model (#798), or the provider refused it over
-    our own account (#1413)."""
+async def refund_usage(user_id: str, period_key: str, amount: int = 1) -> None:
+    """Hand back what ``increment_usage`` charged: the request it was charged
+    for never reached the model (#798), the provider refused it over our own
+    account (#1413), or a transcription failed (mobile slice 04)."""
     coll = await _usage_collection()
-    await coll.update_one({"_id": f"{user_id}:{period_key}"}, {"$inc": {"count": -1}})
+    await coll.update_one({"_id": f"{user_id}:{period_key}"}, {"$inc": {"count": -amount}})
 
 
 async def delete_usage(user_id: str) -> None:

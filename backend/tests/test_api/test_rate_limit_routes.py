@@ -337,9 +337,14 @@ EXPECTED_RATE_LIMITED_ROUTES = {
     ("POST", "/api/v1/books/{book_id}/chapters/{chapter_id}/transform-style"),
     ("POST", "/api/v1/books/{book_id}/chapters/{chapter_id}/enhance-text"),
     ("POST", "/api/v1/books/{book_id}/chapters/{chapter_id}/enhance-transcription"),
+    # transcriptions.py (mobile slice 04)
+    (
+        "POST",
+        "/api/v1/books/{book_id}/chapters/{chapter_id}/questions/{question_id}/transcriptions",
+    ),
 }
 
-assert len(EXPECTED_RATE_LIMITED_ROUTES) == 29
+assert len(EXPECTED_RATE_LIMITED_ROUTES) == 30
 
 
 class TestRateLimiterWiringCompleteness:

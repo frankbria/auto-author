@@ -213,6 +213,21 @@ class Settings(BaseSettings):
     AI_QUOTA_PRO_DAILY: int = 50
     AI_QUOTA_PRO_MONTHLY: int = 500
 
+    # Voice answers from the phone app (mobile slice 04, ADR 2027-01-02): the
+    # recording is transcribed on this server through the same AI account and
+    # deleted once the request ends. Minutes are counted from the audio itself,
+    # in seconds, apart from the AI allowance above: Pro gets
+    # TRANSCRIPTION_PRO_DAILY_SECONDS a UTC day, the trial
+    # TRANSCRIPTION_TRIAL_TOTAL_SECONDS for the life of the account. A limit
+    # <= 0 turns that window off.
+    TRANSCRIPTION_MODEL: str = "gpt-transcribe"
+    TRANSCRIPTION_MAX_RECORDING_SECONDS: int = Field(default=600, gt=0, le=1500)
+    # Ten minutes of mono 16 kHz AAC is 2 to 10 MB; the provider takes 25 MB.
+    TRANSCRIPTION_MAX_UPLOAD_BYTES: int = Field(default=20 * 1024 * 1024, gt=0, le=25 * 1024 * 1024)
+    TRANSCRIPTION_PRO_DAILY_SECONDS: int = 60 * 60
+    TRANSCRIPTION_TRIAL_TOTAL_SECONDS: int = 90 * 60
+    TRANSCRIPTION_TIMEOUT_SECONDS: float = Field(default=180, gt=0, le=600)
+
     # Plan/entitlement enforcement (issue #174, P0.2). When True, AI endpoints
     # check the caller's plan against app.core.entitlements before running. Free
     # beta users are entitled to everything, so this is safe to leave on; it is

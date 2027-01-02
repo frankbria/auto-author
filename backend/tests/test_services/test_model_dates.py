@@ -25,6 +25,7 @@ def ask(monkeypatch, unset_ai_settings):
     monkeypatch.setattr(settings, "AI_MODEL_DEFAULT", "small")
     monkeypatch.setattr(settings, "AI_MODEL_LONG_OUTPUT", "large")
     monkeypatch.setattr(settings, "AI_MODEL_DRAFT", "large")
+    monkeypatch.setattr(settings, "TRANSCRIPTION_MODEL", "large")
 
     def client(answers):
         def retrieve(model, **_):
@@ -81,6 +82,7 @@ async def test_the_last_month_is_a_second_alert(ask, reports):
 async def test_one_model_for_everything_is_asked_about_once(ask, reports, monkeypatch):
     monkeypatch.setattr(settings, "AI_MODEL_LONG_OUTPUT", "small")
     monkeypatch.setattr(settings, "AI_MODEL_DRAFT", "small")
+    monkeypatch.setattr(settings, "TRANSCRIPTION_MODEL", "small")
     client = ask({"small": "2099-01-01"})
     await model_dates.warn_about_model_shutdowns(client)
     assert len(reports) == client.models.retrieve.call_count == 1
@@ -120,3 +122,11 @@ async def test_asks_only_openai(ask, reports, monkeypatch):
     client = ask({})
     await model_dates.warn_about_model_shutdowns(client)
     client.models.retrieve.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_the_transcription_model_is_asked_about_too(ask, reports, monkeypatch):
+    monkeypatch.setattr(settings, "TRANSCRIPTION_MODEL", "voice")
+    day = (date.today() + timedelta(days=30)).isoformat()
+    await model_dates.warn_about_model_shutdowns(ask({"small": None, "large": None, "voice": day}))
+    assert [kind for kind, _ in reports] == ["ai-model-shutdown-voice-soon"]
