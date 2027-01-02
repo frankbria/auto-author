@@ -12,7 +12,7 @@ export interface SignedInUser {
 }
 
 interface SessionState {
-  /** True until the stored session has been checked with the server. */
+  /** True until the stored session has been checked, and while a sign-out runs. */
   checking: boolean;
   user: SignedInUser | null;
   api: ApiClient;
@@ -20,6 +20,16 @@ interface SessionState {
 }
 
 const SessionContext = createContext<SessionState | null>(null);
+
+/** The sign-out in progress: one at a time, since a 401 on several requests asks more than once. */
+let running: Promise<void> | null = null;
+
+function endSessionOnce(): Promise<void> {
+  running ??= endSession(authClient as unknown as AuthClientLike, SecureStore, STORAGE_PREFIX).finally(() => {
+    running = null;
+  });
+  return running;
+}
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { data, isPending } = authClient.useSession();
@@ -29,10 +39,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // new session id, which this no longer matches.
   const [endedSession, setEndedSession] = useState<string | null>(null);
   const signedOut = sessionId !== null && sessionId === endedSession;
+  // While a sign-out runs, the app shows neither screen: signing in again
+  // before the stored keys are deleted would have the new session deleted too.
+  const [signingOut, setSigningOut] = useState(false);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(() => {
+    if (running) return running;
     setEndedSession(sessionId);
-    await endSession(authClient as unknown as AuthClientLike, SecureStore, STORAGE_PREFIX);
+    setSigningOut(true);
+    return endSessionOnce().finally(() => setSigningOut(false));
   }, [sessionId]);
 
   const api = useMemo(
@@ -51,7 +66,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => (!signedOut && userEmail ? { name: userName ?? '', email: userEmail } : null),
     [signedOut, userName, userEmail],
   );
-  const value = useMemo(() => ({ checking: isPending, user, api, signOut }), [isPending, user, api, signOut]);
+  const value = useMemo(() => ({ checking: isPending || signingOut, user, api, signOut }), [isPending, signingOut, user, api, signOut]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
