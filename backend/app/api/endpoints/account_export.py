@@ -78,6 +78,8 @@ EXPORTED_COLLECTIONS: Dict[str, Callable[[str], Dict]] = {
     "audit_logs": _audit_rows,
     "chapter_access_logs": lambda auth_id: {"user_id": auth_id},
     "usage_counters": lambda auth_id: {"user_id": auth_id},
+    # Voice transcripts kept a day for retries; never audio (mobile slice 04).
+    "transcription_uploads": lambda auth_id: {"user_id": auth_id},
 }
 
 

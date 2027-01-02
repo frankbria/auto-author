@@ -1,7 +1,7 @@
 # backend/app/db/questions.py
 
 from typing import List, Optional, Dict, Any, Iterable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from bson import ObjectId
 from bson.errors import InvalidId
 from pymongo import ReturnDocument
@@ -343,18 +343,36 @@ def _edit_history_push(word_count: int) -> Dict[str, Any]:
     }
 
 
+class AnswerChanged(Exception):
+    """A conditional save found the stored answer changed since it was read."""
+
+    def __init__(self, current: Optional[Dict[str, Any]]):
+        super().__init__("the stored answer changed")
+        self.current = current
+
+
+def _to_millis(moment: datetime) -> datetime:
+    """Mongo keeps milliseconds: an ``updated_at`` returned to a client must be
+    the stored one exactly, so a conditional save can match it."""
+    return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
+
+
 async def save_question_response(
     question_id: str,
     response_data: QuestionResponseCreate,
     user_id: str
 ) -> Dict[str, Any]:
-    """Save or update a question response."""
+    """Save or update a question response.
+
+    With ``expected_updated_at`` set (mobile slice 04), only if the stored
+    answer is still the one the caller read; otherwise ``AnswerChanged``.
+    """
     responses_collection = await get_collection("question_responses")
 
     word_count = len(response_data.response_text.split()) if response_data.response_text else 0
-    now = datetime.now(timezone.utc)
+    now = _to_millis(datetime.now(timezone.utc))
 
-    response_dict = response_data.model_dump()
+    response_dict = response_data.model_dump(exclude={"expected_updated_at"})
     response_dict.update({
         "question_id": question_id,
         "user_id": user_id,
@@ -362,13 +380,49 @@ async def save_question_response(
         "updated_at": now,
         "last_edited_at": now,
     })
+    key = {"question_id": question_id, "user_id": user_id}
 
-    doc, is_update = await _upsert_one(
-        responses_collection,
-        {"question_id": question_id, "user_id": user_id},
-        response_dict,
-        push=_edit_history_push(word_count),
-    )
+    if "expected_updated_at" not in response_data.model_fields_set:
+        doc, is_update = await _upsert_one(
+            responses_collection, key, response_dict, push=_edit_history_push(word_count),
+        )
+    elif response_data.expected_updated_at is None:
+        # The caller saw no answer: only a first save may land. $setOnInsert
+        # writes nothing to an answer that exists, and returns it to refuse with.
+        doc = {
+            **response_dict,
+            "_id": ObjectId(),
+            "created_at": now,
+            "metadata": {"edit_history": [{"timestamp": now, "word_count": word_count}]},
+        }
+        try:
+            existing = await responses_collection.find_one_and_update(
+                key, {"$setOnInsert": doc}, upsert=True, return_document=ReturnDocument.BEFORE,
+            )
+        except DuplicateKeyError:  # a first save racing this one won
+            existing = await responses_collection.find_one(key)
+        if existing is not None:
+            existing["id"] = str(existing.pop("_id"))
+            raise AnswerChanged(existing)
+        is_update = False
+    else:
+        expected = response_data.expected_updated_at
+        if expected.tzinfo is not None:
+            expected = expected.astimezone(timezone.utc).replace(tzinfo=None)
+        expected = _to_millis(expected)
+        # The token must move on every conditional save, even two in one
+        # millisecond; otherwise a save based on the older answer still matches.
+        advanced = max(now.replace(tzinfo=None), expected + timedelta(milliseconds=1))
+        response_dict["updated_at"] = response_dict["last_edited_at"] = advanced.replace(tzinfo=timezone.utc)
+        doc = await responses_collection.find_one_and_update(
+            {**key, "updated_at": expected},
+            {"$set": response_dict, "$push": _edit_history_push(word_count)},
+            return_document=ReturnDocument.AFTER,
+        )
+        if doc is None:
+            raise AnswerChanged(await get_question_response(question_id, user_id))
+        is_update = True
+
     doc["id"] = str(doc.pop("_id"))
     doc["is_update"] = is_update  # the endpoint pops it for the audit row
     return doc

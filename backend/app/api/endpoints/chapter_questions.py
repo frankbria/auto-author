@@ -8,7 +8,8 @@ routes are mounted under the same ``/books`` prefix in ``router.py``.
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi.encoders import jsonable_encoder
 
 from app.api.dependencies import (
     audit_after_commit, get_rate_limiter, get_ai_usage_quota,
@@ -19,7 +20,9 @@ from app.core.security import get_current_user_from_session
 from app.db.database import (
     get_book_owner_id,
 )
+from app.db.questions import AnswerChanged
 from app.schemas.ai_input import MAX_ANSWER_CHARS
+from app.schemas.errors import ErrorCode, create_error_response
 from app.schemas.book import (
     Question,
     QuestionType,
@@ -350,6 +353,17 @@ async def save_question_response(
             "message": "Response saved successfully",
         }
 
+    except AnswerChanged as conflict:
+        # A conditional save lost to a newer answer (mobile slice 04): say so,
+        # with the answer as it stands, so the app can let the person choose.
+        body = create_error_response(
+            error_code=ErrorCode.ANSWER_CHANGED,
+            message="This answer was changed somewhere else since you opened it.",
+            status_code=status.HTTP_409_CONFLICT,
+            request_id=request_id,
+        ).model_dump(mode="json")
+        body["current"] = jsonable_encoder(conflict.current)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=body) from None
     except ValueError as e:
         # Handle validation errors from the service
         raise handle_response_save_error(

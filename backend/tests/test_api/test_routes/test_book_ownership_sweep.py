@@ -36,6 +36,10 @@ import typing
 from datetime import datetime, timezone
 
 import pytest
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+from tests.audio_files import REAL_M4A
 from bson import ObjectId
 from PIL import Image
 from pydantic import BaseModel
@@ -153,6 +157,9 @@ REQUESTS: dict[tuple[str, str], list[dict]] = {
     ("PUT", QUESTION + "/response"): [{"json": {"response_text": "Mine now.", "status": "draft"}}],
     ("POST", QUESTION + "/rating"): [{"json": {"question_id": "{question_id}", "user_id": "someone", "rating": 1}}],
     ("POST", QUESTION + "/regenerate"): [{"json": {}}],
+    ("POST", QUESTION + "/transcriptions"): [{
+        "params": {"upload_id": "6f1c1f0e-7a52-4a0e-9d55-0d3c2b9a1e01"}, "content": REAL_M4A,
+    }],
 }
 
 # The collections a book's content lives in. A refused request leaves every one of them as it was.
@@ -307,8 +314,20 @@ def _filled(value, ids: dict):
 def the_model(monkeypatch):
     """The provider's ``create`` call, stood in for: no test here talks to a real model."""
     provider = autospec_openai_client()
+    # Voice answers (mobile slice 04) go to the same client's transcription call.
+    transcribe = MagicMock(return_value=SimpleNamespace(text="stub response", usage=None))
+    provider.audio = SimpleNamespace(transcriptions=SimpleNamespace(create=transcribe))
     monkeypatch.setattr(ai_service, "client", provider)
-    return provider.chat.completions.create
+    chat = provider.chat.completions.create
+
+    class EitherCall:
+        """Called when the chat or the transcription call was."""
+
+        @property
+        def called(self):
+            return chat.called or transcribe.called
+
+    return EitherCall()
 
 
 @pytest.mark.asyncio
