@@ -12,6 +12,7 @@ Project guide for coding agents: [`../CLAUDE.md`](../CLAUDE.md). Quality gates a
 | [`testing/`](testing/) | Testing setup guide, best practices and the editing/auto-save E2E flow |
 | [`references/`](references/) | On-demand deep dives: quality standards, testing infrastructure, performance monitoring, component documentation |
 | [`adr/`](adr/) | Architecture decision records, one per decision, dated in the filename |
+| [`mobile/`](mobile/) | The mobile app (pocket interviewer): decisions, the design brief, code findings, money and stores, key screens |
 | [`plans/`](plans/) | Written plans for larger refactors (the `books.py` decomposition map) |
 | [`demos/`](demos/) | Evidence from pull requests: a demo write-up and screenshots per issue |
 
@@ -35,6 +36,7 @@ Project guide for coding agents: [`../CLAUDE.md`](../CLAUDE.md). Quality gates a
 | Developer notes | `docs/development/` |
 | Testing | `docs/testing/` |
 | A decision and its reasoning | `docs/adr/` |
+| The mobile app's design and product docs | `docs/mobile/` |
 | What changed, per issue | `docs/CHANGELOG.md` |
 | Tasks and follow-ups | GitHub issues with a `[PX.Y]` title prefix, not markdown files |
 

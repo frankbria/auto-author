@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Auto Author mobile: key screens (mock-ups)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700;6..12,800&display=swap" rel="stylesheet">
+<style>
+  /* Auto Author's public palette, from frontend/src/app/marketing.css on main. */
+  :root {
+    --cta: #C2410C; --cta-deep: #9A3412; --ink: #1F3B3A; --muted: #4E615F;
+    --paper: #FFF7EA; --sage: #DDEFE9; --sun: #FFD873; --blush: #FFE1D3;
+    --line: rgb(31 59 58 / 16%); --input: #748583;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Nunito Sans', system-ui, sans-serif; background: #E9E4DA; color: var(--ink);
+         display: flex; flex-wrap: wrap; gap: 40px; padding: 40px; }
+  .frame { width: 430px; padding: 20px; background: #E9E4DA; }
+  .phone { width: 390px; height: 844px; background: var(--paper); border-radius: 48px; overflow: hidden;
+           position: relative; box-shadow: 0 0 0 10px #1c1c1c, 0 20px 40px rgb(0 0 0 / 25%); display: flex; flex-direction: column; }
+  .status { height: 50px; display: flex; justify-content: space-between; align-items: center; padding: 14px 30px 0;
+            font-weight: 700; font-size: 15px; flex: none; }
+  .status .island { width: 120px; height: 34px; background: #111; border-radius: 20px; position: absolute; left: 135px; top: 10px; }
+  .body { flex: 1; padding: 12px 22px 0; display: flex; flex-direction: column; overflow: hidden; }
+  .tabs { flex: none; height: 84px; border-top: 1px solid var(--line); background: #fff; display: flex; justify-content: space-around;
+          padding-top: 10px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .tabs div { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .tabs .on { color: var(--cta-deep); }
+  .tabs svg { width: 24px; height: 24px; }
+  h1 { font-size: 28px; font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; }
+  h2 { font-size: 20px; font-weight: 800; line-height: 1.25; }
+  .small { font-size: 13px; color: var(--muted); }
+  .eyebrow { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 18px; }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 54px; border-radius: 27px;
+         font-weight: 700; font-size: 17px; border: 0; }
+  .btn.cta { background: var(--cta); color: #fff; }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--line); }
+  .btn.link { background: none; color: var(--cta-deep); height: auto; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
+  .bar { height: 8px; background: var(--sage); border-radius: 4px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--ink); border-radius: 4px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 12px; }
+  .new { background: var(--sun); color: var(--ink); }
+  .label { position: absolute; left: 20px; right: 20px; bottom: -4px; }
+  .caption { margin-top: 26px; font-size: 14px; color: #3a3a3a; line-height: 1.4; }
+  .caption b { color: var(--ink); }
+  .field { height: 52px; border: 1.5px solid var(--input); border-radius: 12px; background: #fff; padding: 0 16px;
+           display: flex; align-items: center; font-size: 16px; color: var(--muted); }
+  .flab { font-size: 14px; font-weight: 600; margin: 16px 0 6px; }
+  .mic { width: 148px; height: 148px; border-radius: 50%; background: var(--cta); display: flex; align-items: center; justify-content: center;
+         box-shadow: 0 0 0 16px rgb(194 65 12 / 14%), 0 0 0 32px rgb(194 65 12 / 7%); }
+  .wave { display: flex; align-items: center; gap: 4px; height: 90px; justify-content: center; }
+  .wave i { width: 5px; background: var(--ink); border-radius: 3px; display: block; }
+  .row { display: flex; align-items: center; justify-content: space-between; }
+  .toggle { width: 50px; height: 30px; border-radius: 15px; background: var(--ink); position: relative; flex: none; }
+  .toggle::after { content: ''; position: absolute; width: 24px; height: 24px; border-radius: 50%; background: #fff; top: 3px; right: 3px; }
+  .toggle.off { background: #c9cfcd; } .toggle.off::after { right: auto; left: 3px; }
+  .chip { width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px;
+          border: 1.5px solid var(--line); background: #fff; }
+  .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .notif { background: rgb(255 255 255 / 92%); border-radius: 22px; padding: 14px 16px; box-shadow: 0 8px 24px rgb(0 0 0 / 12%); display: flex; gap: 12px; }
+  .draft p { font-size: 16px; line-height: 1.6; margin-bottom: 14px; }
+  .back { font-size: 15px; font-weight: 700; color: var(--cta-deep); display: flex; align-items: center; gap: 4px; }
+  .check { width: 96px; height: 96px; border-radius: 50%; background: var(--sage); display: flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+
+<!-- Shared icons -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="logo" viewBox="0 0 64 64">
+      <circle cx="32" cy="32" r="31" fill="#FFD873"/>
+      <path d="M32 10L50 52H41.5L32 28.5 22.5 52H14Z" fill="#1F3B3A"/>
+      <path d="M12 41c8-3.5 18-4.5 28-2.2 4.2 1 8.4 0.6 12.5-1.6" stroke="#C2410C" stroke-width="5" stroke-linecap="round" fill="none"/>
+    </symbol>
+    <symbol id="mic" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5M8 7h7"/></symbol>
+    <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="cloud" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18zM12 11v6M9.5 13.5L12 11l2.5 2.5"/></symbol>
+  </defs>
+</svg>
+
+<!-- 01 Sign in -->
+<div class="frame" id="s01">
+  <div class="phone">
+    <div class="status"><span>9:41</span><span class="island"></span><span>●●●</span></div>
+    <div class="body" style="padding-top:60px">
+      <svg width="64" height="64"><use href="#logo"/></svg>
+      <h1 style="margin-top:22px">Welcome back</h1>
+      <p class="small" style="font-size:16px;margin-top:8px;line-height:1.45">Sign in with your Auto Author account. Your books and answers are already here.</p>
+      <div class="flab">Email</div>
+      <div class="field">dana@example.com</div>
+      <div class="flab">Password</div>
+      <div class="field">••••••••••••</div>
+      <div style="text-align:right;margin-top:10px"><span class="btn link" style="display:inline">Forgot password?</span></div>
+      <div class="btn cta" style="margin-top:26px">Sign in</div>
+      <p style="text-align:center;margin-top:22px;font-size:15px">New to Auto Author? <span class="btn link" style="display:inline">Start your free trial</span></p>
+    </div>
+  </div>
+  <p class="caption"><b>01 · Sign in.</b> Same account as the web (email and password, with two-step sign-in if it's on). Exists today on the web.</p>
+</div>
+
+<!-- 02 Today -->
+<div class="frame" id="s02">
+  <div class="phone">
+    <div class="status"><span>9:41</span><span class="island"></span><span>●●●</span></div>
+    <div class="body">
+      <p class="small" style="font-size:15px">Tuesday, 12 January</p>
+      <h1 style="margin-top:2px">Good morning, Dana</h1>
+      <div class="card" style="margin-top:20px;background:var(--sage);border:0">
+        <p class="eyebrow">Your next question</p>
+        <p style="font-size:13px;margin-top:10px;font-weight:700">Hire Slowly · Chapter 3: The First 90 Days</p>
+        <h2 style="margin-top:6px">What did you get wrong in your first month as a manager?</h2>
+        <div class="btn cta" style="margin-top:18px"><svg width="22" height="22" style="color:#fff"><use href="#mic"/></svg>Answer by voice</div>
+        <div class="btn ghost" style="margin-top:10px;background:#fff">Type instead</div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="row"><p style="font-weight:700">Chapter 3 interview</p><p class="small">4 of 6 answered</p></div>
+        <div class="bar" style="margin-top:10px"><i style="width:66%"></i></div>
+        <p class="small" style="margin-top:10px">Two more answers and the chapter is ready to draft.</p>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="row"><p style="font-weight:700">Hire Slowly</p><p class="small">2 of 9 chapters drafted</p></div>
+        <div class="bar" style="margin-top:10px"><i style="width:22%"></i></div>
+      </div>
+    </div>
+    <div class="tabs">
+      <div class="on"><svg><use href="#sun"/></svg>Today</div>
+      <div><svg><use href="#book"/></svg>Books</div>
+      <div><svg><use href="#gear"/></svg>Settings</div>
+    </div>
+  </div>
+  <p class="caption"><b>02 · Today.</b> One next question, front and centre. The books, chapters, questions and progress all exist today. This home layout is <b>new for the app</b>.</p>
+</div>
+
+<!-- 03 Question -->
+<div class="frame" id="s03">
+  <div class="phone">
+    <div class="status"><span>9:41</span><span class="island"></span><span>●●●</span></div>
+    <div class="body">
+      <div class="row"><span class="back"><svg width="20" height="20"><use href="#chev"/></svg>Today</span><span class="small">Question 5 of 6</span></div>
+      <p style="font-size:13px;margin-top:26px;font-weight:700;color:var(--muted)">Chapter 3: The First 90 Days</p>
+      <h1 style="margin-top:8px;font-size:30px">What did you get wrong in your first month as a manager?</h1>
+      <p class="small" style="font-size:15px;margin-top:14px;line-height:1.5">Tell it like you'd tell a friend: what happened, who was there, what you'd do now. You can tidy it up later.</p>
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center">
+        <div class="mic"><svg width="64" height="64" style="color:#fff"><use href="#mic"/></svg></div>
+        <p style="margin-top:44px;font-weight:700;font-size:17px">Tap to start talking</p>
+      </div>
+      <div style="display:flex;gap:10px;margin-bottom:34px">
+        <div class="btn ghost" style="flex:1">Type instead</div>
+        <div class="btn ghost" style="flex:1">Skip for now</div>
+      </div>
+    </div>
+  </div>
+  <p class="caption"><b>03 · Question.</b> The chapter's own interview question, asked one at a time. The questions and typed answers exist today. The one-question, one-big-button layout is <b>new for the app</b>.</p>
+</div>
+
+<!-- 04 Recording -->
+<div class="frame" id="s04">
+  <div class="phone" style="background:var(--ink);color:#fff">
+    <div class="status"><span>9:42</span><span class="island"></span><span>●●●</span></div>
+    <div class="body">
+      <div class="row"><span class="pill new">New for the app</span><span style="font-size:13px;opacity:.8">Question 5 of 6</span></div>
+      <p style="margin-top:26px;font-size:18px;font-weight:700;opacity:.85;line-height:1.35">What did you get wrong in your first month as a manager?</p>
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center">
+        <div style="display:flex;align-items:center;gap:10px"><span style="width:14px;height:14px;border-radius:50%;background:#F87171;display:block"></span><span style="font-size:44px;font-weight:800;font-variant-numeric:tabular-nums">2:14</span></div>
+        <div class="wave" style="margin-top:30px">
+          <i style="height:18px;background:#fff"></i><i style="height:34px;background:#fff"></i><i style="height:58px;background:#fff"></i><i style="height:40px;background:#fff"></i><i style="height:72px;background:#fff"></i><i style="height:50px;background:#fff"></i><i style="height:26px;background:#fff"></i><i style="height:64px;background:#fff"></i><i style="height:84px;background:#fff"></i><i style="height:46px;background:#fff"></i><i style="height:30px;background:#fff"></i><i style="height:60px;background:#fff"></i><i style="height:38px;background:#fff"></i><i style="height:20px;background:#fff"></i><i style="height:44px;background:#fff"></i><i style="height:66px;background:#fff"></i><i style="height:32px;background:#fff"></i><i style="height:14px;background:#fff"></i><i style="height:28px;background:rgb(255 255 255/.4)"></i><i style="height:12px;background:rgb(255 255 255/.4)"></i><i style="height:8px;background:rgb(255 255 255/.4)"></i>
+        </div>
+        <p style="margin-top:34px;font-size:15px;opacity:.85;text-align:center;line-height:1.5;max-width:290px">Keeps recording with the screen locked. Saved on this phone first, so no signal is fine.</p>
+      </div>
+      <div style="display:flex;gap:12px;margin-bottom:34px">
+        <div class="btn" style="flex:1;background:rgb(255 255 255/.12);color:#fff">Pause</div>
+        <div class="btn cta" style="flex:1.4">Done</div>
+      </div>
+    </div>
+  </div>
+  <p class="caption"><b>04 · Recording.</b> <b>New for the app.</b> The phone records audio, even offline or with the screen locked, and it's transcribed afterwards. The web's voice typing today needs the page open and a connection.</p>
+</div>
+
+<!-- 05 Review answer -->
+<div class="frame" id="s05">
+  <div class="phone">
+    <div class="status"><span>9:45</span><span class="island"></span><span>●●●</span></div>
+    <div class="body">
+      <div class="row"><span class="back"><svg width="20" height="20"><use href="#chev"/></svg>Question</span><span class="pill new">New for the app</span></div>
+      <h2 style="margin-top:22px">Your answer</h2>
+      <p class="small" style="margin-top:4px">Transcribed from 2 min 14 s of audio. Fix anything it misheard.</p>
+      <div class="card" style="margin-top:14px;flex:1;font-size:16px;line-height:1.6;border:1.5px solid var(--input);border-radius:14px">
+        I promoted Marcus because he was my best engineer, and I told myself that meant he'd be a good lead. In the first two weeks he was still taking every hard ticket himself, and the two junior people on his team had nothing to do but wait for him. I didn't notice for a month. What I'd do now is sit down with him in week one and agree on what he stops doing, not only what he starts.<span style="display:inline-block;width:2px;height:20px;background:var(--cta);vertical-align:-4px;margin-left:2px"></span>
+      </div>
+      <div class="row" style="margin-top:12px"><span class="small">▶ Play back recording</span><span class="small">78 words</span></div>
+      <div style="display:flex;gap:10px;margin:18px 0 34px">
+        <div class="btn ghost" style="flex:1">Re-record</div>
+        <div class="btn cta" style="flex:1.4">Save answer</div>
+      </div>
+    </div>
+  </div>
+  <p class="caption"><b>05 · Review the answer.</b> The transcript lands in the same answer box the web uses, and you can correct it before saving. Transcribing recorded audio is <b>new for the app</b>, and the backend would need it added.</p>
+</div>
+
+<!-- 06 Saved + outbox -->
+<div class="frame" id="s06">
+  <div class="phone">
+    <div class="status"><span>9:46</span><span class="island"></span><span>●●●</span></div>
+    <div class="body" style="align-items:center;text-align:center">
+      <div class="card" style="width:100%;text-align:left;background:var(--blush);border:0;display:flex;gap:12px;align-items:flex-start;margin-top:6px">
+        <svg width="26" height="26" style="color:var(--cta-deep);flex:none"><use href="#cloud"/></svg>
+        <div><p style="font-weight:700;font-size:15px">2 answers waiting to upload</p><p class="small" style="margin-top:2px;color:var(--ink)">No signal right now. They'll upload on their own when you're back online.</p></div>
+      </div>
+      <div class="check" style="margin-top:70px"><svg width="52" height="52" style="color:var(--ink)"><use href="#tick"/></svg></div>
+      <h1 style="margin-top:26px">Answer saved</h1>
+      <p style="font-size:16px;margin-top:10px;line-height:1.5;max-width:300px">5 of 6 answered for Chapter 3. One more and the chapter is ready to draft.</p>
+      <div class="bar" style="width:240px;margin-top:20px"><i style="width:83%"></i></div>
+      <div style="flex:1"></div>
+      <div class="btn cta" style="width:100%">Next question</div>
+      <div class="btn link" style="margin:16px 0 40px">Done for now</div>
+    </div>
+  </div>
+  <p class="caption"><b>06 · Saved, and the upload queue.</b> Progress toward the draft exists today. The offline queue is <b>new for the app</b>: answers recorded without signal wait on the phone and upload themselves later.</p>
+</div>
+
+<!-- 07 Draft review -->
+<div class="frame" id="s07">
+  <div class="phone">
+    <div class="status"><span>9:41</span><span class="island"></span><span>●●●</span></div>
+    <div class="body">
+      <div class="row"><span class="back"><svg width="20" height="20"><use href="#chev"/></svg>Hire Slowly</span><span class="btn link" style="font-size:15px">Edit</span></div>
+      <p class="eyebrow" style="margin-top:18px">Chapter 3 · Draft</p>
+      <h1 style="margin-top:4px">The First 90 Days</h1>
+      <p class="small" style="margin-top:6px">Drafted from your 6 answers · 1,240 words · yours to edit</p>
+      <div class="draft" style="margin-top:18px;flex:1;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent)">
+        <p>I promoted Marcus because he was my best engineer. I told myself that meant he would be a good lead, and for the first month I didn't look closely enough to find out I was wrong.</p>
+        <p>He was still taking every hard ticket himself. The two junior people on his team had nothing to do but wait for him, and none of them said so, because none of them knew it was allowed.</p>
+        <p>What I do now is simple. In the first week, the new lead and I agree on what they stop doing, not only on what they start.</p>
+      </div>
+      <div class="card" style="margin-bottom:34px;display:flex;gap:10px;align-items:center;background:var(--sage);border:0">
+        <p style="font-size:14px;flex:1;line-height:1.4">Fix a sentence here. For bigger rewrites and export, open the full editor on the web.</p>
+      </div>
+    </div>
+  </div>
+  <p class="caption"><b>07 · Read the draft.</b> The AI draft from your answers exists today. On the phone it's for reading and small fixes to the text; formatting, restructuring and export stay on the web.</p>
+</div>
+
+<!-- 08 Reminders -->
+<div class="frame" id="s08">
+  <div class="phone" style="background:linear-gradient(180deg,#DDEFE9 0,#FFF7EA 340px)">
+    <div class="status"><span>9:41</span><span class="island"></span><span>●●●</span></div>
+    <div class="body">
+      <div class="notif" style="margin-top:6px">
+        <svg width="38" height="38" style="flex:none"><use href="#logo"/></svg>
+        <div style="flex:1"><div class="row"><p style="font-weight:800;font-size:14px">Auto Author</p><p class="small">7:30</p></div>
+        <p style="font-size:14px;margin-top:2px;line-height:1.35">Chapter 3, question 6: How did you know a new hire was going to work out?</p></div>
+      </div>
+      <div class="row" style="margin-top:34px"><h1>Reminders</h1><span class="pill new">New for the app</span></div>
+      <div class="card" style="margin-top:16px">
+        <div class="row"><div><p style="font-weight:700">A question a day</p><p class="small" style="margin-top:2px">One question, at the time you pick</p></div><span class="toggle"></span></div>
+        <div class="row" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)"><p>Time</p><p style="font-weight:700">7:30 am</p></div>
+        <div style="display:flex;justify-content:space-between;margin-top:14px">
+          <span class="chip on">M</span><span class="chip on">T</span><span class="chip on">W</span><span class="chip on">T</span><span class="chip on">F</span><span class="chip">S</span><span class="chip">S</span>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="row"><div><p style="font-weight:700">When a chapter is ready to draft</p><p class="small" style="margin-top:2px">After its last question is answered</p></div><span class="toggle"></span></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="row"><div><p style="font-weight:700">Weekly progress</p><p class="small" style="margin-top:2px">Sunday evening summary</p></div><span class="toggle off"></span></div>
+      </div>
+    </div>
+    <div class="tabs">
+      <div><svg><use href="#sun"/></svg>Today</div>
+      <div><svg><use href="#book"/></svg>Books</div>
+      <div class="on"><svg><use href="#gear"/></svg>Settings</div>
+    </div>
+  </div>
+  <p class="caption"><b>08 · Reminders.</b> <b>New for the app.</b> A daily question sent as a push notification that opens straight to screen 03, plus a note when a chapter is ready to draft. Nothing like this exists on the web today.</p>
+</div>
+
+</body>
+</html>
