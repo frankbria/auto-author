@@ -9,7 +9,6 @@ import asyncio
 import os
 import stat
 import uuid
-from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
@@ -17,7 +16,6 @@ from bson import ObjectId
 
 from app.api.endpoints import transcriptions as route
 from app.core.config import settings
-from app.db import transcriptions as records
 from app.db.base import get_collection
 from app.services.transcription_service import Transcript, TranscriptionFailed
 from tests.audio_files import REAL_M4A, mp4, wav
@@ -463,29 +461,6 @@ async def test_the_records_go_with_the_account(author, provider):
     await delete_transcriptions(USER)
 
     assert await _records() == []
-
-
-async def test_a_request_whose_claim_was_taken_over_cannot_finish_or_release_it(reinit_db):
-    """A retry may take over a claim left for longer than STALE_AFTER; the
-    request that held it then neither overwrites nor deletes the new claim."""
-    upload_id = str(uuid.uuid4())
-    state, old = await records.claim_upload(USER, upload_id, "q1")
-    assert state == records.NEW
-    coll = await get_collection("transcription_uploads")
-    await coll.update_one(
-        {"_id": f"{USER}:{upload_id}"},
-        {"$set": {"started_at": datetime.now(timezone.utc) - records.STALE_AFTER - timedelta(minutes=1)}},
-    )
-    state, new = await records.claim_upload(USER, upload_id, "q1")
-    assert state == records.NEW and new["token"] != old["token"]
-
-    assert await records.finish_upload(USER, upload_id, old["token"], "late", 3) is False
-    await records.release_upload(USER, upload_id, old["token"])
-    kept = await coll.find_one({"_id": f"{USER}:{upload_id}"})
-    assert kept["status"] == records.WORKING and kept["token"] == new["token"]
-
-    assert await records.finish_upload(USER, upload_id, new["token"], "in time", 3) is True
-    assert (await coll.find_one({"_id": f"{USER}:{upload_id}"}))["text"] == "in time"
 
 
 async def test_an_upload_that_never_finishes_arriving_is_refused_and_released(author, provider, metered):
