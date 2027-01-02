@@ -76,6 +76,18 @@ describe('listBooks', () => {
     expect(onSignedOut).not.toHaveBeenCalled();
   });
 
+  it('sends the person to the web when new Terms must be accepted', async () => {
+    const { api, onSignedOut } = client(respond(403, { detail: { error_code: 'TERMS_NOT_ACCEPTED', message: 'Accept the current Terms' } }));
+    await expect(api.listBooks()).rejects.toEqual(new ApiError(403, API_MESSAGES.terms, 'TERMS_NOT_ACCEPTED'));
+    await expect(api.listBooks()).rejects.toMatchObject({ code: 'TERMS_NOT_ACCEPTED' });
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
+  it('treats any other 403 as a server refusal', async () => {
+    await expect(client(respond(403, { detail: 'Forbidden' })).api.listBooks()).rejects.toEqual(new ApiError(403, API_MESSAGES.server));
+    await expect(client(respond(403, undefined, { json: false })).api.listBooks()).rejects.toEqual(new ApiError(403, API_MESSAGES.server));
+  });
+
   it('says when the server cannot be reached', async () => {
     const fetchImpl = jest.fn(async () => Promise.reject(new TypeError('Network request failed'))) as unknown as typeof fetch;
     await expect(client(fetchImpl).api.listBooks()).rejects.toEqual(new ApiError(0, API_MESSAGES.offline));

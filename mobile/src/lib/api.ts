@@ -18,6 +18,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The backend's `detail.error_code`, where the app acts on it. */
+    readonly code?: 'TERMS_NOT_ACCEPTED',
   ) {
     super(message);
     this.name = 'ApiError';
@@ -30,6 +32,7 @@ export const API_MESSAGES = {
   server: 'Auto Author had a problem answering. Try again in a moment.',
   offline: 'Couldn’t reach Auto Author. Check your connection and try again.',
   unexpected: 'Auto Author sent something unexpected. Try again.',
+  terms: 'Auto Author’s Terms of Service have changed. Accept them on the web, then come back.',
 } as const;
 
 /** The backend's largest page (GET /books/ limit). */
@@ -77,6 +80,12 @@ export function createApiClient({ baseUrl, getCookie, onSignedOut, fetchImpl = f
       throw new ApiError(401, API_MESSAGES.signedOut);
     }
     if (response.status === 429) throw new ApiError(429, API_MESSAGES.tooMany);
+    // require_current_terms (backend/app/core/security.py): the account must
+    // accept new Terms, which the web's sign-in flow asks for.
+    if (response.status === 403) {
+      const body = (await response.json().catch(() => null)) as { detail?: { error_code?: unknown } } | null;
+      if (body?.detail?.error_code === 'TERMS_NOT_ACCEPTED') throw new ApiError(403, API_MESSAGES.terms, 'TERMS_NOT_ACCEPTED');
+    }
     if (!response.ok) throw new ApiError(response.status, API_MESSAGES.server);
     try {
       return (await response.json()) as T;

@@ -1,13 +1,15 @@
+import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { Body, Button, Card, ErrorNote, Heading, Screen } from '@/components/ui';
 import { ApiError, type Book } from '@/lib/api';
 import { chapterCount } from '@/lib/books';
+import { config } from '@/lib/config';
 import { useSession } from '@/lib/session-context';
 import { colors, fonts, space } from '@/theme';
 
-type State = { kind: 'loading' } | { kind: 'ready'; books: Book[] } | { kind: 'error'; message: string };
+type State = { kind: 'loading' } | { kind: 'ready'; books: Book[] } | { kind: 'error'; message: string; terms?: boolean };
 
 export default function BooksScreen() {
   const { api } = useSession();
@@ -19,7 +21,11 @@ export default function BooksScreen() {
       api.listBooks().then(
         (books): State => ({ kind: 'ready', books }),
         // A 401 has already sent the app back to sign-in.
-        (error): State => ({ kind: 'error', message: error instanceof ApiError ? error.message : 'Something went wrong. Try again.' }),
+        (error): State => ({
+          kind: 'error',
+          message: error instanceof ApiError ? error.message : 'Something went wrong. Try again.',
+          terms: error instanceof ApiError && error.code === 'TERMS_NOT_ACCEPTED',
+        }),
       ),
     [api],
   );
@@ -57,6 +63,13 @@ export default function BooksScreen() {
           ) : state.kind === 'error' ? (
             <View style={{ gap: space.md }}>
               <ErrorNote message={state.message} />
+              {state.terms ? (
+                <Button
+                  label="Review the Terms on the web"
+                  accessibilityHint="Opens Auto Author in the browser, where you can accept them"
+                  onPress={() => void WebBrowser.openBrowserAsync(`${config.webUrl}/dashboard`)}
+                />
+              ) : null}
               <Button label="Try again" variant="secondary" onPress={() => void retry()} />
             </View>
           ) : (
