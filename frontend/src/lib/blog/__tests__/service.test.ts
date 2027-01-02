@@ -426,3 +426,30 @@ describe('a hero image that failed to copy', () => {
     expect(memory.images.get('pic')?.data).toEqual(png);
   });
 });
+
+describe('page views and a failing image host', () => {
+  test('a view does not retry a failed image download until the wait is over', async () => {
+    let clock = new Date('2027-01-02T12:00:00Z').getTime();
+    const fetchImage = jest.fn<Promise<{ contentType: string; data: Uint8Array } | null>, [string]>().mockResolvedValue(null);
+    const service = createBlogService({
+      enabled: true,
+      client: createHeyCatchClient(
+        { enabled: true, apiKey: KEY },
+        { fetch: heycatch([article('pic', { hero_image_url: 'https://cdn.heycatch.ai/p.png' })]) }
+      ),
+      store: async () => createMemoryBlogStore(),
+      fetchImage,
+      failedRetryMs: 60_000,
+      now: () => new Date(clock),
+      log: () => undefined,
+    });
+
+    await service.getArticle('pic');
+    await service.getArticle('pic');
+    await service.getArticle('pic');
+    expect(fetchImage).toHaveBeenCalledTimes(1);
+    clock += 61_000;
+    await service.getArticle('pic');
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+  });
+});

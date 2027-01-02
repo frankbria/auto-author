@@ -43,6 +43,14 @@ export function createBlogService(options: BlogServiceOptions) {
   let syncing: Promise<void> | null = null;
   const failedRetryMs = options.failedRetryMs ?? 10 * 60_000;
   const failedAt = new Map<string, number>();
+  // Image downloads that failed, by slug: retried only after failedRetryMs,
+  // from the sync and from page views alike.
+  const imageFailedAt = new Map<string, number>();
+
+  function waiting(map: Map<string, number>, slug: string): boolean {
+    const failed = map.get(slug);
+    return failed !== undefined && now().getTime() - failed < failedRetryMs;
+  }
   let lastLogged: string | null = null;
 
   // One line when the state changes, not one per request. Never the key, never a URL.
@@ -94,8 +102,10 @@ export function createBlogService(options: BlogServiceOptions) {
   async function saveArticle(store: BlogStore, article: HeyCatchArticle): Promise<StoredArticle> {
     const prior = await store.get(article.slug);
     const fresh = toStored(article, prior, now());
-    if (fresh.hero_image_source && !fresh.has_hero_image && options.fetchImage) {
+    if (fresh.hero_image_source && !fresh.has_hero_image && options.fetchImage && !waiting(imageFailedAt, fresh.slug)) {
       const image = await options.fetchImage(fresh.hero_image_source).catch(() => null);
+      if (!image) imageFailedAt.set(fresh.slug, now().getTime());
+      else imageFailedAt.delete(fresh.slug);
       if (image) {
         await store.putImage({
           slug: fresh.slug,
@@ -123,8 +133,7 @@ export function createBlogService(options: BlogServiceOptions) {
           // A hero image we failed to copy is retried, not taken as done.
           (!heroSource || prior.has_hero_image);
         if (current) continue;
-        const failed = failedAt.get(summary.slug);
-        if (failed !== undefined && now().getTime() - failed < failedRetryMs) continue;
+        if (waiting(failedAt, summary.slug)) continue;
         if (detailFetches >= maxDetail) continue;
         detailFetches += 1;
         const res = await options.client.getArticle(summary.slug);
