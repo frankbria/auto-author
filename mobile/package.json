@@ -63,7 +63,8 @@
     "collectCoverageFrom": [
       "src/lib/**/*.{ts,tsx}",
       "!src/lib/session-context.tsx",
-      "!src/lib/auth-client.ts"
+      "!src/lib/auth-client.ts",
+      "servers.ts"
     ],
     "coverageThreshold": {
       "global": {

@@ -32,6 +32,11 @@ export const API_MESSAGES = {
   unexpected: 'Auto Author sent something unexpected. Try again.',
 } as const;
 
+/** The backend's largest page (GET /books/ limit). */
+export const BOOKS_PAGE_SIZE = 100;
+/** A bound on requests, well inside the backend's 60-a-minute limit. */
+const MAX_BOOK_PAGES = 20;
+
 export interface ApiClientOptions {
   baseUrl: string;
   /** "name=value; …" from secure storage (better-auth's Expo client). */
@@ -80,10 +85,21 @@ export function createApiClient({ baseUrl, getCookie, onSignedOut, fetchImpl = f
     }
   }
 
-  return {
-    /** The signed-in person's books, newest first as the server orders them. */
-    listBooks: () => get<Book[]>('/books/'),
-  };
+  /**
+   * Every book the signed-in person has. The server sends at most
+   * BOOKS_PAGE_SIZE a request, so pages are fetched until a short one.
+   */
+  async function listBooks(): Promise<Book[]> {
+    const books: Book[] = [];
+    for (let page = 0; page < MAX_BOOK_PAGES; page++) {
+      const batch = await get<Book[]>(`/books/?skip=${page * BOOKS_PAGE_SIZE}&limit=${BOOKS_PAGE_SIZE}`);
+      books.push(...batch);
+      if (batch.length < BOOKS_PAGE_SIZE) break;
+    }
+    return books;
+  }
+
+  return { listBooks };
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;

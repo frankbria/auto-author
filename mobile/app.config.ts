@@ -1,25 +1,10 @@
 import type { ExpoConfig } from 'expo/config';
 
-/**
- * Where a build talks to, chosen when it is built: `APP_ENV=staging` (the
- * default). There is deliberately no live entry yet: a build pointed at the
- * live service is added on purpose, once the owner says so.
- */
-const ENVIRONMENTS = {
-  staging: {
-    /** The Next.js app, which serves better-auth at /api/auth and the web pages. */
-    webUrl: 'https://dev.autoauthor.app',
-    /** The FastAPI backend. */
-    apiUrl: 'https://api.dev.autoauthor.app/api/v1',
-  },
-} as const;
+import { resolveServers } from './servers.ts';
 
-export type AppEnvironment = keyof typeof ENVIRONMENTS;
-
-const appEnv = (process.env.APP_ENV ?? 'staging') as AppEnvironment;
-if (!(appEnv in ENVIRONMENTS)) {
-  throw new Error(`Unknown APP_ENV "${process.env.APP_ENV}". Known: ${Object.keys(ENVIRONMENTS).join(', ')}`);
-}
+// APP_WEB_URL / APP_API_URL from the environment or mobile/.env; staging by
+// default, and never the live service (servers.ts).
+const servers = resolveServers(process.env);
 
 const config: ExpoConfig = {
   name: 'Auto Author',
@@ -47,10 +32,7 @@ const config: ExpoConfig = {
   },
   plugins: ['expo-router', 'expo-secure-store', 'expo-web-browser', 'expo-font'],
   experiments: { typedRoutes: true },
-  extra: {
-    appEnv,
-    ...ENVIRONMENTS[appEnv],
-  },
+  extra: { ...servers },
 };
 
 export default config;

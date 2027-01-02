@@ -1,11 +1,12 @@
+import { chapterCount } from '../books';
+import { config, readConfig } from '../config';
+import { greeting, todayLabel } from '../greeting';
+
+// Hoisted above the imports by babel-jest.
 jest.mock('expo-constants', () => ({
   __esModule: true,
   default: { expoConfig: { extra: { appEnv: 'staging', webUrl: 'https://w.test', apiUrl: 'https://a.test/api/v1' } } },
 }));
-
-import { chapterCount } from '../books';
-import { config, readConfig } from '../config';
-import { greeting, todayLabel } from '../greeting';
 
 describe('chapterCount', () => {
   const item = (level: number) => ({ id: String(Math.random()), title: 't', level });

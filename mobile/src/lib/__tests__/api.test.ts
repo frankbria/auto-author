@@ -1,4 +1,4 @@
-import { API_MESSAGES, ApiError, createApiClient } from '../api';
+import { API_MESSAGES, ApiError, BOOKS_PAGE_SIZE, createApiClient } from '../api';
 
 const BASE = 'https://api.example.test/api/v1';
 const COOKIE = '__Secure-better-auth.session_token=tok.sig%3D';
@@ -23,11 +23,33 @@ describe('listBooks', () => {
     const { api } = client(fetchImpl);
     await expect(api.listBooks()).resolves.toEqual(books);
     const [url, init] = (fetchImpl as jest.Mock).mock.calls[0];
-    expect(url).toBe(`${BASE}/books/`);
+    expect(url).toBe(`${BASE}/books/?skip=0&limit=100`);
     expect(init.method).toBe('GET');
     expect(init.headers).toEqual({ Accept: 'application/json', Cookie: COOKIE });
     expect(init.credentials).toBe('omit');
     expect(init.signal).toBeDefined();
+  });
+
+  it('fetches every page of a large library', async () => {
+    const book = (i: number) => ({ id: `b${i}`, title: `Book ${i}`, updated_at: '', toc_items: [] });
+    const all = Array.from({ length: BOOKS_PAGE_SIZE * 2 + 5 }, (_, i) => book(i));
+    const fetchImpl = jest.fn(async (url: string) => {
+      const q = new URL(url).searchParams;
+      const skip = Number(q.get('skip'));
+      const limit = Number(q.get('limit'));
+      return { status: 200, ok: true, json: async () => all.slice(skip, skip + limit) };
+    }) as unknown as typeof fetch;
+    const { api } = client(fetchImpl);
+    await expect(api.listBooks()).resolves.toHaveLength(all.length);
+    expect((fetchImpl as unknown as jest.Mock).mock.calls.map(([u]) => new URL(u).searchParams.get('skip'))).toEqual(['0', '100', '200']);
+  });
+
+  it('stops after a full last page with one more request', async () => {
+    const full = Array.from({ length: BOOKS_PAGE_SIZE }, (_, i) => ({ id: `b${i}`, title: 't', updated_at: '', toc_items: [] }));
+    let calls = 0;
+    const fetchImpl = jest.fn(async () => ({ status: 200, ok: true, json: async () => (calls++ === 0 ? full : []) })) as unknown as typeof fetch;
+    await expect(client(fetchImpl).api.listBooks()).resolves.toHaveLength(BOOKS_PAGE_SIZE);
+    expect(calls).toBe(2);
   });
 
   it('returns to sign-in when the server says the session is gone', async () => {

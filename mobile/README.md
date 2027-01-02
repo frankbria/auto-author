@@ -12,7 +12,7 @@ An Expo app (React Native, TypeScript) for iPhone and Android, signed in with th
 - `src/lib/auth-client.ts`: better-auth's client with its Expo plugin. The session cookie is kept in the phone's secure storage (`expo-secure-store`).
 - `src/lib/session.ts`: sign-in, the second step and sign-out, with messages for each outcome. Sign-out also deletes the stored session from the phone, even when offline.
 - `src/lib/api.ts`: the FastAPI client. It sends the stored better-auth cookie in a `Cookie` header, which the backend checks exactly as it does the browser's.
-- `app.config.ts`: the build's settings. `APP_ENV` picks the servers and defaults to `staging`.
+- `app.config.ts`: the build's settings. `servers.ts` reads `APP_WEB_URL` and `APP_API_URL` from the environment or `mobile/.env` (see `.env.example`), defaults to staging and refuses the live service.
 
 ## How sign-in works
 
